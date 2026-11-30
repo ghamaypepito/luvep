@@ -3,6 +3,7 @@
 return [
     'accommodation_finance_accounts' => [
         'exaltinfo@luvep.com',
+        'alane@ferdzservices.com',
         'janille@janilles.me',
         'dev@dimmigration.co',
         'dinah@luvep.com',
