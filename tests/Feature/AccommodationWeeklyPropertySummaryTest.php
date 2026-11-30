@@ -67,7 +67,10 @@ class AccommodationWeeklyPropertySummaryTest extends TestCase
             $this->get(self::PATH)->assertOk();
             $this->get('/portal/accommodation/rent-utilities')->assertOk();
         }
+    }
 
+    public function test_alaines_accommodation_login_has_finance_navigation_and_access(): void
+    {
         $this->actingAs(User::factory()->create(['role' => 'accommodation', 'email' => 'alane@ferdzservices.com']));
         $dashboard = $this->get('/portal/accommodation/dashboard')->assertOk()->inertiaProps();
         $this->assertContains('accommodation_finance', $dashboard['auth']['modules']);
