@@ -4,6 +4,8 @@ namespace Tests\Feature\Leads;
 
 use App\Models\Lead;
 use App\Models\LeadNote;
+use App\Models\MessageLog;
+use App\Models\Program;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -70,5 +72,50 @@ class EducationProfileNotesTest extends TestCase
         $this->post("/admin/leads/{$lead->id}/notes", ['body' => 'Wrong parent', 'parent_id' => $parent->id])
             ->assertSessionHasErrors('parent_id');
         $this->assertFalse($lead->notes()->exists());
+    }
+
+    public function test_shared_recent_activity_loads_existing_notes_across_staff_portals(): void
+    {
+        $this->withoutVite();
+        $emma = User::factory()->create(['role' => 'education', 'name' => 'Synthetic Emma']);
+        $agent = User::factory()->create(['role' => 'agent']);
+        $lead = Lead::create(['first_name' => 'Test', 'last_name' => 'Shared lead', 'agent_id' => $agent->id]);
+        $program = Program::create(['title' => 'Synthetic programme', 'level' => 7, 'category' => 'bachelors', 'status' => 'published']);
+        $legacy = LeadNote::create(['lead_id' => $lead->id, 'user_id' => $emma->id, 'body' => 'Legacy note']);
+        $body = "Contact made.\nFull follow-up details appear here.";
+        $this->actingAs($emma)->post("/portal/education/leads/{$lead->id}/notes", [
+            'body' => $body, 'programs' => [$program->title], 'kind' => 'pre_screen',
+            'pre_screen_mode' => 'call', 'education_report_activity' => 'follow_up', 'parent_id' => $legacy->id,
+        ])->assertSessionHasNoErrors();
+        MessageLog::create(['recipient_type' => 'lead', 'recipient_id' => $lead->id, 'channel' => 'email',
+            'recipient_address' => 'synthetic@example.test', 'subject' => 'Email about next steps', 'body' => 'Private message body',
+            'status' => 'sent', 'triggered_by_user_id' => $emma->id]);
+
+        $states = [
+            [$emma, "/portal/education/leads/{$lead->id}"],
+            [User::factory()->create(['role' => 'immigration_manager']), "/portal/immigration/leads/{$lead->id}"],
+            [User::factory()->create(['role' => 'admin']), "/admin/leads/{$lead->id}"],
+        ];
+        foreach ($states as [$viewer, $path]) {
+            $props = $this->actingAs($viewer)->get($path)->assertOk()->inertiaProps();
+            $this->assertTrue($props['showRecentActivity']);
+            $this->assertCount(2, $props['notes']);
+            $note = collect($props['notes'])->firstWhere('body', $body);
+            $this->assertSame('Synthetic Emma', $note['author_name']);
+            $this->assertSame('education', $note['author_role']);
+            $this->assertSame('pre_screen', $note['kind']);
+            $this->assertSame([$program->title], $note['programs']);
+            $this->assertEquals($legacy->id, $note['parent_id']);
+            $this->assertNotEmpty($note['created_at']);
+            $this->assertSame('Synthetic Emma', collect($props['notes'])->firstWhere('id', $legacy->id)['author_name']);
+            $this->assertSame('Email about next steps', $props['recentCommunications'][0]['title']);
+            $this->assertArrayNotHasKey('body', $props['recentCommunications'][0]);
+        }
+
+        $external = $this->actingAs($agent)->get("/portal/agent/leads/{$lead->id}")->assertOk()->inertiaProps();
+        $this->assertFalse($external['showRecentActivity']);
+        $this->assertSame([], $external['recentCommunications']);
+        $this->actingAs(User::factory()->create(['role' => 'lead', 'lead_id' => $lead->id]))
+            ->get("/admin/leads/{$lead->id}")->assertForbidden();
     }
 }
