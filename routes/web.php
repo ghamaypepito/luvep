@@ -2458,6 +2458,8 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/applications/{submission}/convert', [EoiSubmissionController::class, 'convertToTenant'])->name('applications.convert');
             // Stream a tenant-uploaded pre-tenancy document (Valid ID / Visa).
             Route::get('/applications/{submission}/pre-tenancy/{kind}/download', [\App\Http\Controllers\PreTenancyFormController::class, 'download'])->name('applications.pre-tenancy.download');
+            Route::patch('/applications/{submission}/archive', [EoiSubmissionController::class, 'archive'])->name('applications.archive');
+            Route::patch('/applications/{submission}/restore', [EoiSubmissionController::class, 'restore'])->name('applications.restore');
             Route::delete('/applications/{submission}', [EoiSubmissionController::class, 'destroy'])->name('applications.destroy');
 
             // My Profile — staff account + e-signature (used as the Exalt admin
