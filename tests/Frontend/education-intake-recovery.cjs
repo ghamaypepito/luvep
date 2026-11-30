@@ -70,8 +70,10 @@ async function main() {
     assert.equal(form(), null);
     await act(async () => root.unmount());
 
+    let notePost;
     const panel = load('resources/js/pages/admin/LeadDetails.jsx', '\nexport { DocumentsPanel };', {
-        usePage: () => ({ props: { auth: { modules: [] } } }), Link: 'a', router: {},
+        usePage: () => ({ url: '/portal/education/leads/1', props: { auth: { modules: [] } } }),
+        Head: () => null, Link: 'a', router: { post: (url, data, handlers) => { notePost = { url, data, handlers }; } },
     }, true);
     const doc = (id, name) => ({ id, original_name: name, download_url: '/admin/documents/' + id + '/download' });
     const payload = { lead: { id: 1, is_immigration_case: false }, education: true,
@@ -95,6 +97,69 @@ async function main() {
     assert(chooser.textContent.includes('Prior immigration.pdf'));
     const checked = [...chooser.querySelectorAll('input[type="checkbox"]')].filter((input) => input.checked);
     assert.equal(checked.length, 4, 'Three documents and the select-all control, without duplicate IDs');
+    await act(async () => root.unmount());
+
+    const oldNote = { id: 1, author_name: 'Synthetic Emma', author_role: 'education', kind: 'pre_screen',
+        body: 'First line.\nFull historical details. <b>Literal text.</b>', pinned: true, programs: ['Example programme'],
+        created_at: '2026-11-20T00:00:00Z', attachments: [{ name: 'private.pdf' }] };
+    const notes = [oldNote, ...Array.from({ length: 22 }, (_, i) => ({
+        id: i + 2, author_name: 'Synthetic Nova', author_role: 'immigration', kind: 'general',
+        body: `Follow-up ${i + 1}`, created_at: new Date(Date.UTC(2026, 10, 21, i)).toISOString(),
+    }))];
+    const details = { lead: { id: 1, first_name: 'Sample', last_name: 'Lead', status: 'New Leads' },
+        showRecentActivity: true, canAddRecentNote: true, portalBase: '/portal/education',
+        currentUser: { id: 7, role: 'education' }, notes,
+        overview: { steps: [{ key: 'proposal', label: 'Proposal', state: 'todo' }] },
+        activity: [{ kind: 'source.origin', title: 'Registered', date: '2026-11-19T00:00:00Z' }],
+        recentCommunications: [{ kind: 'communication.email', key: 'email-1', title: 'Next steps', date: '2026-11-22T00:00:00Z' }] };
+    root = createRoot(document.getElementById('root'));
+    await act(async () => root.render(React.createElement(panel.default, details)));
+    const timeline = document.querySelector('[aria-label="Recent Activity"]');
+    const within = text => [...timeline.querySelectorAll('button')].find((node) => node.textContent.trim() === text);
+    assert.match(timeline.parentElement.nextElementSibling.textContent, /Where this lead is/);
+    assert.equal(timeline.querySelectorAll('li').length, 20);
+    assert.match(timeline.querySelector('li').textContent, /Next steps/);
+    await act(async () => within('Show older activity').click());
+    const history = [...timeline.querySelectorAll('li')];
+    assert.equal(history.filter((row) => row.textContent.includes('Full historical details')).length, 1);
+    assert.ok(history.findIndex((row) => row.textContent.includes('Follow-up 22')) < history.findIndex((row) => row.textContent.includes('Synthetic Emma')));
+    assert.match(timeline.textContent, /Pre-screening/);
+    assert.match(timeline.textContent, /Example programme/);
+    assert.equal(timeline.querySelector('b'), null, 'Note text remains escaped');
+    assert.match(timeline.querySelector('a').getAttribute('href'), /\/notes\/1\/attachments\/0$/);
+    await act(async () => within('Email').click());
+    assert.equal(timeline.querySelectorAll('li').length, 1);
+    assert.match(timeline.querySelector('li').textContent, /Next steps/);
+    await act(async () => within('Notes').click());
+    const activitySearch = timeline.querySelector('input[type="search"]');
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(activitySearch, 'Historical details');
+        activitySearch.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    assert.equal(timeline.querySelectorAll('li').length, 1);
+    assert.match(timeline.querySelector('li').textContent, /Synthetic Emma/);
+    await act(async () => within('Add note').click());
+    const newNote = timeline.querySelector('textarea[aria-label="Internal note"]');
+    assert.equal(document.activeElement, newNote);
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set.call(newNote, 'New update');
+        newNote.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => within('Post').click());
+    assert.equal(notePost.url, '/portal/education/leads/1/notes');
+    assert.equal(notePost.data.body, 'New update');
+    assert.equal(notePost.data.education_report_activity, 'update');
+    await act(async () => {
+        root.render(React.createElement(panel.default, { ...details, notes: [...notes, {
+            id: 24, author_name: 'Synthetic Emma', author_role: 'education', kind: 'general',
+            body: 'New update', created_at: '2026-11-23T00:00:00Z',
+        }] }));
+        notePost.handlers.onSuccess();
+        notePost.handlers.onFinish();
+    });
+    const refreshedTimeline = document.querySelector('[aria-label="Recent Activity"]');
+    assert.equal(refreshedTimeline.querySelector('textarea'), null);
+    assert.match(refreshedTimeline.querySelector('li').textContent, /New update/);
     await act(async () => root.unmount());
 
     let visit;
@@ -121,6 +186,6 @@ async function main() {
     await act(async () => complete.click());
     assert.equal(visit.data.folder_status, 'Complete');
     await act(async () => root.unmount());
-    console.log('Education intake recovery: public errors, staff retry, legacy files and folder search passed.');
+    console.log('Education intake recovery and lead activity: staff retry, legacy files, folder search, timeline and note posting passed.');
 }
 main().catch((error) => { console.error(error); process.exitCode = 1; });
