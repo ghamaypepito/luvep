@@ -13,6 +13,7 @@ use App\Models\ResidentIntake;
 use App\Models\User;
 use App\Models\UserReview;
 use App\Services\Immigration\AssessmentCaseLink;
+use App\Services\Reports\ImmigrationLeadFollowUps;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Reports\ReportWeek;
 use App\Support\CaseRecordAccess;
@@ -5015,6 +5016,7 @@ class ImmigrationController extends Controller
         ];
 
         return inertia('portal/immigration/Reports', [
+            'leadFollowUps' => ImmigrationLeadFollowUps::forPeriod($request->user(), $rangeFrom, $rangeTo),
             'pipeline' => $pipeline,
             'namedIntake' => $namedIntake,
             'submissions' => $submissions,
