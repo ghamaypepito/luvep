@@ -80,7 +80,13 @@
 .md-staff-drive .md-folder-heading { padding-top: 12px; }
 .md-staff-drive .md-breadcrumbs + .md-folder-heading { padding-top: 0; }
 .md-staff-drive .md-file-table { min-width: 580px; }
-.md-staff-drive .md-small-folders > button { background: #f8faf4; border-radius: 10px; }
+.md-staff-drive .md-subfolder-row { background: #f8faf4; }
+.md-staff-drive .md-subfolder-row:hover { background: var(--md-soft); }
+.md-staff-drive .md-folder-row { width: 100%; }
+.md-staff-drive .md-folder-row small { margin-left: auto; color: var(--md-muted); white-space: nowrap; }
+.md-staff-drive .md-file-grid .md-folder-row { flex-wrap: wrap; }
+.md-staff-drive .md-file-grid .md-folder-row small { width: 100%; margin-left: 0; }
+.md-staff-drive .md-folder-heading .md-back-folder { display: flex; align-items: center; gap: 6px; margin: 5px 0; padding: 0; }
 .md-staff-drive .md-selected-toolbar { background: #edf4df; }
 @media (min-width: 1280px) { .md-client-folders:not(.md-client-folders-list) { grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); } }
 @media (max-width: 1200px) {
