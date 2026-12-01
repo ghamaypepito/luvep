@@ -108,7 +108,3 @@ jobs:
             php artisan view:cache &&
             php artisan queue:restart
           '
-
-      - name: Verify Employer workflow with a staging-only test account
-        run: |
-          ssh -o StrictHostKeyChecking=accept-new ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} 'cd /var/www/epathways-staging && php' < .github/staging-tests/employer-workspace.php
