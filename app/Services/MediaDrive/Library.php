@@ -26,7 +26,7 @@ class Library
         if ($staff) {
             $data['client'] = $this->clientData($folder->ownerClient());
             $data['viewer_only'] = $folder->isPurchaseInvoice();
-            $ancestors = [...array_filter(explode('/', $folder->ancestry)), $folder->id];
+            $ancestors = [...$folder->ancestorIds(), $folder->id];
             $direct = $folder->shares()->whereNull('revoked_at')->where('expires_at', '>', now())->exists();
             $shared = MediaShare::whereIn('folder_id', $ancestors)->whereNull('revoked_at')->where('expires_at', '>', now())->exists();
             $partial = ! $shared && MediaShare::whereIn('folder_id', $folder->subtree()->select('id'))->whereNull('revoked_at')->where('expires_at', '>', now())->exists();
@@ -45,7 +45,7 @@ class Library
         // Reviews stay on each attachment; a file is globally Approved only if all its references are Approved.
         $status = $statuses->count() === 1 ? $statuses->first() : ($statuses->isEmpty() ? $file->initial_status : 'MixedReviews');
 
-        return ['id' => $file->id, 'folder_id' => $file->folder_id, 'name' => $file->original_name, 'mime' => $file->mime, 'size' => $file->size,
+        return ['id' => $file->id, 'folder_id' => $file->folder_id, 'name' => $file->displayName(), 'mime' => $file->mime, 'size' => $file->size,
             'status' => $token ? \App\Models\LeadDocument::clientStatus($status) : $status, 'download_url' => $base, 'preview_url' => $base.'?inline=1',
             'added_by' => $token ? ($file->uploaded_share_id ? 'Client upload' : 'EP team') : ($file->uploader?->name ?: 'Client upload'),
             'created_at' => $file->created_at?->toIso8601String(), ...($token ? [] : ['reviews' => $file->documents->map(fn ($d) => ['id' => $d->id, 'status' => $d->status, 'target' => $d->checklist_key ?: 'General documents'])->values()->all()])];
@@ -95,9 +95,9 @@ class Library
         $this->event($file->folder, $inline ? 'file_previewed' : 'file_downloaded', $share ? null : request()->user()?->id, $share?->id, $file);
         $headers = ['X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'private, no-store', 'Referrer-Policy' => 'no-referrer'];
         if ($inline && in_array($file->mime, ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'video/mp4', 'video/quicktime', 'video/webm', 'text/plain', 'text/csv'], true)) {
-            return response()->file(Storage::disk('local')->path($file->file_path), [...$headers, 'Content-Type' => $file->mime, 'Content-Disposition' => \Symfony\Component\HttpFoundation\HeaderUtils::makeDisposition('inline', $file->original_name, 'file')])->setPrivate();
+            return response()->file(Storage::disk('local')->path($file->file_path), [...$headers, 'Content-Type' => $file->mime, 'Content-Disposition' => \Symfony\Component\HttpFoundation\HeaderUtils::makeDisposition('inline', $file->displayName(), 'file')])->setPrivate();
         }
 
-        return Storage::disk('local')->download($file->file_path, $file->original_name, $headers);
+        return Storage::disk('local')->download($file->file_path, $file->displayName(), $headers);
     }
 }
