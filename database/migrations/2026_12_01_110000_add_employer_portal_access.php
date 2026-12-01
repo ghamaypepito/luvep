@@ -21,8 +21,9 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('users', function (Blueprint $table) {
+            $table->dropForeign(['immigration_employer_id']);
             $table->dropUnique(['immigration_employer_id']);
-            $table->dropConstrainedForeignId('immigration_employer_id');
+            $table->dropColumn('immigration_employer_id');
         });
         Schema::table('immigration_employers', function (Blueprint $table) {
             $table->dropConstrainedForeignId('portal_requested_by');
