@@ -158,7 +158,49 @@ function CaseList({ cases, employers, staff, canManage, stages, search, employer
     );
 }
 
-function CaseDetail({ jobCheck, stages, canManage, canEditJobCheck, staff, employerStages, documents = [], documentCategories }) {
+const formatNzd = new Intl.NumberFormat("en-NZ", { style: "currency", currency: "NZD" });
+
+function EngagementPricing({ jobCheck, totals, canEdit }) {
+    const pricing = jobCheck.engagement_pricing;
+    const fields = [
+        ["professional_fee", "Professional fee"],
+        ["inz_fee", "INZ Job Check application fee"],
+        ["advertising_fee", "Job advertising charge"],
+    ];
+    const form = useForm({
+        ...Object.fromEntries(fields.map(([key]) => [key, pricing ? (pricing[`${key}_cents`] / 100).toFixed(2) : ""])),
+        include_gst: pricing?.include_gst ?? false,
+    });
+
+    return <section className={panelClass}>
+        <h2 className="mb-3 font-semibold">Engagement and invoice fee draft</h2>
+        {canEdit && <form className="space-y-3" onSubmit={event => {
+            event.preventDefault();
+            form.patch(`${path}/${jobCheck.id}/engagement-pricing`, { preserveScroll: true });
+        }}>
+            <div className="grid gap-3 sm:grid-cols-3">
+                {fields.map(([key, label]) => <label key={key} className="space-y-1 text-sm font-medium">
+                    <span>{label} (NZD)</span>
+                    <input className={inputClass} type="number" min="0" max="9999999" step="0.01" required value={form.data[key]}
+                        onChange={event => form.setData(key, event.target.value)} />
+                    {form.errors[key] && <span role="alert" className="text-red-800">{form.errors[key]}</span>}
+                </label>)}
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={form.data.include_gst} onChange={event => form.setData("include_gst", event.target.checked)} />
+                Include GST on professional fee
+            </label>
+            <button className={primaryClass} disabled={form.processing}>Save fee draft</button>
+        </form>}
+        {totals && <dl className="mt-4 grid gap-3 border-t border-gray-200 pt-3 text-sm sm:grid-cols-3">
+            {[["Saved subtotal", totals.subtotal_cents], ["GST", totals.gst_cents], ["Saved total", totals.total_cents]].map(([label, cents]) => (
+                <div key={label}><dt className="text-gray-600">{label}</dt><dd className="font-semibold">{formatNzd.format(cents / 100)}</dd></div>
+            ))}
+        </dl>}
+    </section>;
+}
+
+function CaseDetail({ jobCheck, stages, canManage, canEditJobCheck, staff, employerStages, documents = [], documentCategories, engagementTotals }) {
     const employer = jobCheck.employer;
     const form = useForm({
         role_title: jobCheck.role_title,
@@ -210,6 +252,7 @@ function CaseDetail({ jobCheck, stages, canManage, canEditJobCheck, staff, emplo
                 {canEditJobCheck && <button className={primaryClass} disabled={form.processing}>Save Job Check</button>}
                 </fieldset>
             </form>
+            {(canEditJobCheck || engagementTotals) && <EngagementPricing jobCheck={jobCheck} totals={engagementTotals} canEdit={canEditJobCheck} />}
             {documentCategories && canEditJobCheck && <section className={panelClass}>
                 <h2 className="mb-4 font-semibold">Job Check documents</h2>
                 <EmployerDocuments documents={documents} categories={documentCategories} />

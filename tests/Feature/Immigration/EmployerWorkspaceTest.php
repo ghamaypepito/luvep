@@ -104,6 +104,26 @@ class EmployerWorkspaceTest extends TestCase
         return ImmigrationEmployer::create(['legal_name' => $name, 'employer_identifier' => $name]);
     }
 
+    public function test_employer_fee_draft_charges_gst_on_the_professional_fee_only(): void
+    {
+        $this->withoutVite();
+        $staff = User::factory()->create(['role' => 'immigration']);
+        $other = User::factory()->create(['role' => 'immigration']);
+        $job = $this->job($this->employer('Fee Example'), $staff, 'Butcher');
+        $pricingUrl = '/portal/immigration/employer-job-checks/'.$job->id.'/engagement-pricing';
+        $fees = ['professional_fee' => '800.00', 'inz_fee' => '735.00', 'advertising_fee' => '180.00', 'include_gst' => true];
+
+        $this->actingAs($other)->patch($pricingUrl, $fees)->assertNotFound();
+        $this->actingAs($staff)->patch($pricingUrl, ['professional_fee' => '800.005'] + $fees)->assertSessionHasErrors('professional_fee');
+        $this->patch($pricingUrl, $fees)->assertSessionHasNoErrors();
+        $this->get(self::PATH.'/job-checks/'.$job->id)->assertInertia(fn (Assert $page) => $page
+            ->where('engagementTotals.subtotal_cents', 171500)->where('engagementTotals.gst_cents', 12000)
+            ->where('engagementTotals.total_cents', 183500)->etc());
+        $this->patch($pricingUrl, ['include_gst' => false] + $fees)->assertSessionHasNoErrors();
+        $this->assertSame(['subtotal_cents' => 171500, 'gst_cents' => 0, 'total_cents' => 171500], $job->fresh()->engagementTotals());
+        $this->assertSame([], $job->fresh()->details);
+    }
+
     private function job(ImmigrationEmployer $employer, User $user, string $title): ImmigrationJobCheck
     {
         return $employer->jobChecks()->create(['assigned_to' => $user->id, 'role_title' => $title, 'stage' => 'intake', 'details' => []]);

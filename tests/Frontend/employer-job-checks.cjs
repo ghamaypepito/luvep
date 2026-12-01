@@ -102,6 +102,15 @@ async function render(props, Component = JobChecks) {
         method: 'patch', url: `${basePath}/15`,
         data: { role_title: 'Cook', stage: 'advertising', details: { ad_starts_on: '2027-01-01', ad_closes_on: '2027-01-21' } },
     });
+    await change('Professional fee (NZD)', '800');
+    await change('INZ Job Check application fee (NZD)', '735');
+    await change('Job advertising charge (NZD)', '180');
+    await React.act(async () => document.querySelector('input[type="checkbox"]').click());
+    await submit('Save fee draft');
+    assert.deepEqual(requests.pop(), {
+        method: 'patch', url: `${basePath}/15/engagement-pricing`,
+        data: { professional_fee: '800', inz_fee: '735', advertising_fee: '180', include_gst: true },
+    });
     await render({ jobCheck, canManage: false, canEditJobCheck: false, staff: [], stages });
     assert.equal(document.querySelector('fieldset').disabled, true);
     assert.doesNotMatch(document.body.textContent, /Save Job Check/);

@@ -2142,6 +2142,8 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/employer-job-checks', [$employerCases, 'storeCase'])->name('employer-job-checks.store');
             Route::post('/employer-job-checks/{jobCheck}/documents', [$employerCases, 'storeCaseDocument'])->whereNumber('jobCheck')->name('employer-job-checks.documents.store');
             Route::patch('/employer-job-checks/{jobCheck}', [$employerCases, 'updateCase'])->whereNumber('jobCheck')->name('employer-job-checks.update');
+            Route::patch('/employer-job-checks/{jobCheck}/engagement-pricing', [$employerCases, 'saveEngagementPricing'])
+                ->whereNumber('jobCheck')->name('employer-job-checks.engagement-pricing.update');
             $archive = \App\Http\Controllers\Immigration\CaseArchiveController::class;
             Route::get('/cases/archived', [$archive, 'index'])->name('cases.archived');
             Route::post('/cases/{id}/archive', [$archive, 'archive'])->whereNumber('id')->name('cases.archive');
