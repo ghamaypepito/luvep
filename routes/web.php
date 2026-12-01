@@ -954,6 +954,14 @@ Route::middleware(['auth'])->group(function () {
             ->name('admin.portal-invitation.reset-password');
     });
 
+    $employerPortal = \App\Http\Controllers\Immigration\EmployerPortalController::class;
+    Route::middleware('module:employer_portal_invitation')->group(function () use ($employerPortal) {
+        Route::get('/admin/portal-invitations/employers', [$employerPortal, 'invitations'])->name('admin.employer-portal-invitations');
+        Route::post('/admin/portal-invitations/employers/{employer}/generate', [$employerPortal, 'generate'])->whereNumber('employer');
+    });
+    Route::get('/portal/employer/dashboard', [$employerPortal, 'dashboard'])->name('employer-portal.dashboard');
+    Route::post('/portal/employer/password', [$employerPortal, 'changePassword'])->name('employer-portal.password');
+
     // Consultation bookings — admin + education (education triages/converts
     // booking requests; the page has All / Education / Immigration tabs).
     Route::middleware('portal:admin,education')->group(function () {
@@ -2118,6 +2126,8 @@ Route::middleware(['auth'])->group(function () {
             $employerCases = \App\Http\Controllers\Portal\ImmigrationEmployerController::class;
             Route::get('/employers', [$employerCases, 'directory'])->name('employers.index');
             Route::get('/employers/{employer}', [$employerCases, 'directory'])->whereNumber('employer')->name('employers.show');
+            Route::post('/employers/{employer}/request-access', [\App\Http\Controllers\Immigration\EmployerPortalController::class, 'requestAccess'])
+                ->whereNumber('employer')->name('employers.request-access');
             Route::get('/employers/job-checks', [$employerCases, 'index'])->name('employers.job-checks');
             Route::get('/employers/job-checks/{jobCheck}', [$employerCases, 'index'])
                 ->whereNumber('jobCheck')->name('employers.job-checks.show');

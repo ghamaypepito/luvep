@@ -158,7 +158,7 @@ function CaseList({ cases, employers, staff, canManage, stages, search, employer
     );
 }
 
-function CaseDetail({ jobCheck, stages, canManage, staff, employerStages, documents = [], documentCategories }) {
+function CaseDetail({ jobCheck, stages, canManage, canEditJobCheck, staff, employerStages, documents = [], documentCategories }) {
     const employer = jobCheck.employer;
     const form = useForm({
         role_title: jobCheck.role_title,
@@ -187,6 +187,8 @@ function CaseDetail({ jobCheck, stages, canManage, staff, employerStages, docume
                 event.preventDefault();
                 form.patch(`${path}/${jobCheck.id}`, { preserveScroll: true });
             }}>
+                {!canEditJobCheck && <p className="text-sm text-gray-600">Only the assigned staff member or a manager can edit this Job Check.</p>}
+                <fieldset disabled={!canEditJobCheck} className="space-y-4">
                 <section className={panelClass}>
                     <div className="grid gap-4 sm:grid-cols-2">
                         <Field label="Role title" required {...bind("role_title")} />
@@ -205,9 +207,10 @@ function CaseDetail({ jobCheck, stages, canManage, staff, employerStages, docume
                     </div>
                 </section>)}
                 {form.errors.details && <p role="alert" className="text-sm text-red-700">{form.errors.details}</p>}
-                <button className={primaryClass} disabled={form.processing}>Save Job Check</button>
+                {canEditJobCheck && <button className={primaryClass} disabled={form.processing}>Save Job Check</button>}
+                </fieldset>
             </form>
-            {documentCategories && <section className={panelClass}>
+            {documentCategories && canEditJobCheck && <section className={panelClass}>
                 <h2 className="mb-4 font-semibold">Job Check documents</h2>
                 <EmployerDocuments documents={documents} categories={documentCategories} />
                 <EmployerDocumentUpload action={`${path}/${jobCheck.id}/documents`} categories={documentCategories} />

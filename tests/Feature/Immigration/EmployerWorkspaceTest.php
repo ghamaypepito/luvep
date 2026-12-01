@@ -19,7 +19,7 @@ class EmployerWorkspaceTest extends TestCase
 
     private const PATH = '/portal/immigration/employers';
 
-    public function test_directory_groups_by_employer_and_only_counts_the_viewers_assigned_job_checks(): void
+    public function test_directory_shows_all_employers_and_job_checks_to_immigration_staff(): void
     {
         $this->withoutVite();
         $manager = User::factory()->create(['role' => 'immigration_manager']);
@@ -41,15 +41,15 @@ class EmployerWorkspaceTest extends TestCase
         ])->assertSessionHasNoErrors();
         $this->actingAs($staff)->get(self::PATH)->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('portal/immigration/EmployerDirectory')
-            ->has('employers.data', 1)->where('employers.data.0.id', $employer->id)
-            ->where('employers.data.0.job_checks_count', 1)->where('employers.data.0.stage', 'accredited')
+            ->has('employers.data', 2)->where('employers.data.1.id', $employer->id)
+            ->where('employers.data.1.job_checks_count', 2)->where('employers.data.1.stage', 'accredited')
             ->where('canManage', false));
-        $this->get(self::PATH.'?search=Another')->assertInertia(fn (Assert $page) => $page->has('employers.data', 0));
+        $this->get(self::PATH.'?search=Another')->assertInertia(fn (Assert $page) => $page->has('employers.data', 1));
         $this->get(self::PATH.'/'.$employer->id)->assertOk()->assertInertia(fn (Assert $page) => $page
             ->where('employer.contact_email', 'employer@example.test')
-            ->has('jobChecks.data', 1)->where('jobChecks.data.0.id', $visible->id));
-        $this->get(self::PATH.'/'.$hiddenEmployer->id)->assertNotFound();
-        $this->get(self::PATH.'/job-checks/'.$hidden->id)->assertNotFound();
+            ->has('jobChecks.data', 2)->where('jobChecks.data.1.id', $visible->id));
+        $this->get(self::PATH.'/'.$hiddenEmployer->id)->assertOk();
+        $this->get(self::PATH.'/job-checks/'.$hidden->id)->assertOk()->assertInertia(fn (Assert $page) => $page->where('canEditJobCheck', false)->etc());
 
         $this->actingAs($manager)->get(self::PATH.'/'.$employer->id)->assertInertia(fn (Assert $page) => $page->has('jobChecks.data', 2));
         $this->assertDatabaseHas('activity_logs', ['action' => 'immigration_employer.stage_changed', 'user_id' => $manager->id]);

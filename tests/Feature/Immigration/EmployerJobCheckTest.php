@@ -61,7 +61,7 @@ class EmployerJobCheckTest extends TestCase
             ->where('canManage', false));
     }
 
-    public function test_staff_cannot_read_or_change_cases_assigned_to_another_staff_member(): void
+    public function test_staff_can_read_other_job_checks_and_cannot_edit_or_reassign_them(): void
     {
         $staff = User::factory()->create(['role' => 'immigration']);
         $other = User::factory()->create(['role' => 'immigration']);
@@ -69,10 +69,10 @@ class EmployerJobCheckTest extends TestCase
         $hidden = $this->createCase($other, 'Restricted Employer', 'Engineer');
 
         $this->withoutVite()->actingAs($staff)->get(self::PATH)->assertOk()->assertInertia(fn (Assert $page) => $page
-            ->has('cases.data', 1)->where('cases.data.0.id', $assigned->id)
+            ->has('cases.data', 2)->where('cases.data.0.id', $hidden->id)
             ->has('employers', 1)->where('employers.0.id', $assigned->employer_id));
-        $this->get(self::PATH.'?search=Restricted')->assertInertia(fn (Assert $page) => $page->has('cases.data', 0));
-        $this->get(self::PATH.'/'.$hidden->id)->assertNotFound();
+        $this->get(self::PATH.'?search=Restricted')->assertInertia(fn (Assert $page) => $page->has('cases.data', 1));
+        $this->get(self::PATH.'/'.$hidden->id)->assertOk()->assertInertia(fn (Assert $page) => $page->where('canEditJobCheck', false)->etc());
         $this->patch(self::PATH.'/'.$hidden->id, [])->assertNotFound();
         $this->post(self::PATH, ['employer_id' => $hidden->employer_id, 'role_title' => 'Cook'])->assertNotFound();
         $this->patch(self::PATH.'/employers/'.$assigned->employer_id, [])->assertForbidden();

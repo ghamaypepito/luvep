@@ -26,15 +26,16 @@ class ImmigrationEmployerController extends Controller
     {
         $user = $this->staff($request);
         $canManage = $this->canManage($user);
-        $query = $this->employers($user);
+        $query = ImmigrationEmployer::query();
         $search = $request->validate(['search' => ['nullable', 'string', 'max:120']])['search'] ?? '';
-        $profile = $employer === null ? null : (clone $query)->findOrFail($employer);
-        $cases = $this->cases($user);
+        $profile = $employer === null ? null : (clone $query)->withExists('portalAccount')->findOrFail($employer);
+        $cases = ImmigrationJobCheck::query();
 
         return inertia('portal/immigration/EmployerDirectory', [
             'employer' => $profile,
             'employers' => $profile ? null : $query
-                ->select('id', 'legal_name', 'trading_name', 'employer_identifier', 'stage', 'accreditation_expires_on', 'updated_at')
+                ->select('id', 'legal_name', 'trading_name', 'employer_identifier', 'stage', 'accreditation_expires_on', 'updated_at', 'contact_email', 'portal_requested_at')
+                ->withExists('portalAccount')
                 ->selectSub($cases->selectRaw('count(*)')->whereColumn('employer_id', 'immigration_employers.id'), 'job_checks_count')
                 ->selectSub(ImmigrationEmployerDocument::query()->selectRaw('count(*)')->where('category', 'accreditation')
                     ->whereNull('job_check_id')->whereColumn('employer_id', 'immigration_employers.id'), 'accreditation_document_count')
@@ -45,7 +46,7 @@ class ImmigrationEmployerController extends Controller
                         ->orWhere('employer_identifier', 'like', $term);
                 }))
                 ->orderBy('legal_name')->orderBy('id')->paginate(25)->withQueryString(),
-            'jobChecks' => $profile ? $this->cases($user)->where('employer_id', $profile->id)
+            'jobChecks' => $profile ? ImmigrationJobCheck::where('employer_id', $profile->id)
                 ->select('id', 'role_title', 'stage', 'assigned_to')->with('assignee:id,name')
                 ->latest('id')->paginate(25) : null,
             'documents' => $profile ? $this->documents($user)->where('employer_id', $profile->id)
@@ -151,7 +152,7 @@ class ImmigrationEmployerController extends Controller
         $user = $this->staff($request);
         $case = null;
         if ($request->route('jobCheck') !== null) {
-            $case = $this->cases($user)->with(['employer', 'assignee:id,name'])->findOrFail($request->route('jobCheck'));
+            $case = ImmigrationJobCheck::with(['employer', 'assignee:id,name'])->findOrFail($request->route('jobCheck'));
         }
 
         $canManage = $this->canManage($user);
@@ -159,7 +160,7 @@ class ImmigrationEmployerController extends Controller
 
         return inertia('portal/immigration/EmployerJobChecks', [
             'jobCheck' => $case,
-            'cases' => $case ? null : $this->cases($user)
+            'cases' => $case ? null : ImmigrationJobCheck::query()
                 ->select('id', 'employer_id', 'assigned_to', 'role_title', 'stage')
                 ->with(['employer:id,legal_name', 'assignee:id,name'])
                 ->when($search !== '', function (Builder $query) use ($search) {
@@ -173,6 +174,7 @@ class ImmigrationEmployerController extends Controller
             'employers' => $case ? [] : $this->employers($user)->orderBy('legal_name')->get(['id', 'legal_name']),
             'staff' => $canManage ? $this->assignableStaff()->orderBy('name')->get(['id', 'name']) : [],
             'canManage' => $canManage,
+            'canEditJobCheck' => $case && ($canManage || (int) $case->assigned_to === $user->id),
             'stages' => ImmigrationJobCheck::STAGES,
             'search' => $search,
             'documents' => $case ? $this->documents($user)->where('job_check_id', $case->id)->latest('id')->get() : [],
@@ -320,7 +322,6 @@ class ImmigrationEmployerController extends Controller
     private function documents(User $user): Builder
     {
         return ImmigrationEmployerDocument::query()
-            ->whereIn('employer_id', $this->employers($user)->select('id'))
             ->where(function (Builder $documents) use ($user) {
                 $documents->whereNull('job_check_id')->orWhereIn('job_check_id', $this->cases($user)->select('id'));
             });

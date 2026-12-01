@@ -1,11 +1,27 @@
-import { Head, Link, router } from "@inertiajs/react";
+import { Head, Link, router, usePage } from "@inertiajs/react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { EmployerDocuments, EmployerDocumentUpload, EmployerPagination, employerWorkspace } from "../../../components/immigration/EmployerDocuments";
 import { EmployerForm } from "./EmployerJobChecks";
 
 const panel = "rounded-xl border border-gray-200 bg-white p-5";
 const link = "font-semibold text-teal-800 hover:underline";
 const date = new Intl.DateTimeFormat("en-NZ", { dateStyle: "medium", timeZone: "Pacific/Auckland" });
+
+function PortalAccess({ employer }) {
+    const [saving, setSaving] = useState(false);
+    if (employer.portal_account_exists) return <span className="text-gray-600">Portal account created</span>;
+    if (employer.portal_requested_at) return <span className="text-gray-600">Portal access requested</span>;
+    if (!employer.contact_email) return <span className="text-gray-600">Add an email for portal access</span>;
+    return <button type="button" className={link} disabled={saving} onClick={() => {
+        setSaving(true);
+        router.post(`${employerWorkspace}/${employer.id}/request-access`, {}, {
+            preserveScroll: true,
+            onError: errors => toast.error(errors.error || "Could not request employer portal access."),
+            onFinish: () => setSaving(false),
+        });
+    }}>Request portal access</button>;
+}
 
 function Directory({ employers, search, canManage, employerStages }) {
     const [query, setQuery] = useState(search);
@@ -43,7 +59,10 @@ function Directory({ employers, search, canManage, employerStages }) {
                             <td className="p-3">{Number(employer.accreditation_document_count) > 0 ? "On file" : "Missing evidence"}</td>
                             <td className="p-3">{employer.job_checks_count}</td>
                             <td className="p-3">{employer.updated_at ? date.format(new Date(employer.updated_at)) : "—"}</td>
-                            <td className="p-3"><Link href={`${employerWorkspace}/${employer.id}`} className={link} aria-label={`Open ${employer.legal_name}`}>Open</Link></td>
+                            <td className="space-y-1 p-3">
+                                <Link href={`${employerWorkspace}/${employer.id}`} className={link} aria-label={`Open ${employer.legal_name}`}>Open</Link>
+                                <div><PortalAccess employer={employer} /></div>
+                            </td>
                         </tr>)}
                     </tbody>
                 </table>
@@ -68,6 +87,7 @@ function Profile({ employer, employerStages, jobStages, jobChecks, canManage, ca
         <Link href={employerWorkspace} className={link}>Back to employers</Link>
         <section className={panel}>
             <h2 className="font-semibold">Employer overview</h2>
+            <div className="mt-2 text-sm"><PortalAccess employer={employer} /></div>
             <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
                 {details.map(([label, value]) => <div key={label} className="break-words">
                     <dt className="text-gray-600">{label}</dt><dd className="font-medium">{value ?? "Not recorded"}</dd>
@@ -109,9 +129,12 @@ function Profile({ employer, employerStages, jobStages, jobChecks, canManage, ca
 
 export default function EmployerDirectory(props) {
     const title = props.employer?.legal_name ?? "List of Employers";
+    const { auth } = usePage().props;
     return <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
         <Head title={title} />
         <h1 className="text-2xl font-bold text-gray-900">{title}</h1>
+        {auth?.modules?.includes("employer_portal_invitation") &&
+            <Link href="/admin/portal-invitations/employers" className={`${link} inline-block text-sm`}>Employer Portal Invitations</Link>}
         {props.employer ? <Profile key={props.employer.id} {...props} /> : <Directory {...props} />}
     </main>;
 }
