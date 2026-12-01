@@ -11,8 +11,11 @@ use App\Models\Program;
 use App\Models\User;
 use App\Notifications\NewRegistrationReceived;
 use App\Services\EducationImmigrationHandoff;
+use App\Services\Reports\ImmigrationLeadFollowUps;
+use App\Services\Reports\ReportPeriod;
 use App\Support\CaseRecordAccess;
 use App\Support\LeadAccess;
+use App\Support\LeadDiscussionAccess;
 use App\Traits\BuildsLeadRow;
 use App\Traits\CreatesDashboardLead;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -1693,6 +1696,14 @@ class LeadController extends Controller
 
         return inertia($page, [
             'portalBase' => $portalBase,
+            ...($portalBase === '/portal/immigration' && LeadDiscussionAccess::staffCanDiscuss(auth()->user(), $lead)
+                && Lead::inLeadPipeline()->whereKey($lead->id)->exists()
+                ? ['immigrationFollowUp' => [
+                    'days' => ImmigrationLeadFollowUps::DAYS,
+                    'channels' => ImmigrationLeadFollowUps::CHANNELS,
+                    'activities' => ImmigrationLeadFollowUps::ACTIVITIES,
+                    'today' => now(ReportPeriod::TIMEZONE)->toDateString(),
+                ]] : []),
             ...(($portalBase === '/portal/education' || ($portalBase === '/admin' && auth()->user()?->role === 'education'))
                 ? ['ageReferenceDate' => now()->toDateString()] : []),
             'writeBase' => $writeBase,

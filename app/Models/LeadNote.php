@@ -20,6 +20,7 @@ class LeadNote extends Model
         'lead_id', 'parent_id', 'user_id', 'author_name', 'author_role', 'body', 'attachments', 'pinned',
         'kind', 'pre_screened_by', 'pre_screen_mode', 'pre_screen_date',
         'goal_setting_status', 'goal_setting_by', 'programs',
+        'follow_up_on', 'follow_up_day', 'follow_up_channel', 'follow_up_activity',
     ];
 
     protected $casts = [
@@ -27,6 +28,8 @@ class LeadNote extends Model
         'programs'        => 'array',
         'pre_screen_date' => 'date',
         'attachments'     => 'array',
+        'follow_up_on'    => 'date',
+        'follow_up_day'   => 'integer',
     ];
 
     public function lead(): BelongsTo

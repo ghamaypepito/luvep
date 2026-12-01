@@ -8,6 +8,7 @@ import {
     HelpCircle, Target, Inbox, Save, RotateCcw, Award, Ban,
 } from "lucide-react";
 import PortalPageHeader from "@/components/portal/PortalPageHeader";
+import LeadFollowUpReport from "@/components/immigration/LeadFollowUpReport";
 
 // Weekly management report — the slide-deck format (Pipeline position → Intake &
 // engagements → Submissions & RFIs → Decision outcomes → Conclusion), followed
@@ -39,7 +40,7 @@ export default function ImmigrationReports({
     range = { preset: "this_week", label: "This week" },
     pipeline = {}, namedIntake = {}, submissions = {}, outcomes = {}, conclusion = {},
     activity = {}, stageDistribution = [], totalCases = 0, trend = [], ytd = {},
-    generated_at, generated_by, weeklyReport,
+    generated_at, generated_by, weeklyReport, leadFollowUps,
 }) {
     const [from, setFrom] = useState(range.from || "");
     const [to, setTo] = useState(range.to || "");
@@ -90,6 +91,8 @@ export default function ImmigrationReports({
                     <button type="button" onClick={applyCustom} className="px-3.5 py-1.5 rounded-lg bg-gray-900 text-white text-[11px] font-bold uppercase tracking-wider hover:bg-black">Apply</button>
                 </div>
             )}
+
+            {leadFollowUps && <LeadFollowUpReport report={leadFollowUps} />}
 
             {/* ── 01 · Pipeline position ─────────────────────────────────── */}
             <DeckHeader n="01" eyebrow="Updates and reporting" title="Pipeline position" />
