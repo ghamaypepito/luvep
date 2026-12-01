@@ -3,11 +3,13 @@
 namespace App\Models;
 
 use App\Traits\LogsActivity;
+use App\Support\WeeklyRentCharge;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Schema;
 
 class Tenant extends Model
 {
@@ -26,7 +28,7 @@ class Tenant extends Model
     public const ENDING_SOON_DAYS = 25;
 
     protected $fillable = [
-        'property_id', 'unit', 'first_name', 'family_name', 'display_name_override',
+        'property_id', 'unit', 'assigned_room_ids', 'first_name', 'family_name', 'display_name_override',
         'email', 'phone', 'whatsapp', 'nationality', 'date_of_birth', 'passport_number',
         'contract_start', 'contract_end', 'contract_type', 'open_contract_notice_weeks',
         'bond_paid_nzd', 'advance_paid_nzd', 'weekly_rent_nzd', 'weekly_utilities_nzd',
@@ -36,6 +38,8 @@ class Tenant extends Model
 
     protected $casts = [
         'contract_start' => 'date',
+        'assigned_room_ids' => 'array',
+        'residency_started_on' => 'date',
         'contract_end' => 'date',
         'date_of_birth' => 'date',
         'ended_at' => 'datetime',
@@ -50,6 +54,16 @@ class Tenant extends Model
     ];
 
     protected $appends = ['display_name', 'weekly_total_due', 'days_to_end', 'contract_status', 'move_in_version'];
+
+    protected static function booted(): void
+    {
+        static::updating(function (Tenant $tenant) {
+            if ($tenant->isDirty(['weekly_rent_nzd', 'weekly_utilities_nzd', 'property_id', 'current_status'])
+                && Schema::hasTable(WeeklyRentCharge::TABLE)) {
+                WeeklyRentCharge::captureCurrent($tenant);
+            }
+        });
+    }
 
     // ---- Relationships ----------------------------------------------------
 

@@ -53,7 +53,7 @@ function Section({ title, hint, internal = false, defaultOpen = false, children 
     );
 }
 
-export default function PropertyForm({ property = null, options = {}, next_code = null }) {
+export default function PropertyForm({ property = null, options = {}, next_code = null, room_register = [], room_register_version = null }) {
     const isEdit = Boolean(property);
     const propertyTypes = options.property_types ?? [];
     const paymentSchedules = options.payment_schedules ?? [];
@@ -66,6 +66,8 @@ export default function PropertyForm({ property = null, options = {}, next_code 
         region: property?.region ?? "",
         property_type: property?.property_type ?? "",
         total_rooms: property?.total_rooms ?? "",
+        room_register,
+        room_register_version,
         is_active: property?.is_active ?? true,
         // Public listing
         name: property?.name ?? "",
@@ -94,6 +96,8 @@ export default function PropertyForm({ property = null, options = {}, next_code 
         property_manager_name: property?.property_manager_name ?? "",
         property_manager_phone: property?.property_manager_phone ?? "",
         property_manager_email: property?.property_manager_email ?? "",
+        property_owner_name: property?.property_owner_name ?? "",
+        property_owner_email: property?.property_owner_email ?? "",
         pm_payment_schedule: property?.pm_payment_schedule ?? "",
         // Financial
         bond_total_nzd: property?.bond_total_nzd ?? "",
@@ -121,9 +125,12 @@ export default function PropertyForm({ property = null, options = {}, next_code 
             : "/portal/accommodation/properties";
 
         // forceFormData is required for file uploads; _method spoofs PUT on edit.
-        if (isEdit) {
-            transform((d) => ({ ...d, _method: "put" }));
-        }
+        transform(({ room_register_version: version, room_register: rooms, total_rooms: capacity, ...values }) => ({
+            ...values,
+            ...(String(capacity) !== String(property?.total_rooms ?? "") ? { total_rooms: capacity } : {}),
+            ...(JSON.stringify(rooms) !== JSON.stringify(room_register) ? { room_register: rooms, room_register_version: version } : {}),
+            ...(isEdit ? { _method: "put" } : {}),
+        }));
         post(url, { forceFormData: true });
     };
 
@@ -218,9 +225,35 @@ export default function PropertyForm({ property = null, options = {}, next_code 
                                 <input id="is_active" type="checkbox" checked={data.is_active} onChange={(e) => setData("is_active", e.target.checked)} className="h-4 w-4 rounded border-gray-300 text-[#1F5A8B] focus:ring-[#1F5A8B]" />
                                 <label htmlFor="is_active" className="text-sm font-medium text-gray-700">Active in portfolio</label>
                             </div>
+                            {err("is_active")}
                         </div>
                     </div>
                 </div>
+
+                <Section title="Room register" internal defaultOpen={room_register.length > 0}>
+                    <div className="space-y-3">
+                        <p className="text-sm text-gray-600">Enter each physical room once. Include the room type or bathroom details in the name so vacancies are easy to identify.</p>
+                        {data.room_register.map((room, index) => {
+                            const updateRoom = values => setData("room_register", data.room_register.map((entry, i) => i === index ? { ...entry, ...values } : entry));
+                            return <div key={room.id || `new-${index}`} className="grid gap-3 rounded-xl border border-gray-200 p-3 sm:grid-cols-[1fr_auto_auto] sm:items-end">
+                                <label className="text-sm font-medium text-gray-700">
+                                    Room {index + 1}
+                                    <input required maxLength={100} className={`${field} mt-1`} value={room.name} onChange={event => updateRoom({ name: event.target.value })} placeholder="e.g. Room 2 · Single, shared bathroom" />
+                                    {err(`room_register.${index}.name`)}
+                                </label>
+                                <label className="flex items-center gap-2 py-2 text-sm text-gray-700">
+                                    <input type="checkbox" checked={room.hold} onChange={event => updateRoom({ hold: event.target.checked })} />
+                                    Hold when empty
+                                </label>
+                                <button type="button" className="rounded-lg px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-50" onClick={() => setData("room_register", data.room_register.filter((_, i) => i !== index))}>
+                                    Remove<span className="sr-only"> room {index + 1}</span>
+                                </button>
+                            </div>;
+                        })}
+                        {err("room_register")}
+                        <button type="button" disabled={data.room_register.length >= 50} className="rounded-lg border px-3 py-2 text-sm font-semibold text-[#1F5A8B] disabled:opacity-50" onClick={() => setData("room_register", [...data.room_register, { name: "", hold: false }])}>Add room</button>
+                    </div>
+                </Section>
 
                 {/* Public listing (existing marketing fields) */}
                 <Section title="Public listing" hint="Shown on the public accommodation page" defaultOpen={!isEdit}>
@@ -584,6 +617,13 @@ export default function PropertyForm({ property = null, options = {}, next_code 
                             </select>
                             {err("pm_payment_schedule")}
                         </div>
+                    </div>
+                </Section>
+
+                <Section title="Property owner" internal>
+                    <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                        {f("property_owner_name", "Owner name")}
+                        {f("property_owner_email", "Owner email", { type: "email" })}
                     </div>
                 </Section>
 
