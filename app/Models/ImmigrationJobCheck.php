@@ -17,11 +17,24 @@ class ImmigrationJobCheck extends Model
         'withdrawn' => 'Withdrawn',
     ];
 
-    protected $fillable = ['employer_id', 'assigned_to', 'created_by', 'role_title', 'stage', 'details'];
+    protected $fillable = ['employer_id', 'assigned_to', 'created_by', 'role_title', 'stage', 'details', 'engagement_pricing'];
 
     protected function casts(): array
     {
-        return ['details' => 'array'];
+        return ['details' => 'array', 'engagement_pricing' => 'array'];
+    }
+
+    public function engagementTotals(): ?array
+    {
+        if (! $this->engagement_pricing) {
+            return null;
+        }
+
+        $pricing = $this->engagement_pricing;
+        $subtotal = $pricing['professional_fee_cents'] + $pricing['inz_fee_cents'] + $pricing['advertising_fee_cents'];
+        $gst = $pricing['include_gst'] ? (int) round($pricing['professional_fee_cents'] * VisaType::GST_RATE) : 0;
+
+        return ['subtotal_cents' => $subtotal, 'gst_cents' => $gst, 'total_cents' => $subtotal + $gst];
     }
 
     public function employer(): BelongsTo

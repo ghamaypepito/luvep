@@ -175,6 +175,7 @@ class ImmigrationEmployerController extends Controller
             'staff' => $canManage ? $this->assignableStaff()->orderBy('name')->get(['id', 'name']) : [],
             'canManage' => $canManage,
             'canEditJobCheck' => $case && ($canManage || (int) $case->assigned_to === $user->id),
+            'engagementTotals' => $case?->engagementTotals(),
             'stages' => ImmigrationJobCheck::STAGES,
             'search' => $search,
             'documents' => $case ? $this->documents($user)->where('job_check_id', $case->id)->latest('id')->get() : [],
@@ -292,6 +293,38 @@ class ImmigrationEmployerController extends Controller
         });
 
         return back()->with('success', 'Job Check updated.');
+    }
+
+    public function saveEngagementPricing(Request $request, int $jobCheck)
+    {
+        $cases = $this->cases($this->staff($request));
+        (clone $cases)->findOrFail($jobCheck);
+        $amount = ['required', 'numeric', 'between:0,9999999', 'decimal:0,2'];
+        $data = $request->validate([
+            'professional_fee' => $amount,
+            'inz_fee' => $amount,
+            'advertising_fee' => $amount,
+            'include_gst' => ['required', 'boolean'],
+        ]);
+
+        DB::transaction(function () use ($cases, $jobCheck, $data) {
+            $case = $cases->lockForUpdate()->findOrFail($jobCheck);
+            $pricing = [
+                'professional_fee_cents' => (int) round($data['professional_fee'] * 100),
+                'inz_fee_cents' => (int) round($data['inz_fee'] * 100),
+                'advertising_fee_cents' => (int) round($data['advertising_fee'] * 100),
+                'include_gst' => (bool) $data['include_gst'],
+            ];
+            if ($case->engagement_pricing !== $pricing) {
+                ActivityLog::record('immigration_employer.engagement_pricing_saved', [
+                    'properties' => ['employer_id' => $case->employer_id, 'job_check_id' => $case->id],
+                    'changes' => ['from' => $case->engagement_pricing, 'to' => $pricing],
+                ]);
+                $case->update(['engagement_pricing' => $pricing]);
+            }
+        });
+
+        return back()->with('success', 'Employer engagement fees saved.');
     }
 
     private function staff(Request $request): User
