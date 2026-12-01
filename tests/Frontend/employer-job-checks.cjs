@@ -29,15 +29,21 @@ const inertia = {
     },
 };
 
-const file = path.resolve('resources/js/pages/portal/immigration/EmployerJobChecks.jsx');
-const compiled = buildSync({
-    entryPoints: [file], bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic',
-    external: ['react', 'react/jsx-runtime', '@inertiajs/react'],
-}).outputFiles[0].text;
-const loaded = new Module(file, module);
-loaded.paths = module.paths;
-loaded.require = name => name === '@inertiajs/react' ? inertia : module.require(name);
-loaded._compile(compiled, file);
+function load(page) {
+    const file = path.resolve('resources/js/pages/portal/immigration', `${page}.jsx`);
+    const compiled = buildSync({
+        entryPoints: [file], bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic',
+        external: ['react', 'react/jsx-runtime', '@inertiajs/react'],
+    }).outputFiles[0].text;
+    const loaded = new Module(file, module);
+    loaded.paths = module.paths;
+    loaded.require = name => name === '@inertiajs/react' ? inertia : module.require(name);
+    loaded._compile(compiled, file);
+    return loaded.exports.default;
+}
+const JobChecks = load('EmployerJobChecks');
+const Directory = load('EmployerDirectory');
+const DocumentIndex = load('EmployerDocumentIndex');
 const root = createRoot(document.getElementById('root'));
 
 function field(name) {
@@ -61,8 +67,8 @@ async function submit(name) {
     await React.act(async () => button.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
 }
 
-async function render(props) {
-    await React.act(async () => root.render(React.createElement(loaded.exports.default, props)));
+async function render(props, Component = JobChecks) {
+    await React.act(async () => root.render(React.createElement(Component, props)));
 }
 
 (async () => {
@@ -70,7 +76,7 @@ async function render(props) {
     const jobCheck = { id: 15, employer, role_title: 'Cook', stage: 'intake', assigned_to: 7, details: {} };
     const stages = { intake: 'Intake', advertising: 'Advertising' };
     await render({ cases: { data: [jobCheck] }, employers: [employer], staff: [{ id: 7, name: 'Case manager' }], canManage: true, stages, search: '' });
-    assert.equal(document.querySelector(`a[href="${basePath}/15"]`).textContent, 'Cook');
+    assert.equal(document.querySelector('a[href="/portal/immigration/employers/job-checks/15"]').textContent, 'Cook');
     await change('Search by employer or role', 'Cook');
     await submit('Search');
     assert.deepEqual(requests.pop(), { method: 'get', url: basePath, data: { search: 'Cook' } });
@@ -92,6 +98,47 @@ async function render(props) {
         method: 'patch', url: `${basePath}/15`,
         data: { role_title: 'Cook', stage: 'advertising', details: { ad_starts_on: '2027-01-01', ad_closes_on: '2027-01-21' } },
     });
+    const workspace = '/portal/immigration/employers';
+    const directoryProps = { search: '', canManage: false, employerStages: { accredited: 'Accredited' },
+        employers: { data: [{ ...employer, stage: 'accredited', accreditation_document_count: 1, job_checks_count: 1 }] } };
+    await render(directoryProps, Directory);
+    assert.equal(document.querySelector(`a[href="${workspace}/2"]`).textContent, 'Example Employer');
+    assert.match(document.querySelector('tbody').textContent, /Accredited.*On file/);
+    await change('Search employer name or identifier', 'Example');
+    await submit('Search');
+    assert.deepEqual(requests.pop(), { method: 'get', url: workspace, data: { search: 'Example' } });
+    await render({
+        ...directoryProps, employer, jobStages: stages, jobChecks: { data: [jobCheck] },
+        categories: { accreditation: 'Accreditation evidence' },
+        documents: [{ id: 4, category: 'accreditation', original_name: 'certificate.pdf' }],
+    }, Directory);
+    assert.equal(document.querySelector(`a[href="${workspace}/files/4"]`).getAttribute('aria-label'), 'Download certificate.pdf');
+    assert.equal(document.querySelector(`a[href="${workspace}/job-checks/15"]`).textContent, 'Cook');
+    assert.doesNotMatch(document.body.textContent, /Upload document|Edit employer/);
+    await render({ section: 'inz-forms', categories: { inz1279: 'INZ 1279 declaration' }, documents: { data: [] } }, DocumentIndex);
+    assert.match(document.querySelector('a[target="_blank"]').getAttribute('href'), /immigration\.govt\.nz.*inz1279\.pdf$/);
+    assert.match(document.body.textContent, /No documents uploaded/);
+
+    const layoutFile = path.resolve('resources/js/components/layout/ImmigrationLayout.jsx');
+    const layoutModule = new Module(layoutFile, module);
+    layoutModule.paths = module.paths;
+    let nav, role = 'immigration';
+    layoutModule.require = name => ({
+        '@inertiajs/react': { usePage: () => ({ props: { auth: { user: { role } } } }) },
+        './DashboardLayout': props => { nav = props.nav; return null; },
+    }[name] ?? module.require(name));
+    const layoutCode = buildSync({ entryPoints: [layoutFile], bundle: true, write: false, format: 'cjs',
+        platform: 'node', jsx: 'automatic', packages: 'external', external: ['./DashboardLayout'] }).outputFiles[0].text;
+    layoutModule._compile(layoutCode, layoutFile);
+    const Layout = layoutModule.exports.default;
+    await render({}, Layout);
+    const employerIndex = nav.findIndex(item => item.name === 'Employer');
+    assert.equal(nav[employerIndex - 1].name, 'Case');
+    assert.equal(nav[employerIndex + 1].name, 'Students');
+    assert.deepEqual(nav[employerIndex].children.map(item => item.name), ['List of Employers', 'Engagement', 'Invoice', 'INZ Forms']);
+    role = 'lead';
+    await render({}, Layout);
+    assert.equal(nav.some(item => item.name === 'Employer'), false);
     await React.act(async () => root.unmount());
-    console.log('PASS: Employer Job Check list, search, create, assigned-staff controls, and detail save.');
+    console.log('PASS: Employer directory, private document links, and existing Job Check workflow.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -6,7 +6,7 @@ import {
     User, Bell, CheckSquare, Ticket, Mail,
     PenLine, Megaphone, Smartphone, MessageSquare,
     FileSignature, ReceiptText, GraduationCap, Award,
-    Clock,
+    Clock, Building2,
 } from "lucide-react";
 
 export default function ImmigrationLayout({ children }) {
@@ -35,14 +35,22 @@ export default function ImmigrationLayout({ children }) {
             badgeTone: "default",
             children: [
                 { name: "List of Cases", href: "/portal/immigration/cases",            icon: <Globe size={16} /> },
-                ...(['admin', 'super_admin', 'immigration', 'immigration_manager', 'immigration_adviser'].includes(props.auth?.user?.role)
-                    ? [{ name: "Employer Job Checks", href: "/portal/immigration/employer-job-checks", icon: <ClipboardCheck size={16} /> }] : []),
                 { name: "Engagement",    href: "/portal/immigration/cases/engagement", icon: <FileSignature size={16} /> },
                 { name: "Invoice",       href: "/portal/immigration/cases/invoice",    icon: <ReceiptText size={16} /> },
                 { name: "Initial Agreement", href: "/portal/immigration/client-documents", icon: <FileText size={16} /> },
                 { name: "INZ Forms",     href: "/portal/immigration/cases/inz-forms",  icon: <FileText size={16} /> },
             ],
         },
+        ...(['admin', 'super_admin', 'immigration', 'immigration_manager', 'immigration_adviser'].includes(props.auth?.user?.role) ? [{
+            name: "Employer",
+            icon: <Building2 size={20} />,
+            children: [
+                { name: "List of Employers", href: "/portal/immigration/employers", icon: <Building2 size={16} /> },
+                { name: "Engagement", href: "/portal/immigration/employers/documents/engagement", icon: <FileSignature size={16} /> },
+                { name: "Invoice", href: "/portal/immigration/employers/documents/invoice", icon: <ReceiptText size={16} /> },
+                { name: "INZ Forms", href: "/portal/immigration/employers/documents/inz-forms", icon: <FileText size={16} /> },
+            ],
+        }] : []),
         // Shared with Education + Sales — same screen, this portal's layout.
         { name: "Students",     href: "/portal/immigration/students",     icon: <GraduationCap size={20} /> },
         { name: "Documents",    href: "/portal/immigration/documents",    icon: <FolderOpen size={20} />,     badge: badges.docs_pending_review, badgeTone: "teal" },

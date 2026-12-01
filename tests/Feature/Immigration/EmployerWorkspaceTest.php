@@ -1,0 +1,111 @@
+<?php
+
+namespace Tests\Feature\Immigration;
+
+use App\Models\ActivityLog;
+use App\Models\ImmigrationEmployer;
+use App\Models\ImmigrationEmployerDocument;
+use App\Models\ImmigrationJobCheck;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
+use Tests\TestCase;
+
+class EmployerWorkspaceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const PATH = '/portal/immigration/employers';
+
+    public function test_directory_groups_by_employer_and_only_counts_the_viewers_assigned_job_checks(): void
+    {
+        $this->withoutVite();
+        $manager = User::factory()->create(['role' => 'immigration_manager']);
+        $staff = User::factory()->create(['role' => 'immigration']);
+        $other = User::factory()->create(['role' => 'immigration']);
+        $employer = $this->employer('Sample Company');
+        $hiddenEmployer = $this->employer('Another Company');
+        $visible = $this->job($employer, $staff, 'Assigned cook');
+        $hidden = $this->job($employer, $other, 'Restricted designer');
+        $this->job($hiddenEmployer, $other, 'Restricted engineer');
+
+        $this->actingAs($manager)->patch('/portal/immigration/employer-job-checks/employers/'.$employer->id, [
+            'legal_name' => $employer->legal_name,
+            'employer_identifier' => $employer->employer_identifier,
+            'contact_name' => 'Sample employer contact',
+            'contact_email' => 'employer@example.test',
+            'stage' => 'accredited',
+            'internal_notes' => 'Reference verified by staff.',
+        ])->assertSessionHasNoErrors();
+        $this->actingAs($staff)->get(self::PATH)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->component('portal/immigration/EmployerDirectory')
+            ->has('employers.data', 1)->where('employers.data.0.id', $employer->id)
+            ->where('employers.data.0.job_checks_count', 1)->where('employers.data.0.stage', 'accredited')
+            ->where('canManage', false));
+        $this->get(self::PATH.'?search=Another')->assertInertia(fn (Assert $page) => $page->has('employers.data', 0));
+        $this->get(self::PATH.'/'.$employer->id)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('employer.contact_email', 'employer@example.test')
+            ->has('jobChecks.data', 1)->where('jobChecks.data.0.id', $visible->id));
+        $this->get(self::PATH.'/'.$hiddenEmployer->id)->assertNotFound();
+        $this->get(self::PATH.'/job-checks/'.$hidden->id)->assertNotFound();
+
+        $this->actingAs($manager)->get(self::PATH.'/'.$employer->id)->assertInertia(fn (Assert $page) => $page->has('jobChecks.data', 2));
+        $this->assertDatabaseHas('activity_logs', ['action' => 'immigration_employer.stage_changed', 'user_id' => $manager->id]);
+    }
+
+    public function test_employer_and_job_files_remain_private_in_lists_downloads_and_uploads(): void
+    {
+        $this->withoutVite();
+        $disk = Storage::fake('employer_private');
+        $manager = User::factory()->create(['role' => 'immigration_manager']);
+        $staff = User::factory()->create(['role' => 'immigration']);
+        $other = User::factory()->create(['role' => 'immigration']);
+        $external = User::factory()->create(['role' => 'lead', 'portal_access' => ['immigration']]);
+        $company = $this->employer('Synthetic Employer');
+        $job = $this->job($company, $staff, 'Chef');
+        $otherJob = $this->job($company, $other, 'Manager');
+        $jobDocuments = '/portal/immigration/employer-job-checks/'.$job->id.'/documents';
+        $accreditation = self::PATH.'/'.$company->id.'/documents';
+        $pdf = fn ($name) => UploadedFile::fake()->create($name, 5, 'application/pdf');
+
+        $this->actingAs($staff)->post($accreditation, ['category' => 'accreditation', 'file' => $pdf('certificate.pdf')])->assertForbidden();
+        $this->actingAs($manager)->post($accreditation, ['category' => 'accreditation', 'file' => $pdf('certificate.pdf')])->assertSessionHasNoErrors();
+        $this->actingAs($staff)->post($jobDocuments, ['category' => 'inz1279', 'file' => $pdf('authorization.pdf')])->assertSessionHasNoErrors();
+        $this->post($jobDocuments, ['category' => 'accreditation', 'file' => $pdf('wrong-scope.pdf')])->assertSessionHasErrors('category');
+        $this->post($jobDocuments, ['category' => 'inz1279', 'file' => UploadedFile::fake()->create('unapproved.exe')])->assertSessionHasErrors('file');
+        $this->post('/portal/immigration/employer-job-checks/'.$otherJob->id.'/documents', [
+            'category' => 'inz1279', 'file' => $pdf('restricted.pdf'),
+        ])->assertNotFound();
+        $form = ImmigrationEmployerDocument::where('category', 'inz1279')->sole();
+        $disk->assertExists($form->storage_path);
+        $download = self::PATH.'/files/'.$form->id;
+
+        $this->get(self::PATH.'/documents/inz-forms')->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->has('documents.data', 1)->where('documents.data.0.id', $form->id)
+            ->where('documents.data.0.job_check.role_title', 'Chef')
+            ->missing('documents.data.0.storage_path'));
+        $this->get($download)->assertDownload('authorization.pdf')->assertHeader('X-Content-Type-Options', 'nosniff');
+        $this->actingAs($other)->get($download)->assertNotFound();
+        $this->get(self::PATH.'/documents/inz-forms')->assertInertia(fn (Assert $page) => $page->has('documents.data', 0));
+        $this->actingAs($external)->get($download)->assertForbidden();
+        $this->get(self::PATH)->assertForbidden();
+
+        $job->update(['assigned_to' => $other->id]);
+        $this->actingAs($staff)->get($download)->assertNotFound();
+        $this->actingAs($other)->get($download)->assertDownload('authorization.pdf');
+        $this->assertSame(2, ActivityLog::where('action', 'immigration_employer.document_uploaded')->count());
+        $this->assertSame(2, ImmigrationEmployerDocument::count());
+    }
+
+    private function employer(string $name): ImmigrationEmployer
+    {
+        return ImmigrationEmployer::create(['legal_name' => $name, 'employer_identifier' => $name]);
+    }
+
+    private function job(ImmigrationEmployer $employer, User $user, string $title): ImmigrationJobCheck
+    {
+        return $employer->jobChecks()->create(['assigned_to' => $user->id, 'role_title' => $title, 'stage' => 'intake', 'details' => []]);
+    }
+}
