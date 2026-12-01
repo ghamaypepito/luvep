@@ -74,4 +74,40 @@ class DepartmentStageTest extends TestCase
         $this->assertNotNull($fresh->immigration_converted_at);
         $this->assertSame(auth()->id(), $fresh->immigration_converted_by);
     }
+
+    public function test_education_can_continue_after_an_immigration_case_advances(): void
+    {
+        $education = User::factory()->create(['role' => 'education']);
+        $immigration = User::factory()->create(['role' => 'immigration_manager']);
+        $lead = Lead::create([
+            'first_name' => 'Study', 'last_name' => 'Applicant', 'status' => 'Qualified',
+            'is_student' => true, 'education_stage' => 'School Enrolment',
+        ]);
+        $educationProfile = "/portal/education/leads/{$lead->id}?nav=students";
+        $educationStage = "/admin/leads/{$lead->id}/stage";
+
+        $this->actingAs($education)->from($educationProfile)->post($educationStage, [
+            'status' => 'Endorsed to Immigration', 'field' => 'education_stage',
+        ])->assertRedirect($educationProfile)->assertSessionHasNoErrors()->assertSessionMissing('error');
+        $handoffAt = $lead->fresh()->immigration_converted_at;
+        $this->assertNotNull($handoffAt);
+
+        $this->actingAs($immigration)->post("/portal/immigration/cases/{$lead->id}/stage", [
+            'immigration_stage' => 'For Assessment',
+        ])->assertSessionHasNoErrors()->assertSessionMissing('error');
+
+        $this->actingAs($education)->from($educationProfile)->post($educationStage, [
+            'status' => 'Started Course', 'field' => 'education_stage',
+        ])->assertRedirect($educationProfile)->assertSessionHasNoErrors()->assertSessionMissing('error');
+
+        $lead->refresh();
+        $this->assertSame('Started Course', $lead->education_stage);
+        $this->assertSame('For Assessment', $lead->immigration_stage);
+        $this->assertSame('Qualified', $lead->status);
+        $this->assertTrue($lead->is_student);
+        $this->assertTrue($lead->is_immigration_case);
+        $this->assertEquals($handoffAt, $lead->immigration_converted_at);
+        $this->assertSame($education->id, $lead->immigration_converted_by);
+        $this->assertDatabaseCount('leads', 1);
+    }
 }
