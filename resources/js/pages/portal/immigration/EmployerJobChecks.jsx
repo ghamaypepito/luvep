@@ -46,8 +46,8 @@ const caseFields = [
     ]],
 ];
 
-function Field({ label, value, error, onChange, type = "text", required = false, placeholder = "Select an option" }) {
-    const props = { className: inputClass, value: value ?? "", onChange: event => onChange(event.target.value), required, "aria-invalid": Boolean(error) };
+function Field({ label, value, error, onChange, type = "text", required = false, disabled = false, placeholder = "Select an option" }) {
+    const props = { className: inputClass, value: value ?? "", onChange: event => onChange(event.target.value), required, disabled, "aria-invalid": Boolean(error) };
 
     return (
         <label className="block space-y-1 text-sm font-medium text-gray-700">
@@ -200,7 +200,55 @@ function EngagementPricing({ jobCheck, totals, canEdit }) {
     </section>;
 }
 
-function CaseDetail({ jobCheck, stages, canManage, canEditJobCheck, staff, employerStages, documents = [], documentCategories, engagementTotals }) {
+function EngagementDocuments({ jobCheck, engagement, advisers, dates, hasFees }) {
+    const form = useForm({ adviser_id: "", ...dates });
+    const email = useForm({});
+    const endpoint = `${path}/${jobCheck.id}/engagement`;
+    const preview = kind => `${endpoint}/preview/${kind}?${new URLSearchParams(form.data)}`;
+    const ready = hasFees && form.data.adviser_id && form.data.issued_date && form.data.due_date >= form.data.issued_date;
+    const fileUrl = id => `${workspace}/files/${id}`;
+
+    return <section className={panelClass}>
+        <h2 className="mb-3 font-semibold">Engagement documents</h2>
+        {engagement ? <div className="space-y-2 text-sm">
+            <p>{engagement.invoice_number} · {engagement.signed_at ? "Signed by employer" : "Awaiting employer signature"}</p>
+            <div className="flex flex-wrap gap-4 font-semibold text-teal-800">
+                <a href={fileUrl(engagement.agreement_document_id)}>Download issued agreement</a>
+                <a href={fileUrl(engagement.invoice_document_id)}>Download invoice</a>
+                {engagement.signed_document_id && <a href={fileUrl(engagement.signed_document_id)}>Download signed agreement</a>}
+            </div>
+            <button type="button" className={primaryClass} disabled={email.processing} onClick={() => {
+                if (window.confirm("Email the agreement and invoice to the employer’s portal account?")) {
+                    email.post(`${endpoint}/email`, { preserveScroll: true });
+                }
+            }}>Email agreement and invoice</button>
+            {email.errors.email_engagement && <p role="alert" className="text-red-800">{email.errors.email_engagement}</p>}
+        </div> : <form className="space-y-3" onSubmit={event => {
+            event.preventDefault();
+            form.post(endpoint, { preserveScroll: true });
+        }}>
+            <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Signing adviser" required type={Object.fromEntries(advisers.map(adviser => [adviser.id, `${adviser.name} · ${adviser.iaa_licence_number}`]))}
+                    value={form.data.adviser_id} error={form.errors.adviser_id} onChange={value => form.setData("adviser_id", value)} />
+                {[["issued_date", "Issue date"], ["due_date", "Due date"]].map(([key, label]) => <Field key={key} label={label} type="date" required
+                    value={form.data[key]} error={form.errors[key]} onChange={value => form.setData(key, value)} />)}
+            </div>
+            {!hasFees && <p className="text-sm text-gray-600">Save the fee draft to preview and issue documents.</p>}
+            {advisers.length === 0 && <p className="text-sm text-gray-600">No adviser with a current licence is available.</p>}
+            {form.errors.engagement && <p role="alert" className="text-sm text-red-800">{form.errors.engagement}</p>}
+            <div className="flex flex-wrap items-center gap-4 text-sm">
+                {ready && <>
+                    <a className="font-semibold text-teal-800 underline" href={preview("agreement")} target="_blank" rel="noreferrer">Preview agreement</a>
+                    <a className="font-semibold text-teal-800 underline" href={preview("invoice")} target="_blank" rel="noreferrer">Preview invoice</a>
+                </>}
+                <button className={primaryClass} disabled={!ready || form.processing}>Issue to Employer Portal</button>
+            </div>
+        </form>}
+    </section>;
+}
+
+function CaseDetail({ jobCheck, stages, canManage, canEditJobCheck, staff, employerStages, documents = [], documentCategories, engagementTotals,
+    engagement, engagementAdvisers = [], engagementDates }) {
     const employer = jobCheck.employer;
     const form = useForm({
         role_title: jobCheck.role_title,
@@ -244,6 +292,7 @@ function CaseDetail({ jobCheck, stages, canManage, canEditJobCheck, staff, emplo
                     <div className="grid gap-4 sm:grid-cols-2">
                         {fields.map(([key, label, type]) => (
                             <Field key={key} label={label} type={type} value={form.data.details[key]} error={form.errors[`details.${key}`]}
+                                disabled={key === "engagement_status" && Boolean(engagement)}
                                 onChange={value => form.setData("details", { ...form.data.details, [key]: value })} />
                         ))}
                     </div>
@@ -252,7 +301,9 @@ function CaseDetail({ jobCheck, stages, canManage, canEditJobCheck, staff, emplo
                 {canEditJobCheck && <button className={primaryClass} disabled={form.processing}>Save Job Check</button>}
                 </fieldset>
             </form>
-            {(canEditJobCheck || engagementTotals) && <EngagementPricing jobCheck={jobCheck} totals={engagementTotals} canEdit={canEditJobCheck} />}
+            {(canEditJobCheck || engagementTotals) && <EngagementPricing jobCheck={jobCheck} totals={engagementTotals} canEdit={canEditJobCheck && !engagement} />}
+            {canEditJobCheck && engagementDates && <EngagementDocuments jobCheck={jobCheck} engagement={engagement}
+                advisers={engagementAdvisers} dates={engagementDates} hasFees={Boolean(engagementTotals)} />}
             {documentCategories && canEditJobCheck && <section className={panelClass}>
                 <h2 className="mb-4 font-semibold">Job Check documents</h2>
                 <EmployerDocuments documents={documents} categories={documentCategories} />

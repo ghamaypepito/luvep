@@ -3,14 +3,17 @@
 namespace App\Http\Controllers\Portal;
 
 use App\Http\Controllers\Controller;
+use App\Mail\EmployerEngagementDocumentsMail;
 use App\Models\ActivityLog;
 use App\Models\ImmigrationEmployer;
 use App\Models\ImmigrationEmployerDocument;
 use App\Models\ImmigrationJobCheck;
 use App\Models\User;
+use App\Services\Immigration\EmployerEngagementDocuments;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 
@@ -176,6 +179,15 @@ class ImmigrationEmployerController extends Controller
             'canManage' => $canManage,
             'canEditJobCheck' => $case && ($canManage || (int) $case->assigned_to === $user->id),
             'engagementTotals' => $case?->engagementTotals(),
+            'engagement' => $case && ($canManage || (int) $case->assigned_to === $user->id)
+                ? $case->engagements()->first()?->summary() : null,
+            'engagementAdvisers' => $case && ($canManage || (int) $case->assigned_to === $user->id)
+                ? $this->assignableStaff()->whereNotNull('iaa_licence_number')->whereDate('iaa_licence_expiry', '>', now()->toDateString())
+                    ->orderBy('name')->get(['id', 'name', 'iaa_licence_number']) : [],
+            'engagementDates' => [
+                'issued_date' => now('Pacific/Auckland')->toDateString(),
+                'due_date' => now('Pacific/Auckland')->addDays(7)->toDateString(),
+            ],
             'stages' => ImmigrationJobCheck::STAGES,
             'search' => $search,
             'documents' => $case ? $this->documents($user)->where('job_check_id', $case->id)->latest('id')->get() : [],
@@ -264,10 +276,14 @@ class ImmigrationEmployerController extends Controller
             $case = $cases->lockForUpdate()->findOrFail($jobCheck);
             $detailsBefore = $case->details;
             $stageBefore = $case->stage;
+            $details = array_replace($detailsBefore, $data['details']);
+            if ($issued = $case->engagements()->first()) {
+                $details['engagement_status'] = $issued->signed_at ? 'signed' : 'sent';
+            }
             $case->fill([
                 'role_title' => $data['role_title'],
                 'stage' => $data['stage'],
-                'details' => array_replace($case->details, $data['details']),
+                'details' => $details,
             ]);
             if (array_key_exists('assigned_to', $data)) {
                 $case->assigned_to = $data['assigned_to'];
@@ -309,6 +325,9 @@ class ImmigrationEmployerController extends Controller
 
         DB::transaction(function () use ($cases, $jobCheck, $data) {
             $case = $cases->lockForUpdate()->findOrFail($jobCheck);
+            if ($case->engagements()->exists()) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['include_gst' => 'The agreement and invoice have already been issued.']);
+            }
             $pricing = [
                 'professional_fee_cents' => (int) round($data['professional_fee'] * 100),
                 'inz_fee_cents' => (int) round($data['inz_fee'] * 100),
@@ -325,6 +344,63 @@ class ImmigrationEmployerController extends Controller
         });
 
         return back()->with('success', 'Employer engagement fees saved.');
+    }
+
+    public function previewEngagement(Request $request, int $jobCheck, string $document, EmployerEngagementDocuments $documents)
+    {
+        $job = $this->cases($this->staff($request))->with('employer')->findOrFail($jobCheck);
+        $snapshot = $documents->snapshot($job, $this->engagementSettings($request));
+
+        return response($documents->render($document, $snapshot, 'Preview'), 200, [
+            'Content-Type' => 'application/pdf', 'Content-Disposition' => 'inline', 'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    public function issueEngagement(Request $request, int $jobCheck, EmployerEngagementDocuments $documents)
+    {
+        $staff = $this->staff($request);
+        $documents->issue($this->cases($staff), $jobCheck, $this->engagementSettings($request), $staff);
+
+        return back()->with('success', 'Agreement and invoice are available in the Employer Portal.');
+    }
+
+    public function emailEngagement(Request $request, int $jobCheck, EmployerEngagementDocuments $documents)
+    {
+        $job = $this->cases($this->staff($request))->with('employer.portalAccount')->findOrFail($jobCheck);
+        $pack = $job->engagements()->firstOrFail();
+        $recipient = $job->employer->portalAccount;
+        if (! $recipient?->is_active || $recipient->role !== User::ROLE_EMPLOYER || ! filter_var($recipient->email, FILTER_VALIDATE_EMAIL)) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['email_engagement' => 'An active Employer Portal account with a valid email is required.']);
+        }
+        $agreement = $documents->bytes($pack->signed_document_id ?? $pack->agreement_document_id);
+        $invoice = $documents->bytes($pack->invoice_document_id);
+
+        try {
+            $sent = Mail::to($recipient->email)->send(new EmployerEngagementDocumentsMail(
+                $pack->snapshot['employer_name'], $pack->invoiceNumber(), $agreement, $invoice, (bool) $pack->signed_at
+            ));
+        } catch (\Throwable $error) {
+            report($error);
+            $sent = null;
+        }
+        if (! $sent) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['email_engagement' => 'The mail service did not accept the email. The documents are available in the Employer Portal.']);
+        }
+
+        ActivityLog::record('immigration_employer.engagement_email_sent', ['properties' => [
+            'employer_id' => $job->employer_id, 'engagement_id' => $pack->id, 'recipient_id' => $recipient->id,
+        ]]);
+
+        return back()->with('success', 'Engagement documents emailed to the employer.');
+    }
+
+    private function engagementSettings(Request $request): array
+    {
+        return $request->validate([
+            'adviser_id' => ['required', 'integer', Rule::exists('users', 'id')->whereNull('deleted_at')],
+            'issued_date' => ['required', 'date_format:Y-m-d'],
+            'due_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:issued_date'],
+        ]);
     }
 
     private function staff(Request $request): User
