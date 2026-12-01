@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ImmigrationJobCheck extends Model
 {
@@ -40,6 +41,11 @@ class ImmigrationJobCheck extends Model
     public function employer(): BelongsTo
     {
         return $this->belongsTo(ImmigrationEmployer::class);
+    }
+
+    public function engagements(): HasMany
+    {
+        return $this->hasMany(ImmigrationEmployerEngagement::class, 'job_check_id');
     }
 
     public function assignee(): BelongsTo

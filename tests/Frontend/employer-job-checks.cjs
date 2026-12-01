@@ -48,6 +48,7 @@ function load(page) {
 const JobChecks = load('EmployerJobChecks');
 const Directory = load('EmployerDirectory');
 const DocumentIndex = load('EmployerDocumentIndex');
+const EmployerDashboard = load('../../EmployerClientDashboard');
 const root = createRoot(document.getElementById('root'));
 
 function field(name) {
@@ -111,6 +112,16 @@ async function render(props, Component = JobChecks) {
         method: 'patch', url: `${basePath}/15/engagement-pricing`,
         data: { professional_fee: '800', inz_fee: '735', advertising_fee: '180', include_gst: true },
     });
+    const totals = { subtotal_cents: 171500, gst_cents: 12000, total_cents: 183500 };
+    const engagementDates = { issued_date: '2026-12-01', due_date: '2026-12-08' };
+    await render({ jobCheck, canManage: false, canEditJobCheck: true, staff: [], stages, engagementTotals: totals,
+        engagementDates, engagementAdvisers: [{ id: 22, name: 'Sample Adviser', iaa_licence_number: '123456' }] });
+    await change('Signing adviser', '22');
+    assert.match(document.querySelector('a[href*="preview/invoice"]').href, /adviser_id=22/);
+    await submit('Issue to Employer Portal');
+    assert.deepEqual(requests.pop(), {
+        method: 'post', url: `${basePath}/15/engagement`, data: { adviser_id: '22', ...engagementDates },
+    });
     await render({ jobCheck, canManage: false, canEditJobCheck: false, staff: [], stages });
     assert.equal(document.querySelector('fieldset').disabled, true);
     assert.doesNotMatch(document.body.textContent, /Save Job Check/);
@@ -134,6 +145,12 @@ async function render(props, Component = JobChecks) {
     assert.equal(document.querySelector(`a[href="${workspace}/files/4"]`).getAttribute('aria-label'), 'Download certificate.pdf');
     assert.equal(document.querySelector(`a[href="${workspace}/job-checks/15"]`).textContent, 'Cook');
     assert.doesNotMatch(document.body.textContent, /Upload document|Edit employer/);
+    const employerView = signed_at => ({ employer, stages, jobChecks: { data: [{ ...jobCheck, engagement: { id: 4, signed_at } }] } });
+    await render(employerView(null), EmployerDashboard);
+    assert.match(document.body.textContent, /Sign agreement/);
+    assert.equal(document.querySelector('a[href="/portal/employer/engagements/4/invoice"]').textContent, 'View invoice');
+    await render(employerView('2026-12-01T12:00:00Z'), EmployerDashboard);
+    assert.equal(document.querySelector('a[href="/portal/employer/engagements/4/signed"]').textContent, 'View signed agreement');
     await render({ section: 'inz-forms', categories: { inz1279: 'INZ 1279 declaration' }, documents: { data: [] } }, DocumentIndex);
     assert.match(document.querySelector('a[target="_blank"]').getAttribute('href'), /immigration\.govt\.nz.*inz1279\.pdf$/);
     assert.match(document.body.textContent, /No documents uploaded/);

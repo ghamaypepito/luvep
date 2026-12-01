@@ -961,6 +961,10 @@ Route::middleware(['auth'])->group(function () {
     });
     Route::get('/portal/employer/dashboard', [$employerPortal, 'dashboard'])->name('employer-portal.dashboard');
     Route::post('/portal/employer/password', [$employerPortal, 'changePassword'])->name('employer-portal.password');
+    Route::get('/portal/employer/engagements/{pack}/{document}', [$employerPortal, 'engagementPdf'])
+        ->whereNumber('pack')->whereIn('document', ['agreement', 'invoice', 'signed'])->name('employer-portal.engagement.pdf');
+    Route::post('/portal/employer/engagements/{pack}/sign', [$employerPortal, 'signEngagement'])
+        ->whereNumber('pack')->name('employer-portal.engagement.sign');
 
     // Consultation bookings — admin + education (education triages/converts
     // booking requests; the page has All / Education / Immigration tabs).
@@ -2144,6 +2148,12 @@ Route::middleware(['auth'])->group(function () {
             Route::patch('/employer-job-checks/{jobCheck}', [$employerCases, 'updateCase'])->whereNumber('jobCheck')->name('employer-job-checks.update');
             Route::patch('/employer-job-checks/{jobCheck}/engagement-pricing', [$employerCases, 'saveEngagementPricing'])
                 ->whereNumber('jobCheck')->name('employer-job-checks.engagement-pricing.update');
+            Route::get('/employer-job-checks/{jobCheck}/engagement/preview/{document}', [$employerCases, 'previewEngagement'])
+                ->whereNumber('jobCheck')->whereIn('document', ['agreement', 'invoice'])->name('employer-job-checks.engagement.preview');
+            Route::post('/employer-job-checks/{jobCheck}/engagement', [$employerCases, 'issueEngagement'])
+                ->whereNumber('jobCheck')->name('employer-job-checks.engagement.issue');
+            Route::post('/employer-job-checks/{jobCheck}/engagement/email', [$employerCases, 'emailEngagement'])
+                ->whereNumber('jobCheck')->name('employer-job-checks.engagement.email');
             $archive = \App\Http\Controllers\Immigration\CaseArchiveController::class;
             Route::get('/cases/archived', [$archive, 'index'])->name('cases.archived');
             Route::post('/cases/{id}/archive', [$archive, 'archive'])->whereNumber('id')->name('cases.archive');

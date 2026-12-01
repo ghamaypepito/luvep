@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Immigration;
 use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\ImmigrationEmployer;
+use App\Models\ImmigrationEmployerEngagement;
 use App\Models\ImmigrationJobCheck;
 use App\Models\User;
+use App\Services\Immigration\EmployerEngagementDocuments;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
@@ -116,9 +118,57 @@ class EmployerPortalController extends Controller
 
         return inertia('EmployerClientDashboard', [
             'employer' => $record->only(['legal_name', 'accreditation_expires_on']),
-            'jobChecks' => $record->jobChecks()->orderByDesc('id')->paginate(25, ['id', 'role_title', 'stage']),
+            'jobChecks' => $record->jobChecks()->with('engagements')->orderByDesc('id')->paginate(25, ['id', 'role_title', 'stage'])
+                ->through(fn (ImmigrationJobCheck $job) => [
+                    ...$job->only(['id', 'role_title', 'stage']),
+                    'engagement' => $job->engagements->first()?->summary(),
+                ]),
             'stages' => ImmigrationJobCheck::STAGES,
         ]);
+    }
+
+    public function engagementPdf(Request $request, int $pack, string $document, EmployerEngagementDocuments $documents)
+    {
+        $record = $this->ownEngagement($request, $pack);
+        $id = match ($document) {
+            'agreement' => $record->agreement_document_id,
+            'invoice' => $record->invoice_document_id,
+            'signed' => $record->signed_document_id,
+        };
+        abort_unless($id, 404);
+        $bytes = $documents->bytes($id);
+        if ($document === 'agreement') {
+            $request->session()->put('employer_document_review.'.$pack, hash('sha256', $bytes));
+        }
+
+        return response($bytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$record->invoiceNumber().'-'.$document.'.pdf"',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
+    }
+
+    public function signEngagement(Request $request, int $pack, EmployerEngagementDocuments $documents)
+    {
+        $record = $this->ownEngagement($request, $pack);
+        $signature = $request->validate([
+            'signer_name' => ['required', 'string', 'max:160'],
+            'signer_title' => ['required', 'string', 'max:100'],
+            'signature_data' => ['required', 'string', 'max:1500000'],
+            'terms_accepted' => ['accepted'],
+        ]);
+        $documents->sign($record, $request->user(), $request->session()->get('employer_document_review.'.$pack), $signature);
+        $request->session()->forget('employer_document_review.'.$pack);
+
+        return back()->with('success', 'Employer agreement signed.');
+    }
+
+    private function ownEngagement(Request $request, int $id): ImmigrationEmployerEngagement
+    {
+        $employer = $this->ownEmployer($request);
+
+        return ImmigrationEmployerEngagement::whereIn('job_check_id', $employer->jobChecks()->select('id'))->findOrFail($id);
     }
 
     public function changePassword(Request $request)
