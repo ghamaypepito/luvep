@@ -627,14 +627,17 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
         };
     }, [stageOpen]);
 
-    // Department-aware stage. A lead moved to Study / English / Immigration is
-    // tracked by its own stage column, so the header must show THAT stage and
-    // its dropdown — not the sales pipeline — to match the Students list.
+    const hasEducationStage = Boolean(backendLead?.is_student || backendLead?.education_stage);
+    const hasImmigrationStage = Boolean(backendLead?.is_immigration_case || backendLead?.immigration_stage);
+    const isEducationView = portalBase === '/portal/education'
+        || (portalBase === '/admin' && (currentUser?.role === 'education' || backNavHint === 'students'));
+    const showParallelStages = isEducationView && hasEducationStage && hasImmigrationStage;
+
     const leadDept = (() => {
-        const l = backendLead || {};
-        if (l.is_immigration_case || l.immigration_stage) return 'immigration';
-        if (l.is_student || l.education_stage) return 'education';
-        if (l.is_english_student || l.english_stage) return 'english';
+        if (showParallelStages) return 'education';
+        if (hasImmigrationStage) return 'immigration';
+        if (hasEducationStage) return 'education';
+        if (backendLead?.is_english_student || backendLead?.english_stage) return 'english';
         return 'sales';
     })();
     const DEPT_FIELD = { sales: 'status', education: 'education_stage', english: 'english_stage', immigration: 'immigration_stage' };
@@ -921,8 +924,9 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                                         disabled={savingStage}
                                         onClick={() => setStageOpen(!stageOpen)}
                                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide hover:shadow-sm transition-all disabled:opacity-50 ${stageClass(stageValue)}`}
-                                        title="Click to change stage"
+                                        title={showParallelStages ? 'Change Education stage' : 'Click to change stage'}
                                     >
+                                        {showParallelStages && <span className="normal-case font-medium">Education</span>}
                                         {stageValue || "Set stage"}
                                         <ChevronDown size={10} strokeWidth={2.5} className="opacity-60" />
                                     </button>
@@ -950,6 +954,12 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                                         </div>
                                     )}
                                 </div>
+                                {showParallelStages && (
+                                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide ${stageClass(backendLead.immigration_stage)}`}>
+                                        <span className="normal-case font-medium">Immigration</span>
+                                        {backendLead.immigration_stage || 'No stage set'}
+                                    </span>
+                                )}
                                 <span className="text-[11.5px] font-mono text-gray-400">{lead.id}</span>
                                 <span className="text-[11.5px] text-gray-400">
                                     · {backendLead.source || "added manually"} · {formatDate(backendLead.created_at)}
