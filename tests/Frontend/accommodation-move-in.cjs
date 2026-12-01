@@ -74,6 +74,18 @@ const tenant = { id: 7, property_id: 3, first_name: 'Synthetic', family_name: 'T
     await act(async () => root.render(React.createElement(Detail, { tenant, canActivate: false, onboardingUrl: '/portal/accommodation/applications/5' })));
     assert.equal(button('Complete payment review'), undefined);
     assert.equal(document.querySelector('a[href="/portal/accommodation/applications/5"]').textContent, 'Complete move-in in Onboarding');
+    await act(async () => root.render(React.createElement(Detail, { tenant, documents: [
+        { id: 1, name: 'visa.pdf', category: 'visa', size: 1024, created_at: '2026-12-01' },
+        { id: 2, name: 'move-in.pdf', category: 'move_in_condition_report', size: 1024, created_at: '2026-12-01' },
+    ] })));
+    await click(button('Documents'));
+    const documentTypes = document.getElementById('tenant-doc-category');
+    assert.deepEqual([...documentTypes.options].map(option => [option.value, option.textContent]), [
+        ['passport', 'Passport / ID'], ['visa', 'Visa'], ['tenancy_agreement', 'Tenancy agreement'],
+        ['inspection_report', 'Inspection report'], ['move_in_condition_report', 'Move-In Condition Report'], ['other', 'Other'],
+    ]);
+    assert.match(document.querySelector('a[href="/portal/accommodation/tenants/7/documents/1"]').closest('li').textContent, /Visa/);
+    assert.match(document.querySelector('a[href="/portal/accommodation/tenants/7/documents/2"]').closest('li').textContent, /Move-In Condition Report/);
     await act(async () => root.unmount());
-    console.log('Accommodation move-in: preserves payments/contact, no invoice-as-payment, explicit standalone confirmation, correct endpoint and onboarding-only routing passed.');
+    console.log('Accommodation: move-in and payment review, onboarding-only routing, and tenant document options and labels passed.');
 })().catch(error => { console.error(error); process.exitCode = 1; });
