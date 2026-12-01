@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Mail\Message;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia as Assert;
 use Symfony\Component\Mime\Email;
 use Tests\TestCase;
@@ -75,6 +76,21 @@ class EmployerPortalTest extends TestCase
         ])->assertSessionHasNoErrors();
         $this->assertTrue(Hash::check('Different-strong-password-123', $account->fresh()->password));
         $this->actingAs(User::factory()->create(['role' => 'immigration_manager']))->get('/portal/employer/dashboard')->assertForbidden();
+    }
+
+    public function test_portal_migration_can_be_reapplied_without_losing_existing_staff_or_employers(): void
+    {
+        $staff = User::factory()->create(['role' => 'immigration']);
+        $company = $this->company('Existing Company', 'company@example.test');
+        $migration = require database_path('migrations/2026_12_01_110000_add_employer_portal_access.php');
+
+        $migration->down();
+        $this->assertFalse(Schema::hasColumn('users', 'immigration_employer_id'));
+        $migration->up();
+
+        $this->assertNotNull($staff->fresh());
+        $this->assertNotNull($company->fresh());
+        $this->assertTrue(Schema::hasColumn('users', 'immigration_employer_id'));
     }
 
     private function company(string $name, string $email): ImmigrationEmployer
