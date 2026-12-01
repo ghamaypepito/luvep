@@ -1,7 +1,9 @@
 import { Head, Link, router, useForm } from "@inertiajs/react";
 import { useState } from "react";
+import { EmployerDocuments, EmployerDocumentUpload } from "../../../components/immigration/EmployerDocuments";
 
 const path = "/portal/immigration/employer-job-checks";
+const workspace = "/portal/immigration/employers";
 const inputClass = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm";
 const panelClass = "rounded-xl border border-gray-200 bg-white p-5";
 const primaryClass = "rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
@@ -65,8 +67,15 @@ function Field({ label, value, error, onChange, type = "text", required = false,
     );
 }
 
-function EmployerForm({ employer }) {
-    const form = useForm(Object.fromEntries(employerFields.map(([key]) => [key, employer?.[key] ?? ""])));
+export function EmployerForm({ employer, stages }) {
+    const fields = [
+        ...employerFields,
+        ["contact_name", "Employer contact"],
+        ["contact_email", "Employer email", "email"],
+        ["stage", "Employer stage", stages],
+        ["internal_notes", "Internal employer notes", "textarea"],
+    ];
+    const form = useForm(Object.fromEntries(fields.map(([key]) => [key, employer?.[key] ?? ""])));
 
     function submit(event) {
         event.preventDefault();
@@ -80,7 +89,7 @@ function EmployerForm({ employer }) {
     return (
         <form onSubmit={submit} className="mt-4 space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
-                {employerFields.map(([key, label, type]) => (
+                {fields.map(([key, label, type]) => (
                     <Field key={key} label={label} type={type} required={["legal_name", "employer_identifier"].includes(key)}
                         value={form.data[key]} error={form.errors[key]} onChange={value => form.setData(key, value)} />
                 ))}
@@ -90,7 +99,7 @@ function EmployerForm({ employer }) {
     );
 }
 
-function CaseList({ cases, employers, staff, canManage, stages, search }) {
+function CaseList({ cases, employers, staff, canManage, stages, search, employerStages }) {
     const [query, setQuery] = useState(search);
     const form = useForm({ employer_id: "", role_title: "", ...(canManage ? { assigned_to: "" } : {}) });
     const bind = key => ({ value: form.data[key], error: form.errors[key], onChange: value => form.setData(key, value) });
@@ -99,7 +108,7 @@ function CaseList({ cases, employers, staff, canManage, stages, search }) {
         <div className="space-y-4">
             {canManage && <details className={panelClass}>
                 <summary className="cursor-pointer font-semibold">Add employer</summary>
-                <EmployerForm />
+                <EmployerForm stages={employerStages} />
             </details>}
             {employers.length > 0 && <details className={panelClass}>
                 <summary className="cursor-pointer font-semibold">Create Job Check</summary>
@@ -129,7 +138,7 @@ function CaseList({ cases, employers, staff, canManage, stages, search }) {
                             </tr></thead>
                             <tbody className="divide-y divide-gray-100">
                                 {cases.data.map(jobCheck => <tr key={jobCheck.id}>
-                                    <td className="p-3"><Link className="font-semibold text-teal-800 hover:underline" href={`${path}/${jobCheck.id}`}>{jobCheck.role_title}</Link></td>
+                                    <td className="p-3"><Link className="font-semibold text-teal-800 hover:underline" href={`${workspace}/job-checks/${jobCheck.id}`}>{jobCheck.role_title}</Link></td>
                                     <td className="p-3">{jobCheck.employer.legal_name}</td>
                                     <td className="p-3">{stages[jobCheck.stage]}</td>
                                     <td className="p-3">{jobCheck.assignee?.name ?? "Unassigned"}</td>
@@ -149,7 +158,7 @@ function CaseList({ cases, employers, staff, canManage, stages, search }) {
     );
 }
 
-function CaseDetail({ jobCheck, stages, canManage, staff }) {
+function CaseDetail({ jobCheck, stages, canManage, staff, employerStages, documents = [], documentCategories }) {
     const employer = jobCheck.employer;
     const form = useForm({
         role_title: jobCheck.role_title,
@@ -161,7 +170,7 @@ function CaseDetail({ jobCheck, stages, canManage, staff }) {
 
     return (
         <div className="space-y-4">
-            <Link href={path} className="text-sm font-semibold text-teal-800 hover:underline">Back to Employer Job Checks</Link>
+            <Link href={`${workspace}/${employer.id}`} className="text-sm font-semibold text-teal-800 hover:underline">Back to {employer.legal_name}</Link>
             <section className={panelClass}>
                 <h2 className="font-semibold">{employer.legal_name}</h2>
                 <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-3">
@@ -171,7 +180,7 @@ function CaseDetail({ jobCheck, stages, canManage, staff }) {
                 </dl>
                 {canManage && <details className="mt-4">
                     <summary className="cursor-pointer text-sm font-semibold">Edit employer</summary>
-                    <EmployerForm employer={employer} />
+                    <EmployerForm employer={employer} stages={employerStages} />
                 </details>}
             </section>
             <form className="space-y-4" onSubmit={event => {
@@ -198,6 +207,11 @@ function CaseDetail({ jobCheck, stages, canManage, staff }) {
                 {form.errors.details && <p role="alert" className="text-sm text-red-700">{form.errors.details}</p>}
                 <button className={primaryClass} disabled={form.processing}>Save Job Check</button>
             </form>
+            {documentCategories && <section className={panelClass}>
+                <h2 className="mb-4 font-semibold">Job Check documents</h2>
+                <EmployerDocuments documents={documents} categories={documentCategories} />
+                <EmployerDocumentUpload action={`${path}/${jobCheck.id}/documents`} categories={documentCategories} />
+            </section>}
         </div>
     );
 }

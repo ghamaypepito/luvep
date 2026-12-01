@@ -2116,11 +2116,21 @@ Route::middleware(['auth'])->group(function () {
                 ->name('assessments.notes.store');
             Route::get('/cases', [ImmigrationController::class, 'cases'])->name('cases');
             $employerCases = \App\Http\Controllers\Portal\ImmigrationEmployerController::class;
+            Route::get('/employers', [$employerCases, 'directory'])->name('employers.index');
+            Route::get('/employers/{employer}', [$employerCases, 'directory'])->whereNumber('employer')->name('employers.show');
+            Route::get('/employers/job-checks', [$employerCases, 'index'])->name('employers.job-checks');
+            Route::get('/employers/job-checks/{jobCheck}', [$employerCases, 'index'])
+                ->whereNumber('jobCheck')->name('employers.job-checks.show');
+            Route::get('/employers/documents/{section}', [$employerCases, 'documentIndex'])
+                ->whereIn('section', array_keys(\App\Models\ImmigrationEmployerDocument::SECTIONS))->name('employers.documents.index');
+            Route::get('/employers/files/{document}', [$employerCases, 'downloadDocument'])->whereNumber('document')->name('employers.documents.download');
+            Route::post('/employers/{employer}/documents', [$employerCases, 'storeEmployerDocument'])->whereNumber('employer')->name('employers.documents.store');
             Route::get('/employer-job-checks', [$employerCases, 'index'])->name('employer-job-checks.index');
             Route::get('/employer-job-checks/{jobCheck}', [$employerCases, 'index'])->whereNumber('jobCheck')->name('employer-job-checks.show');
             Route::post('/employer-job-checks/employers', [$employerCases, 'storeEmployer'])->name('employer-job-checks.employers.store');
             Route::patch('/employer-job-checks/employers/{employer}', [$employerCases, 'updateEmployer'])->whereNumber('employer')->name('employer-job-checks.employers.update');
             Route::post('/employer-job-checks', [$employerCases, 'storeCase'])->name('employer-job-checks.store');
+            Route::post('/employer-job-checks/{jobCheck}/documents', [$employerCases, 'storeCaseDocument'])->whereNumber('jobCheck')->name('employer-job-checks.documents.store');
             Route::patch('/employer-job-checks/{jobCheck}', [$employerCases, 'updateCase'])->whereNumber('jobCheck')->name('employer-job-checks.update');
             $archive = \App\Http\Controllers\Immigration\CaseArchiveController::class;
             Route::get('/cases/archived', [$archive, 'index'])->name('cases.archived');
