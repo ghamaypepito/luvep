@@ -15,8 +15,12 @@ const { createRoot } = require('react-dom/client');
 const requests = [];
 const inertia = {
     Head: () => null,
+    usePage: () => ({ props: {} }),
     Link: ({ href, children }) => React.createElement('a', { href }, children),
-    router: { get: (url, data) => requests.push({ method: 'get', url, data }) },
+    router: {
+        get: (url, data) => requests.push({ method: 'get', url, data }),
+        post: (url, data, options) => { requests.push({ method: 'post', url, data }); options.onFinish(); },
+    },
     useForm(initial) {
         const [data, setData] = React.useState(initial);
         return {
@@ -87,7 +91,7 @@ async function render(props, Component = JobChecks) {
     await submit('Create Job Check');
     assert.deepEqual(requests.pop(), { method: 'post', url: basePath, data: { employer_id: '2', role_title: 'Chef', assigned_to: '7' } });
 
-    await render({ jobCheck, canManage: false, staff: [], stages });
+    await render({ jobCheck, canManage: false, canEditJobCheck: true, staff: [], stages });
     assert.equal(field('Assigned to'), undefined);
     assert.doesNotMatch(document.body.textContent, /Edit employer/);
     await change('Stage', 'advertising');
@@ -98,12 +102,18 @@ async function render(props, Component = JobChecks) {
         method: 'patch', url: `${basePath}/15`,
         data: { role_title: 'Cook', stage: 'advertising', details: { ad_starts_on: '2027-01-01', ad_closes_on: '2027-01-21' } },
     });
+    await render({ jobCheck, canManage: false, canEditJobCheck: false, staff: [], stages });
+    assert.equal(document.querySelector('fieldset').disabled, true);
+    assert.doesNotMatch(document.body.textContent, /Save Job Check/);
     const workspace = '/portal/immigration/employers';
     const directoryProps = { search: '', canManage: false, employerStages: { accredited: 'Accredited' },
-        employers: { data: [{ ...employer, stage: 'accredited', accreditation_document_count: 1, job_checks_count: 1 }] } };
+        employers: { data: [{ ...employer, contact_email: 'employer@example.test', stage: 'accredited', accreditation_document_count: 1, job_checks_count: 1 }] } };
     await render(directoryProps, Directory);
     assert.equal(document.querySelector(`a[href="${workspace}/2"]`).textContent, 'Example Employer');
     assert.match(document.querySelector('tbody').textContent, /Accredited.*On file/);
+    const requestAccess = [...document.querySelectorAll('button')].find(button => button.textContent === 'Request portal access');
+    await React.act(async () => requestAccess.click());
+    assert.deepEqual(requests.pop(), { method: 'post', url: `${workspace}/2/request-access`, data: {} });
     await change('Search employer name or identifier', 'Example');
     await submit('Search');
     assert.deepEqual(requests.pop(), { method: 'get', url: workspace, data: { search: 'Example' } });

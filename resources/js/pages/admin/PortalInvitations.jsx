@@ -18,7 +18,7 @@ const STATUS_STYLES = {
 const fmt = (iso) => iso ? new Date(iso).toLocaleString("en-NZ", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
 
 export default function PortalInvitations({ invitations = [] }) {
-    const { flash } = usePage().props;
+    const { flash, auth } = usePage().props;
     const [query, setQuery] = useState("");
     const [statusFilter, setStatusFilter] = useState("All");
     const [typeFilter, setTypeFilter] = useState("all");
@@ -98,6 +98,8 @@ export default function PortalInvitations({ invitations = [] }) {
                 <p className="text-sm text-gray-600 mt-1.5 max-w-2xl">
                     Sales agents request portal access; you approve so the invitation email is sent. Active accounts can be revoked any time.
                 </p>
+                {auth?.modules?.includes("employer_portal_invitation") &&
+                    <Link className="mt-2 inline-block text-sm font-semibold text-teal-800 underline" href="/admin/portal-invitations/employers">Employer Portal Invitations</Link>}
             </div>
 
             {/* Type tabs — split the list by pipeline. A person converted to an
@@ -480,7 +482,7 @@ function RowMenu({ items = [] }) {
 // Shows email + plain password ONCE. The password isn't stored in
 // recoverable form — closing the modal means it's gone forever.
 
-function CredentialsModal({ credentials, onClose }) {
+export function CredentialsModal({ credentials, onClose }) {
     const [showPassword, setShowPassword] = useState(false);
     const [copied, setCopied] = useState(null);
 

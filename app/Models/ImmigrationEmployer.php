@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class ImmigrationEmployer extends Model
 {
@@ -28,5 +29,10 @@ class ImmigrationEmployer extends Model
     public function jobChecks(): HasMany
     {
         return $this->hasMany(ImmigrationJobCheck::class, 'employer_id');
+    }
+
+    public function portalAccount(): HasOne
+    {
+        return $this->hasOne(User::class, 'immigration_employer_id');
     }
 }
