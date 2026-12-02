@@ -21,6 +21,8 @@ Original PR pins:238 `bc2dacd0ec4b1b06db7bb9438ebaef1e8879f7ee`;241 `9cfdaf9ae98
 
 Review correction: PR238 inferred a confirmed school enrolment/status and start date from a preferred study plan plus overall Education stage. Removed inference and derived summary counting. Associations remain visible for staff confirmation; only explicit enrolment records contribute to totals. Month-only catalogue intake text remains unverified and never becomes an exact deadline/start/completion date.
 
+Review integration correction: school message IDs or shared contact email addresses could collide with event/client histories. Extend their existing partner-correspondence exclusions to school correspondence while retaining legacy null-source and ordinary Compose client messages. A synthetic collision regression fails (three messages instead of two) before the correction. No history or existing messages are deleted.
+
 ## Interface references
 
 Fetched current Taste Vault workflow and searched CRM/dashboard/filter/email, refined with `clean minimalist design`. Read tags/notes and inspected screenshot of **dashboard for the assessment takers** (742025bc-1a59-4f34-81a1-b545f5bab3e5): card based layout, sans serif typography, clear filter grouping and whitespace. Apply these as small additions within existing Luvep styling; retain existing typography/palette and responsible components, no redesign.

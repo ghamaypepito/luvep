@@ -2079,7 +2079,7 @@ class CaseProfileController extends Controller
         }
 
         return DB::table('message_logs')
-            ->where(fn ($source) => $source->whereNull('source')->orWhere('source', '!=', 'partner-tracker'))
+            ->where(fn ($source) => $source->whereNull('source')->orWhereNotIn('source', ['partner-tracker', \App\Models\MessageLog::SOURCE_SCHOOL_CORRESPONDENCE]))
             ->where(function ($q) use ($lead) {
                 $q->where(function ($qq) use ($lead) {
                     $qq->where('recipient_type', 'lead')
