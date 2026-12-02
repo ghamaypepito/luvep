@@ -48,7 +48,7 @@ class PartnerActivityTrackerTest extends TestCase
             'details' => ['purpose' => 'Synthetic partnership follow-up', 'remarks' => 'Test only']], $changes);
     }
 
-    public function test_partner_mail_does_not_pollute_event_or_case_history_with_colliding_identity(): void
+    public function test_partner_and_school_mail_do_not_pollute_event_or_case_history_with_colliding_identity(): void
     {
         [, $agent] = $this->setupTracker();
         $this->actingAs(User::factory()->create(['role' => 'admin']));
@@ -56,9 +56,13 @@ class PartnerActivityTrackerTest extends TestCase
             'mode' => 'in-person', 'event_code' => 'synthetic-partner-history', 'date_from' => '2026-12-01']);
         $lead = Lead::create(['first_name' => 'Synthetic', 'last_name' => 'Client', 'email' => $agent->email,
             'event_id' => $event->id, 'is_immigration_case' => true]);
-        foreach ([null, 'compose', 'partner-tracker'] as $source) {
+        foreach ([null, 'compose', 'partner-tracker', MessageLog::SOURCE_SCHOOL_CORRESPONDENCE] as $source) {
             MessageLog::create(['channel' => 'email', 'source' => $source,
-                'recipient_type' => $source === 'partner-tracker' ? 'user' : 'lead',
+                'recipient_type' => match ($source) {
+                    'partner-tracker' => 'user',
+                    MessageLog::SOURCE_SCHOOL_CORRESPONDENCE => 'school',
+                    default => 'lead',
+                },
                 'recipient_id' => $lead->id, 'recipient_address' => $agent->email,
                 'subject' => $source ?? 'Legacy message', 'body' => 'Synthetic body', 'status' => 'sent']);
         }
