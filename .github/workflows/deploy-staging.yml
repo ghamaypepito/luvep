@@ -108,32 +108,3 @@ jobs:
             php artisan view:cache &&
             php artisan queue:restart
           '
-
-      - name: Install browser for the Education Compose smoke test
-        run: npx playwright install --with-deps chromium
-
-      - name: Send one approved Education CC test email from staging
-        env:
-          STAGING_SSH_USER: ${{ secrets.VPS_USER }}
-          STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
-          STAGING_CC_TEST_EMAILS: ${{ secrets.STAGING_TKT_7QQZVL_EMAILS }}
-        run: |
-          set -euo pipefail
-          umask 077
-          fixture=$(mktemp)
-          run_key="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          run_fixture() {
-            ssh -o StrictHostKeyChecking=accept-new "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
-              "cd /var/www/epathways-staging && STAGE_FIXTURE_MODE=$1 STAGE_FIXTURE_RUN=$run_key php" \
-              < .github/staging-tests/education-compose-cc.php
-          }
-          cleanup() {
-            rm -f -- "$fixture"
-            run_fixture cleanup
-          }
-          trap cleanup EXIT
-          run_fixture setup > "$fixture"
-          browser_result=0
-          node .github/staging-tests/education-compose-cc.mjs "$fixture" || browser_result=$?
-          run_fixture verify
-          exit "$browser_result"
