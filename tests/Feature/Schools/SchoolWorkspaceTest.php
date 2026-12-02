@@ -115,8 +115,10 @@ class SchoolWorkspaceTest extends TestCase
             'program_intakes' => [['program' => 'Synthetic Course', 'intake' => '2028-02-01']]]);
         $this->student->update(['education_notes' => ['actual_course_started_on' => '2028-02-05']]);
         $progress = $this->get($this->url())->inertiaProps()['studentAssociations'][0];
-        $this->assertSame('Currently Studying', $progress['status']);
-        $this->assertSame('2028-02-05', $progress['starts_on']);
+        $this->assertNull($progress['status'], 'Overall course progress cannot confirm this future intake');
+        $this->assertNull($progress['starts_on'], 'An overall start date cannot establish the planned programme date');
+        $this->student->update(['education_stage' => 'Completed']);
+        $this->assertNull($this->get($this->url())->inertiaProps()['studentAssociations'][0]['status']);
     }
 
     public function test_school_email_queues_to_a_saved_contact_and_records_private_correspondence(): void

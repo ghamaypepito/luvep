@@ -47,6 +47,9 @@ const count = label => [...document.querySelectorAll('main > div:first-of-type >
 (async () => {
     await act(async () => root.render(React.createElement(Page, props)));
     assert.equal(count('Enrolled students'), '1', 'Two programmes count one student');
+    await act(async () => root.render(React.createElement(Page, { ...props, studentAssociations: props.studentAssociations.map(row => ({ ...row, status: 'Completed' })) })));
+    assert.equal(count('Completed students'), '0', 'Even a stale inferred association status must not inflate confirmed totals');
+    await act(async () => root.render(React.createElement(Page, props)));
     assert.equal(count('Currently studying'), '1'); assert.equal(count('Courses offered'), '1'); assert.equal(count('Upcoming intakes'), '1');
     assert.match(document.body.textContent, /overdue/); assert.match(document.body.textContent, /deadline passed/);
     assert.ok(document.querySelector('a[href="/portal/education/leads/20"]'));

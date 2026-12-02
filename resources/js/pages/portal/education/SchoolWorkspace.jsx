@@ -18,10 +18,7 @@ export default function SchoolWorkspace({ school, records = [], programs = [], s
     const [failure, setFailure] = useState('');
     const base = `/portal/education/schools/${school.id}`;
     const programme = id => programs.find(p => p.id === Number(id));
-    const enrolments = [
-        ...records.filter(r => r.kind === 'enrolment'),
-        ...studentAssociations.filter(row => row.status).map(row => ({ lead_id: row.lead_id, data: { status: row.status } })),
-    ];
+    const enrolments = records.filter(r => r.kind === 'enrolment');
     const intakes = records.filter(r => r.kind === 'intake');
     const communications = records.filter(r => r.kind === 'communication');
     const offered = programs.filter(p => p.status === 'published' && !records.some(r => r.kind === 'course' && r.program_id === p.id && r.data.status !== 'Active'));
@@ -101,7 +98,7 @@ export default function SchoolWorkspace({ school, records = [], programs = [], s
         </div>
         <nav className="flex flex-wrap gap-2" aria-label="School sections">{Object.entries(tabs).map(([key, label]) => <button key={key} aria-pressed={key === tab} onClick={() => changeTab(key)} className={`rounded-lg border p-3 ${tab === key ? 'bg-emerald-800 text-white' : 'bg-white'}`}>{label}</button>)}</nav>
         {tab === 'course' && <p className="text-sm">Course names, levels, durations, tuition, entry requirements and catalogue status use existing <Link className="text-blue-700 underline" href="/portal/education/programs">Programs management</Link>. Add/edit courses there; use Archive rather than Delete to retain history. School-specific application fees, status and private brochures are below.</p>}
-        {tab === 'enrolment' && <p className="text-sm">Student profile links appear automatically. Totals include confirmed school records and recorded course progress that can be matched to one programme.</p>}
+        {tab === 'enrolment' && <p className="text-sm">Student profile links appear automatically for review. Totals include confirmed school enrolment records only; a study plan or overall Education stage does not confirm a programme or its dates.</p>}
         {tab === 'intake' && <p className="text-sm">Intake periods come from Programs. The upcoming count uses confirmed dates.</p>}
         <div className="flex flex-wrap gap-3">
             {tab !== 'communication' && <select aria-label="Filter programme" className={inputClass} value={programFilter} onChange={e => setProgramFilter(e.target.value)}><option value="">All programmes</option>{programs.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select>}

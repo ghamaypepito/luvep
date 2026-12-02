@@ -25,7 +25,7 @@ class SchoolWorkspaceData
         $studentFields = ['id', 'first_name', 'middle_name', 'last_name', 'suffix', 'lead_id', 'school_id'];
         $students = Lead::inStudentsRegister()->orderBy('first_name')
             ->with('studyPlans:id,lead_id,preferred_course,program_schools,preferred_intake,program_intakes')
-            ->get([...$studentFields, 'student_school', 'education_stage', 'education_notes']);
+            ->get([...$studentFields, 'student_school']);
         $messages = MessageLog::where('source', MessageLog::SOURCE_SCHOOL_CORRESPONDENCE)
             ->where('recipient_type', 'school')->where('recipient_id', $id)->get(['id', 'status', 'sent_at'])->keyBy('id');
 
@@ -91,15 +91,10 @@ class SchoolWorkspaceData
                     && (blank($intake) || self::normalize($record->data['intake'] ?? '') === self::normalize($intake) || ($record->data['starts_on'] ?? null) === $intake))) {
                     continue;
                 }
-                // Progress is stored for the student, so it can only verify an unambiguous programme.
-                $status = count($titles) === 1 && count($schools) <= 1 ? match ($student->education_stage) {
-                    'Started Course', 'Course Ongoing' => 'Currently Studying',
-                    'Completed' => 'Completed',
-                    default => null,
-                } : null;
+                // A study-plan association is a candidate, even when the student's overall
+                // Education stage records progress. Only a school enrolment verifies it.
                 $rows[] = ['key' => "{$student->id}-{$index}", 'lead_id' => $student->id, 'program_id' => $program?->id,
-                    'programme' => $title, 'intake' => $intake, 'status' => $status,
-                    'starts_on' => $status ? ($student->education_notes['actual_course_started_on'] ?? null) : null];
+                    'programme' => $title, 'intake' => $intake, 'status' => null, 'starts_on' => null];
             }
             if (! $found && $explicitSchool && $confirmed->isEmpty()) {
                 $rows[] = ['key' => "{$student->id}-school", 'lead_id' => $student->id, 'program_id' => null,
