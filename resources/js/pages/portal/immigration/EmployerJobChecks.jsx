@@ -67,7 +67,7 @@ function Field({ label, value, error, onChange, type = "text", required = false,
     );
 }
 
-export function EmployerForm({ employer, stages }) {
+export function EmployerForm({ employer, stages = {} }) {
     const fields = [
         ...employerFields,
         ["contact_name", "Employer contact"],
@@ -75,7 +75,10 @@ export function EmployerForm({ employer, stages }) {
         ["stage", "Employer stage", stages],
         ["internal_notes", "Internal employer notes", "textarea"],
     ];
-    const form = useForm(Object.fromEntries(fields.map(([key]) => [key, employer?.[key] ?? ""])));
+    const initialStage = employer ? "" : (Object.keys(stages)[0] ?? "");
+    const form = useForm(Object.fromEntries(fields.map(([key]) => [
+        key, employer?.[key] ?? (key === "stage" ? initialStage : ""),
+    ])));
 
     function submit(event) {
         event.preventDefault();

@@ -56,7 +56,8 @@ class ImmigrationEmployerController extends Controller
                 ->whereNull('job_check_id')->latest('id')->get() : [],
             'search' => $search,
             'canManage' => $canManage,
-            'employerStages' => ImmigrationEmployer::STAGES,
+            'employerStages' => ImmigrationEmployer::STAGES + ImmigrationEmployer::LEGACY_STAGES,
+            'employerStageOptions' => ImmigrationEmployer::stageOptions($profile?->stage),
             'jobStages' => ImmigrationJobCheck::STAGES,
             'categories' => ImmigrationEmployerDocument::CATEGORIES,
         ]);
@@ -192,7 +193,7 @@ class ImmigrationEmployerController extends Controller
             'search' => $search,
             'documents' => $case ? $this->documents($user)->where('job_check_id', $case->id)->latest('id')->get() : [],
             'documentCategories' => array_diff_key(ImmigrationEmployerDocument::CATEGORIES, ['accreditation' => true]),
-            'employerStages' => ImmigrationEmployer::STAGES,
+            'employerStages' => ImmigrationEmployer::stageOptions($case?->employer?->stage),
         ]);
     }
 
@@ -201,7 +202,9 @@ class ImmigrationEmployerController extends Controller
         $user = $this->staff($request);
         abort_unless($this->canManage($user), 403);
 
-        ImmigrationEmployer::create($request->validate($this->employerRules()));
+        $data = $request->validate($this->employerRules());
+        $data['stage'] ??= ImmigrationEmployer::INITIAL_STAGE;
+        ImmigrationEmployer::create($data);
 
         return back()->with('success', 'Employer added.');
     }
@@ -209,10 +212,9 @@ class ImmigrationEmployerController extends Controller
     public function updateEmployer(Request $request, int $employer)
     {
         abort_unless($this->canManage($this->staff($request)), 403);
-        $record = ImmigrationEmployer::findOrFail($employer);
-        $data = $request->validate($this->employerRules($record));
-        DB::transaction(function () use ($employer, $data) {
+        DB::transaction(function () use ($employer, $request) {
             $record = ImmigrationEmployer::lockForUpdate()->findOrFail($employer);
+            $data = $request->validate($this->employerRules($record));
             $record->fill($data);
             if ($record->isDirty('stage')) {
                 ActivityLog::record('immigration_employer.stage_changed', [
@@ -243,7 +245,7 @@ class ImmigrationEmployerController extends Controller
             'approved_positions' => ['nullable', 'integer', 'min:0', 'max:1000000'],
             'contact_name' => ['nullable', 'string', 'max:255'],
             'contact_email' => ['nullable', 'email', 'max:255'],
-            'stage' => ['nullable', Rule::in(array_keys(ImmigrationEmployer::STAGES))],
+            'stage' => ['nullable', Rule::in(array_keys(ImmigrationEmployer::stageOptions($employer?->stage)))],
             'internal_notes' => ['nullable', 'string', 'max:10000'],
         ];
     }
