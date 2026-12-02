@@ -11,6 +11,9 @@ const expectedStages = [
     'For Assessment', 'Endorsed', 'Engagement & Invoice Sent', 'Engagement Signed', 'Invoice Paid',
     'Request to Lodge', 'Job Check Lodged', 'Request for Information', 'Approved Job Check', 'Declined Job Check', 'Withdrawn',
 ];
+const stageSelect = () => page.locator('label').filter({
+    has: page.getByText('Employer stage', { exact: true }),
+}).locator('select');
 let step = 'sign in as temporary Immigration manager';
 try {
     await page.goto(fixture.origin + '/login');
@@ -23,7 +26,7 @@ try {
     const filtered = `${fixture.origin}${directory}?search=${encodeURIComponent(fixture.identifier)}`;
     assert.equal((await page.goto(filtered)).status(), 200);
     await page.getByText('Add employer', { exact: true }).filter({ visible: true }).first().click();
-    const newStage = page.getByLabel('Employer stage', { exact: true });
+    const newStage = stageSelect();
     await expect(newStage).toHaveValue('for_assessment');
     const stages = await newStage.locator('option').allTextContents();
     assert.deepEqual(stages.slice(1), expectedStages);
@@ -33,7 +36,7 @@ try {
     const profile = `${fixture.origin}${directory}/${fixture.employerId}`;
     assert.equal((await page.goto(profile)).status(), 200);
     await page.getByText('Edit employer', { exact: true }).click();
-    await page.getByLabel('Employer stage', { exact: true }).selectOption('endorsed');
+    await stageSelect().selectOption('endorsed');
     const saving = page.waitForResponse(response => response.request().method() === 'PATCH'
         && new URL(response.url()).pathname === `/portal/immigration/employer-job-checks/employers/${fixture.employerId}`);
     await page.getByRole('button', { name: 'Save employer', exact: true }).click();
