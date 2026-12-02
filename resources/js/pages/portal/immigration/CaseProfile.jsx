@@ -19,21 +19,25 @@ import {
     Lock, Plus, ArrowRight, Layers, Loader2,
 } from "lucide-react";
 
-// Multi-visa chain bar — shows the client's visa applications (Visa N of M),
-// a switcher between them, a read-only banner on a closed application, and the
-// "apply for another visa" action after an approval or decline.
 function VisaChainBar({ visaChain, leadId, visaTypes }) {
-    const { sequence = 1, total = 1, closed = false, can_start_next = false, chain = [] } = visaChain || {};
+    const { sequence = 1, latest_sequence = 1, total = 1, closed = false, can_start_next = false, chain = [] } = visaChain || {};
     const [open, setOpen] = useState(false);
     const [vt, setVt] = useState("");
     const [saving, setSaving] = useState(false);
+    const [error, setError] = useState("");
 
     if (total <= 1 && !can_start_next && !closed) return null;
 
     const start = () => {
-        if (!vt) return;
+        if (!vt || saving) return;
         setSaving(true);
-        router.post(`${immBase()}/cases/${leadId}/next-visa`, { visa_type_id: vt }, { onFinish: () => setSaving(false) });
+        setError("");
+        router.post(`${immBase()}/cases/${leadId}/next-visa`, {
+            visa_type_id: vt, expected_latest_sequence: latest_sequence,
+        }, {
+            onError: errors => setError(errors.expected_latest_sequence || errors.visa_type_id || "Could not start the application."),
+            onFinish: () => setSaving(false),
+        });
     };
 
     return (
@@ -66,7 +70,7 @@ function VisaChainBar({ visaChain, leadId, visaTypes }) {
                 {can_start_next && (
                     open ? (
                         <div className="flex items-center gap-2">
-                            <select value={vt} onChange={(e) => setVt(e.target.value)}
+                            <select aria-label="New visa type" value={vt} onChange={(e) => setVt(e.target.value)}
                                 className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-[13px] outline-none focus:border-[#009688] bg-white">
                                 <option value="">Choose the new visa…</option>
                                 {visaTypes.map((v) => <option key={v.id} value={v.id}>{v.name}</option>)}
@@ -86,8 +90,9 @@ function VisaChainBar({ visaChain, leadId, visaTypes }) {
                 )}
             </div>
             {can_start_next && open && (
-                <p className="mt-2 text-[11px] text-gray-400">A new case uses this client’s details and matching documents. The previous application closes with its recorded outcome.</p>
+                <p className="mt-2 text-[11px] text-gray-600">The new application starts at For Assessment. Existing applications keep their current stages.</p>
             )}
+            {open && error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
         </div>
     );
 }
@@ -177,7 +182,7 @@ export default function CaseProfile() {
             />
 
             <CaseHelperLink leadId={lead.id} />
-            <VisaChainBar visaChain={visaChain} leadId={lead.id} visaTypes={visaTypes} />
+            <VisaChainBar key={lead.id} visaChain={visaChain} leadId={lead.id} visaTypes={visaTypes} />
 
             <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
                 <nav className="flex items-stretch min-w-max">

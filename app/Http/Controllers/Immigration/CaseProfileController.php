@@ -1619,12 +1619,7 @@ class CaseProfileController extends Controller
         return back();
     }
 
-    /** Same policy as Build 10's case-analysis gate. */
-    /**
-     * POST /portal/immigration/cases/{lead}/next-visa — start the client's next
-     * visa application: a fresh case carrying their details + the documents the
-     * new visa also needs, with this (approved) application closed/locked.
-     */
+    /** Open another case in this client's visa history. */
     public function startNextVisa(\Illuminate\Http\Request $request, Lead $lead, \App\Services\Immigration\VisaApplicationService $visas)
     {
         $user = auth()->user();
@@ -1635,13 +1630,17 @@ class CaseProfileController extends Controller
         $data = $request->validate([
             'visa_type_id' => 'nullable|exists:visa_types,id',
             'visa_label' => 'required_without:visa_type_id|string|max:120',
+            'expected_latest_sequence' => 'sometimes|required|integer|min:1',
         ]);
 
         $label = $data['visa_label']
             ?? \App\Models\VisaType::find($data['visa_type_id'])?->name
             ?? 'New visa application';
 
-        $new = $visas->startNextVisa($lead, $label, $data['visa_type_id'] ?? null, $user);
+        $new = $visas->startNextVisa(
+            $lead, $label, $data['visa_type_id'] ?? null, $user,
+            isset($data['expected_latest_sequence']) ? (int) $data['expected_latest_sequence'] : null,
+        );
 
         $base = $request->is('portal/agent/*') ? '/portal/agent' : '/portal/immigration';
 
