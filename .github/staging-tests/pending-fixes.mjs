@@ -43,7 +43,7 @@ try {
         await newEmail.click();
         await expect(subject).toBeVisible();
         await expect(subject).toHaveValue('');
-        await subject.locator('..').screenshot({ path: 'proof/TKT-YYW7IE-compose-cleared.png' });
+        await subject.screenshot({ path: 'proof/TKT-YYW7IE-compose-cleared.png' });
         await newEmail.screenshot({ path: 'proof/TKT-YYW7IE-new-email.png' });
     });
     await check('#239 Onboarding displays active stage counts and opens Archived', async () => {
@@ -69,7 +69,14 @@ try {
         await education.getByRole('button', { name: 'Communications', exact: true }).click();
         await education.getByRole('button', { name: 'New email', exact: true }).click();
         await expect(education.getByRole('button', { name: 'Send email', exact: true })).toBeVisible();
-        await education.getByRole('button', { name: 'Send email', exact: true }).locator('..').screenshot({ path: 'proof/TKT-5N1LBR-school-email.png' });
+        await education.getByRole('button', { name: 'Send email', exact: true }).locator('xpath=ancestor::form[1]').screenshot({ path: 'proof/TKT-5N1LBR-school-email.png' });
+    });
+    await check('#248 Education Compose accepts an optional CC address', async () => {
+        await open(education, '/portal/education/compose');
+        const cc = education.getByLabel('CC (optional)', { exact: true });
+        await cc.fill('staging-qa@example.test');
+        await expect(cc).toHaveValue('staging-qa@example.test');
+        await cc.locator('xpath=..').screenshot({ path: 'proof/TKT-7QQZVL-optional-cc.png' });
     });
     await check('#241 Education Leads displays both Updated date filters', async () => {
         await open(education, '/portal/education/leads');

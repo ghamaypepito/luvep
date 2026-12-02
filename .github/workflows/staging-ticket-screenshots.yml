@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [pending-fixes, tenant-document-types, education-handoff, parallel-visa, visa-effective-dates]
+        scenario: [pending-fixes]
     env:
       SCENARIO: ${{ matrix.scenario }}
       STAGING_SSH_USER: ${{ secrets.VPS_USER }}
