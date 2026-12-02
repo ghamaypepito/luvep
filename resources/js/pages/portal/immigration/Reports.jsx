@@ -33,11 +33,14 @@ const stageColor = (stage) =>
         : stage === "Unassigned" ? "bg-gray-300"
         : "bg-gray-700";
 
-const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString("en-NZ", { day: "numeric", month: "short", timeZone: "Pacific/Auckland" }) : "");
+const fmtDate = (iso, withYear = false) => (iso ? new Date(iso).toLocaleDateString("en-NZ", {
+    day: "numeric", month: "short", timeZone: "Pacific/Auckland", ...(withYear ? { year: "numeric" } : {}),
+}) : "");
 
 export default function ImmigrationReports({
     range = { preset: "this_week", label: "This week" },
     pipeline = {}, namedIntake = {}, submissions = {}, outcomes = {}, conclusion = {},
+    visaStatusDates = [],
     activity = {}, stageDistribution = [], totalCases = 0, trend = [], ytd = {},
     generated_at, generated_by, weeklyReport,
 }) {
@@ -130,13 +133,34 @@ export default function ImmigrationReports({
 
             {/* ── 04 · Decision outcomes ─────────────────────────────────── */}
             <DeckHeader n="04" eyebrow="Updates and reporting" title="Decision outcomes" />
-            <p className="text-xs text-gray-500">Period totals use dated Immigration records in New Zealand time. Outcomes without a recorded Immigration date are excluded.</p>
+            <p className="text-xs text-gray-500">Period totals use the effective date where supplied. When it is unavailable, they use the Immigration stage entry date. Dates use New Zealand time.</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <OutcomeCard icon={<Award size={18} />} value={(outcomes.approved || []).length} label="Visas approved" items={outcomes.approved} hint={outcomes.approved?.length ? outcomes.approved.map((o) => o.visa).filter(Boolean).slice(0, 2).join(", ") : "None in the period"} tone="emerald" />
                 <OutcomeCard icon={<Clock size={18} />} value={(outcomes.interim || []).length} label="Interim visa granted" items={outcomes.interim} hint={outcomes.interim?.[0]?.visa || "—"} tone="teal" />
                 <OutcomeCard icon={<HelpCircle size={18} />} value={(outcomes.rfis || []).length} label="Request for Information (RFI)" items={outcomes.rfis} hint="Requested this period" tone="teal" />
                 <OutcomeCard icon={<Ban size={18} />} value={(outcomes.declined || []).length} label="Visa declined" items={outcomes.declined} align="right" hint={outcomes.declined?.[0]?.visa || "—"} tone="rose" />
             </div>
+            {visaStatusDates.length > 0 && (
+                <section className="bg-white rounded-2xl border border-gray-100 px-5 py-4 overflow-x-auto">
+                    <h3 className="text-sm font-semibold text-gray-800 mb-2">Effective visa status dates</h3>
+                    <table className="min-w-full text-left text-xs text-gray-700">
+                        <thead className="border-b border-gray-100">
+                            <tr>{["Client", "Visa", "Status", "Effective date (NZ)", "Recorded date (NZ)"].map(label => <th className="py-2 pr-4" key={label}>{label}</th>)}</tr>
+                        </thead>
+                        <tbody>
+                            {visaStatusDates.map((item, index) => (
+                                <tr className="border-b border-gray-50" key={`${item.id}-${index}`}>
+                                    <td className="py-2 pr-4">{item.name}</td>
+                                    <td className="py-2 pr-4">{item.visa || "—"}</td>
+                                    <td className="py-2 pr-4">{item.status}</td>
+                                    <td className="py-2 pr-4">{fmtDate(item.date, true)}</td>
+                                    <td className="py-2 pr-4">{fmtDate(item.recorded_at, true) || "—"}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </section>
+            )}
             <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 sm:p-6">
                 <div className="flex items-center gap-2.5 mb-4">
                     <span className="w-8 h-8 rounded-lg bg-teal-50 text-teal-700 flex items-center justify-center"><Target size={15} /></span>

@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { AvatarPhoto } from "@/components/ui/Avatar";
 import CaseFilesModal from "@/components/immigration/CaseFilesModal";
+import VisaEffectiveDateField from "@/components/immigration/VisaEffectiveDateField";
 import { priorityRing, priorityRank } from "@/utils/priority";
 import { immBase, isAgentCasePortal } from "@/lib/caseRoutes";
 
@@ -1655,7 +1656,7 @@ function StagePicker({ caseId, stages, value, fallback, open, onToggle, onClose,
             return;
         }
         // "Request to Lodge" / "Withdrawn" — offer an optional note before moving.
-        if (stage === "Request to Lodge" || stage === "Withdrawn") {
+        if (["Request to Lodge", "Visa Lodged", "RFI Responded", "Withdrawn"].includes(stage)) {
             onClose();
             setNoteStage(stage);
             return;
@@ -1780,6 +1781,7 @@ function StagePicker({ caseId, stages, value, fallback, open, onToggle, onClose,
 // note; leaving it blank simply moves the stage.
 function StageNoteModal({ caseId, stage, onClose }) {
     const [note, setNote] = useState("");
+    const [effectiveOn, setEffectiveOn] = useState("");
     const [saving, setSaving] = useState(false);
 
     useEffect(() => {
@@ -1793,7 +1795,7 @@ function StageNoteModal({ caseId, stage, onClose }) {
         setSaving(true);
         router.post(
             `${immBase()}/cases/${caseId}/stage`,
-            { immigration_stage: stage, stage_note: note },
+            { immigration_stage: stage, stage_note: note, ...(effectiveOn ? { effective_on: effectiveOn } : {}) },
             {
                 preserveScroll: true,
                 preserveState: true,
@@ -1817,7 +1819,8 @@ function StageNoteModal({ caseId, stage, onClose }) {
                     <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={16} /></button>
                 </header>
 
-                <div className="px-5 py-4">
+                <div className="px-5 py-4 space-y-3">
+                    {stage !== "Request to Lodge" && <VisaEffectiveDateField value={effectiveOn} onChange={setEffectiveOn} />}
                     <label className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">Note (optional)</label>
                     <textarea
                         autoFocus
@@ -1855,6 +1858,7 @@ function StageNoteModal({ caseId, stage, onClose }) {
 function DeclineVisaModal({ caseId, onClose }) {
     const [file, setFile] = useState(null);
     const [note, setNote] = useState("");
+    const [effectiveOn, setEffectiveOn] = useState("");
     const [notify, setNotify] = useState(true);
     const [saving, setSaving] = useState(false);
 
@@ -1869,7 +1873,7 @@ function DeclineVisaModal({ caseId, onClose }) {
         setSaving(true);
         router.post(
             `${immBase()}/cases/${caseId}/decline`,
-            { document: file, note, notify: notify ? 1 : 0 },
+            { document: file, note, notify: notify ? 1 : 0, ...(effectiveOn ? { effective_on: effectiveOn } : {}) },
             {
                 forceFormData: true,
                 preserveScroll: true,
@@ -1894,6 +1898,7 @@ function DeclineVisaModal({ caseId, onClose }) {
                 </header>
 
                 <div className="px-5 py-4 space-y-4">
+                    <VisaEffectiveDateField value={effectiveOn} onChange={setEffectiveOn} />
                     {/* Document upload */}
                     <div>
                         <label className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">Decline letter (optional)</label>
@@ -1958,6 +1963,7 @@ function DeclineVisaModal({ caseId, onClose }) {
 function OutcomeModal({ caseId, stage, onClose }) {
     const [file, setFile] = useState(null);
     const [note, setNote] = useState("");
+    const [effectiveOn, setEffectiveOn] = useState("");
     const [notify, setNotify] = useState(true);
     const [saving, setSaving] = useState(false);
 
@@ -1972,7 +1978,7 @@ function OutcomeModal({ caseId, stage, onClose }) {
         setSaving(true);
         router.post(
             `${immBase()}/cases/${caseId}/outcome`,
-            { stage, document: file, note, notify: notify ? 1 : 0 },
+            { stage, document: file, note, notify: notify ? 1 : 0, ...(effectiveOn ? { effective_on: effectiveOn } : {}) },
             {
                 forceFormData: true,
                 preserveScroll: true,
@@ -1997,6 +2003,7 @@ function OutcomeModal({ caseId, stage, onClose }) {
                 </header>
 
                 <div className="px-5 py-4 space-y-4">
+                    <VisaEffectiveDateField value={effectiveOn} onChange={setEffectiveOn} />
                     {/* Document upload */}
                     <div>
                         <label className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">Document (optional)</label>
@@ -2062,10 +2069,12 @@ function OutcomeModal({ caseId, stage, onClose }) {
 // automation (PDFs attached to the email) when "notify" is ticked.
 export function RequestInfoModal({ caseId, onClose, medical = false }) {
     const STAGE = medical ? "Request for Medical" : "Request for Information";
+    const deadlineId = React.useId();
     const today = new Date().toISOString().slice(0, 10);
     const [files, setFiles] = useState([]);
     const [deadline, setDeadline] = useState("");
     const [note, setNote] = useState("");
+    const [effectiveOn, setEffectiveOn] = useState("");
     const [notify, setNotify] = useState(true);
     const [saving, setSaving] = useState(false);
     const [notificationRetry, setNotificationRetry] = useState(false);
@@ -2146,7 +2155,8 @@ export function RequestInfoModal({ caseId, onClose, medical = false }) {
         setSaving(true);
         router.post(
             `${immBase()}/cases/${caseId}/${medical ? "medical" : "rfi"}`,
-            notificationRetry ? { retry_notification: 1 } : { deadline, note, notify: notify ? 1 : 0, documents: files, ...(medical ? {} : { requested_documents }) },
+            notificationRetry ? { retry_notification: 1 } : { deadline, note, notify: notify ? 1 : 0, documents: files,
+                ...(effectiveOn ? { effective_on: effectiveOn } : {}), ...(medical ? {} : { requested_documents }) },
             {
                 forceFormData: true,
                 preserveScroll: true,
@@ -2201,6 +2211,7 @@ export function RequestInfoModal({ caseId, onClose, medical = false }) {
                     {/* Right pane — the form + extracted documents. */}
                     <div className={`px-5 py-4 space-y-4 overflow-y-auto min-h-0 flex-1 ${files.length ? "md:w-1/2" : ""}`}>
                     {notificationRetry && <p role="alert" className="text-sm text-amber-800">The medical request and notice are saved. The email could not be queued. Check the client email and active Request for Medical template, then retry notification. This will not upload the notice again.</p>}
+                    {!notificationRetry && <VisaEffectiveDateField value={effectiveOn} onChange={setEffectiveOn} />}
                     {/* Sequence: 1) upload the letter, 2) deadline (auto-filled
                         from it), 3) the documents it requests. */}
 
@@ -2230,12 +2241,13 @@ export function RequestInfoModal({ caseId, onClose, medical = false }) {
 
                     {/* 2 — Deadline (auto-filled from the letter when found) */}
                     <div>
-                        <label className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
+                        <label htmlFor={deadlineId} className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
                             Response deadline <span className="text-rose-500">*</span>
                         </label>
                         <div className="relative">
                             <Calendar size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                             <input
+                                id={deadlineId}
                                 type="date"
                                 value={deadline}
                                 min={today}

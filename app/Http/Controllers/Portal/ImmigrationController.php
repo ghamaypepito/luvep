@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Models\UserReview;
 use App\Services\Immigration\AssessmentCaseLink;
 use App\Services\Reports\ReportPeriod;
+use App\Services\Immigration\VisaProgressService;
 use App\Services\Reports\ReportWeek;
 use App\Support\CaseRecordAccess;
 use App\Traits\BuildsLeadRow;
@@ -1435,6 +1436,7 @@ class ImmigrationController extends Controller
 
         $data = $request->validate([
             'immigration_stage' => ['nullable', \Illuminate\Validation\Rule::in(Lead::IMMIGRATION_STAGES)],
+            'effective_on' => VisaProgressService::effectiveDateRules(),
             'immigration_assignee' => ['nullable', \Illuminate\Validation\Rule::in(Lead::IMMIGRATION_STAGE_ASSIGNEES)],
             // Optional note captured when moving to stages like "Request to
             // Lodged" or "Withdrawn". Recorded as an internal case note.
@@ -1442,6 +1444,7 @@ class ImmigrationController extends Controller
         ]);
 
         $newStage = $data['immigration_stage'] ?? null;
+        $progress = app(VisaProgressService::class);
         $stageMoved = ($lead->immigration_stage ?? null) !== $newStage;
         $stageNote = trim((string) ($data['stage_note'] ?? ''));
 
@@ -1478,6 +1481,7 @@ class ImmigrationController extends Controller
                 if ($newStage === 'Approved Visa' && $lead->immigration_priority !== 'done') {
                     $lead->immigration_priority = 'done';
                 }
+                $progress->dateCurrentStage($lead, $newStage, $data['effective_on'] ?? null);
                 if ($lead->isDirty()) {
                     $lead->save();
                 }
@@ -1514,7 +1518,10 @@ class ImmigrationController extends Controller
             }
         }
 
-        if ($stageMoved || $lead->isDirty('immigration_assignee')) {
+        if ($newStage !== null) {
+            $progress->dateCurrentStage($lead, $newStage, $data['effective_on'] ?? null);
+        }
+        if ($stageMoved || $lead->isDirty(['immigration_assignee', 'stage_history'])) {
             $lead->save();
         }
 
@@ -1555,6 +1562,7 @@ class ImmigrationController extends Controller
 
         $data = $request->validate([
             'note' => ['nullable', 'string', 'max:2000'],
+            'effective_on' => VisaProgressService::effectiveDateRules(),
             'document' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:10240'],
             'notify' => ['nullable', 'boolean'],
         ]);
@@ -1577,6 +1585,7 @@ class ImmigrationController extends Controller
         if (! empty($data['note'])) {
             $lead->declined_visa_details = $data['note'];
         }
+        app(VisaProgressService::class)->dateCurrentStage($lead, $stage, $data['effective_on'] ?? null);
         $lead->save();
 
         // Optional decline letter — StaffShared so it surfaces on the Documents
@@ -1649,6 +1658,7 @@ class ImmigrationController extends Controller
 
         $data = $request->validate([
             'stage' => ['required', 'string', \Illuminate\Validation\Rule::in(['Approved Visa', 'Interim Visa Issued', 'Approved in Principle'])],
+            'effective_on' => VisaProgressService::effectiveDateRules(),
             'note' => ['nullable', 'string', 'max:2000'],
             'document' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:10240'],
             'notify' => ['nullable', 'boolean'],
@@ -1670,6 +1680,7 @@ class ImmigrationController extends Controller
         if ($stage === 'Approved Visa' && $lead->immigration_priority !== 'done') {
             $lead->immigration_priority = 'done';
         }
+        app(VisaProgressService::class)->dateCurrentStage($lead, $stage, $data['effective_on'] ?? null);
         $lead->save();
 
         // Optional document — StaffShared so it surfaces on the Documents tab and
@@ -1812,6 +1823,7 @@ class ImmigrationController extends Controller
 
         $data = $request->validate([
             'deadline' => ['required', 'date'],
+            'effective_on' => VisaProgressService::effectiveDateRules(),
             'note' => ['nullable', 'string', 'max:2000'],
             'documents' => [$medical ? 'required' : 'nullable', 'array', $medical ? 'min:1' : 'min:0', 'max:20'],
             'documents.*' => ['file', 'mimes:pdf', 'max:10240'],
@@ -1863,6 +1875,7 @@ class ImmigrationController extends Controller
             }
             $history[$idx][$deadlineKey] = $deadline->toDateString();
             $lead->stage_history = $history;
+            app(VisaProgressService::class)->dateCurrentStage($lead, $stage, $data['effective_on'] ?? null);
             $lead->save();
 
             // Store each RFI PDF (StaffShared so it shows on the Documents tab and the
@@ -4808,29 +4821,74 @@ class ImmigrationController extends Controller
             }
         }
         $stageEvents = [];
-        foreach ($inCase()->whereNotNull('stage_history')->select(['id', 'first_name', 'last_name', 'inz_visa_type', 'immigration_assignee', 'stage_history'])->lazyById() as $case) {
+        $visaStatusDates = [];
+        $datedCases = $inCase()->where(fn ($query) => $query->whereNotNull('stage_history')
+            ->orWhereNotNull('visa_progress->application_status_history'));
+        foreach ($datedCases->select(['id', 'first_name', 'last_name', 'inz_visa_type', 'immigration_assignee', 'stage_history', 'visa_progress'])->lazyById() as $case) {
             $previousStage = null;
+            $decisionIndex = null;
+            $caseEvents = [];
             foreach ($case->stage_history ?? [] as $event) {
                 $stage = $event['stage'] ?? null;
                 if (($event['department'] ?? null) !== 'immigration' || ! is_string($stage) || trim($stage) === '') {
                     continue;
                 }
-                $date = ReportPeriod::eventDate($event['at'] ?? null);
-                if ($date && $date->gt($now)) {
+                $recorded = ReportPeriod::eventDate($event['at'] ?? null);
+                if ($recorded && $recorded->gt($now)) {
                     continue;
                 }
                 // Clearing/restoring an outcome is not a new decision; retain state from before the reporting window.
                 $restoredDecision = in_array($stage, $terminalStages, true) && $stage === $previousStage;
                 $previousStage = $stage;
-                if ($restoredDecision || ! $date || ! $date->betweenIncluded($earliest, $now)) {
-                    continue;
+                if (! $restoredDecision) {
+                    $decisionIndex = null;
                 }
-                if (($event['pathway_intake'] ?? false) || isset($pathwayIntakes[$case->id][$stage][$date->timestamp])) {
-                    unset($pathwayIntakes[$case->id][$stage][$date->timestamp]);
+                $effective = in_array($stage, VisaProgressService::VISA_STAGES, true)
+                    ? ReportPeriod::eventDate($event['effective_on'] ?? null)
+                    : null;
+                if (($event['pathway_intake'] ?? false) || ($recorded && isset($pathwayIntakes[$case->id][$stage][$recorded->timestamp]))) {
+                    if ($recorded) {
+                        unset($pathwayIntakes[$case->id][$stage][$recorded->timestamp]);
+                    }
 
                     continue;
                 }
-                $stageEvents[$stage][] = $reportRow($case, $date->utc()->toIso8601String());
+                $dateHistory = $event['effective_date_history'] ?? [];
+                $datedAt = $effective ? (ReportPeriod::eventDate(end($dateHistory)['at'] ?? null) ?? $recorded) : null;
+                if ($restoredDecision && $decisionIndex !== null) {
+                    $lastDated = $caseEvents[$decisionIndex]['datedAt'];
+                    if ($effective && (! $caseEvents[$decisionIndex]['effective'] || ! $lastDated || ($datedAt && $datedAt->gte($lastDated)))) {
+                        $caseEvents[$decisionIndex]['effective'] = $effective;
+                        $caseEvents[$decisionIndex]['datedAt'] = $datedAt;
+                    }
+                    continue;
+                }
+                if ($restoredDecision && ! $effective) {
+                    continue;
+                }
+                $caseEvents[] = compact('stage', 'effective', 'recorded', 'datedAt');
+                if (in_array($stage, $terminalStages, true)) {
+                    $decisionIndex = array_key_last($caseEvents);
+                }
+            }
+            foreach ($caseEvents as ['stage' => $stage, 'effective' => $effective, 'recorded' => $recorded]) {
+                $date = $effective ?? $recorded;
+                if (! $date || ! $date->betweenIncluded($earliest, $now)) {
+                    continue;
+                }
+                $row = $reportRow($case, $date->utc()->toIso8601String());
+                $stageEvents[$stage][] = $row;
+                if ($effective && $effective->betweenIncluded($from, $to)) {
+                    $visaStatusDates[] = $row + ['status' => $stage, 'recorded_at' => $recorded?->utc()->toIso8601String()];
+                }
+            }
+            foreach ($case->visa_progress['application_status_history'] ?? [] as $event) {
+                $date = ReportPeriod::eventDate($event['effective_on'] ?? null);
+                $recorded = ReportPeriod::eventDate($event['at'] ?? null);
+                if ($date && $date->betweenIncluded($from, $to) && $date->lte($now) && $recorded && $recorded->lte($now)) {
+                    $visaStatusDates[] = $reportRow($case, $date->utc()->toIso8601String())
+                        + ['status' => $event['status'], 'recorded_at' => $recorded->utc()->toIso8601String()];
+                }
             }
         }
         $rowsInPeriod = function (array $stages, Carbon $start, Carbon $end) use ($stageEvents) {
@@ -5019,6 +5077,7 @@ class ImmigrationController extends Controller
             'namedIntake' => $namedIntake,
             'submissions' => $submissions,
             'outcomes' => $outcomes,
+            'visaStatusDates' => collect($visaStatusDates)->sortByDesc('date')->values(),
             'conclusion' => $conclusion,
             'range' => [
                 'preset' => $preset,

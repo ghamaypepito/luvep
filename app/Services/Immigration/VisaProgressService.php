@@ -4,6 +4,7 @@ namespace App\Services\Immigration;
 
 use App\Models\Lead;
 use App\Models\User;
+use App\Services\Reports\ReportPeriod;
 use Illuminate\Support\Carbon;
 
 /**
@@ -17,6 +18,58 @@ use Illuminate\Support\Carbon;
  */
 class VisaProgressService
 {
+    public const VISA_STAGES = [
+        'Visa Lodged', 'Interim Visa Issued', 'Request for Medical',
+        'Request for Information', 'RFI Responded', 'Approved in Principle',
+        'Approved Visa', 'Decline Visa', 'Withdrawn',
+    ];
+
+    public static function effectiveDateRules(): array
+    {
+        return ['nullable', 'date_format:Y-m-d', 'before_or_equal:'.now(ReportPeriod::TIMEZONE)->toDateString()];
+    }
+
+    /** Apply a date to the current workflow event, preserving its original audit timestamp. */
+    public function dateCurrentStage(Lead $lead, string $stage, ?string $effectiveOn): void
+    {
+        if (! $effectiveOn || $lead->immigration_stage !== $stage || ! in_array($stage, self::VISA_STAGES, true)) {
+            return;
+        }
+
+        $events = $lead->stage_history ?? [];
+        foreach (array_reverse($events, true) as $index => $event) {
+            if (($event['department'] ?? null) === 'immigration' && ($event['stage'] ?? null) === $stage
+                && empty($event['pathway_intake'])) {
+                $this->dateStageEvent($lead, $index, $effectiveOn);
+
+                return;
+            }
+        }
+
+        $lead->pushStageHistory('immigration', $stage, $lead->immigration_assignee);
+        $this->dateStageEvent($lead, array_key_last($lead->stage_history), $effectiveOn);
+    }
+
+    public function dateStageEvent(Lead $lead, int $index, string $effectiveOn): bool
+    {
+        $events = $lead->stage_history ?? [];
+        $event = $events[$index] ?? null;
+        if (($event['department'] ?? null) !== 'immigration' || ! empty($event['pathway_intake'])
+            || ! in_array($event['stage'] ?? null, self::VISA_STAGES, true)) {
+            return false;
+        }
+
+        if (($event['effective_on'] ?? null) !== $effectiveOn) {
+            $events[$index]['effective_on'] = $effectiveOn;
+            $events[$index]['effective_date_history'][] = [
+                'date' => $effectiveOn, 'at' => now()->toIso8601String(), 'by_id' => auth()->id(),
+            ];
+            $lead->stage_history = $events;
+        }
+
+        return true;
+    }
+
     /** Status vocabulary + legend text, keyed by status. */
     public function statuses(): array
     {
@@ -87,6 +140,8 @@ class VisaProgressService
             'lodged_at' => optional($lead->{config('visa_progress.lodged_at_column', 'inz_lodged_at')})?->toIso8601String(),
             'decision_at' => optional($lead->{config('visa_progress.decision_at_column', 'inz_decision_at')})?->toIso8601String(),
             'application_status' => $stored['application_status'] ?? null,
+            'application_status_history' => $stored['application_status_history'] ?? [],
+            'visa_stages' => self::VISA_STAGES,
             'statuses' => $this->statuses(),
             'activities' => $activities,
             'summary' => $this->summary($lead),
@@ -127,10 +182,25 @@ class VisaProgressService
     }
 
     /** Set the overall INZ application-status label (e.g. "Under Assessment"). */
-    public function setApplicationStatus(Lead $lead, ?string $status): array
+    public function setApplicationStatus(Lead $lead, ?string $status, ?string $effectiveOn = null, ?User $by = null): array
     {
         $data = (array) ($lead->visa_progress ?? []);
-        $data['application_status'] = $status ? trim($status) : null;
+        $status = trim($status ?? '');
+        $data['application_status'] = $status !== '' ? $status : null;
+        if ($status !== '' && $effectiveOn !== null) {
+            $history = $data['application_status_history'] ?? [];
+            $last = end($history);
+            if (($last['status'] ?? null) !== $status || ($last['effective_on'] ?? null) !== $effectiveOn) {
+                $history[] = [
+                    'status' => $status, 'effective_on' => $effectiveOn,
+                    'at' => now()->toIso8601String(), 'by_id' => $by?->id, 'by_name' => $by?->name,
+                ];
+            }
+            $data['application_status_history'] = $history;
+            $latest = collect($history)->reduce(fn ($current, $entry) =>
+                ($entry['effective_on'] ?? '') >= ($current['effective_on'] ?? '') ? $entry : $current);
+            $data['application_status'] = $latest['status'];
+        }
         $lead->visa_progress = $data;
         $lead->save();
 
