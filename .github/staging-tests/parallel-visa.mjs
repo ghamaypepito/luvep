@@ -31,9 +31,13 @@ try {
     await page.getByRole('button', { name: 'Personal', exact: true }).click();
     const saved = page.waitForResponse(response => response.request().method() === 'POST'
         && new URL(response.url()).pathname === profile.replace('/profile', '/personal'));
+    const refreshed = page.waitForResponse(response => response.request().method() === 'GET'
+        && new URL(response.url()).pathname === profile && response.headers()['content-type']?.includes('json'));
     await page.getByPlaceholder('Mobile number', { exact: true }).fill('212345672');
     assert.ok([200, 302, 303].includes((await saved).status()));
-    await expect(page.getByText('Saved', { exact: true })).toBeVisible({ timeout: 12000 });
+    const { props } = await (await refreshed).json();
+    assert.deepEqual(props.errors, {});
+    assert.equal(props.lead.phone, '+64 212345672');
     console.log('PASS: added Visa 2 from lodged Visa 1, switched back, and saved a Visa 1 edit in the browser.');
 } catch (error) {
     const location = error.stack?.match(/parallel-visa\.mjs:\d+:\d+/)?.[0];
