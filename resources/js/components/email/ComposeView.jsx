@@ -23,10 +23,11 @@ const isFullHtml = (html) => /^\s*<(!doctype|html)\b/i.test(html || "");
  * drag-and-drop builder, attachments).
  */
 export default function ComposeView({ basePath = "/admin/email/compose", sent = [], templates = [], partnerRecipient = null,
-    accommodation = false, sentSearch = "", sentPages = {}, onboardingDraft = null }) {
+    accommodation = false, sentSearch = "", sentPages = {}, onboardingDraft = null, canCc = false }) {
     const [leads, setLeads] = useState([]);      // [{id,name,email}]
     const [emails, setEmails] = useState(() => [partnerRecipient?.email ?? onboardingDraft?.email].filter(Boolean).map((email) => email.toLowerCase()));
     const [subject, setSubject] = useState("");
+    const [cc, setCc] = useState("");
     const [exaltTemplate, setExaltTemplate] = useState(() => templates.find((template) => template.id === onboardingDraft?.template_id) ?? null);
     const [body, setBody] = useState("");
     const [designJson, setDesignJson] = useState(null);
@@ -43,6 +44,7 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
     const selected = accommodation && selection ? sent.find((message) => message.id === selection.id) || selection : selection;
     const [sending, setSending] = useState(false);
     const [sendErrors, setSendErrors] = useState({});
+    const ccErrors = Object.entries(sendErrors).filter(([field]) => field === "cc" || field.startsWith("cc."));
     const fileRef = useRef(null);
 
     const dateLabel = accommodation ? fmtAccommodationDate : fmtDate;
@@ -122,6 +124,7 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
     const resetForm = () => {
         setLeads([]); setEmails(partnerRecipient ? [partnerRecipient.email.toLowerCase()] : []); setSubject(""); setBody(""); setDesignJson(null);
         setAttachments([]); setQuery(""); setSuggestions([]);
+        setCc("");
         setExaltTemplate(null);
         setContactPickerOpen(false);
         setSendErrors({});
@@ -150,6 +153,10 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
             if (accommodation) fd.append(`contact_addresses[${l.id}]`, l.email);
         });
         emails.forEach((e) => fd.append("emails[]", e));
+        if (canCc) {
+            cc.split(/[,;]/).map((address) => address.trim()).filter(Boolean)
+                .forEach((address) => fd.append("cc[]", address));
+        }
         fd.append("subject", subject);
         fd.append("body", body);
         attachments.forEach((f) => fd.append("attachments[]", f));
@@ -279,6 +286,17 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
                                 )}
                             </div>
 
+                            {canCc && <div>
+                                <label htmlFor="compose-cc" className="block text-xs font-semibold text-gray-600 mb-1">CC (optional)</label>
+                                <input id="compose-cc" value={cc} onChange={(event) => setCc(event.target.value)}
+                                    className={inp} maxLength={2550} placeholder="Separate email addresses with commas"
+                                    aria-invalid={ccErrors.length > 0} aria-describedby={ccErrors.length ? "compose-cc-help compose-cc-error" : "compose-cc-help"} />
+                                <p id="compose-cc-help" className="mt-1 text-xs text-gray-500">
+                                    Up to 10 addresses. CC recipients receive a copy of each To recipient’s email.
+                                </p>
+                                {ccErrors.length > 0 && <p id="compose-cc-error" role="alert" className="mt-1 text-xs text-rose-700">{ccErrors[0][1]}</p>}
+                            </div>}
+
                             {templates.length > 0 && (
                                 <label className="block">
                                     <span className="block text-xs font-semibold text-gray-600 mb-1">Email template</span>
@@ -336,8 +354,10 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
                                     <span key={i} className="inline-flex max-w-full items-center gap-1 bg-gray-100 text-gray-700 text-xs rounded-lg px-2 py-1"><Paperclip size={11} className="shrink-0" /><span className="break-all">{f.name}</span><button type="button" aria-label={`Remove ${f.name}`} disabled={sending} onClick={() => removeFile(i)} className="shrink-0 hover:text-rose-600 disabled:opacity-40"><X size={12} /></button></span>
                                 ))}
                             </div>
-                            {Object.keys(sendErrors).length > 0 && (
-                                <div role="alert" className="mt-2 text-xs text-rose-700">{Object.values(sendErrors).join(" ")}</div>
+                            {Object.keys(sendErrors).length > (canCc ? ccErrors.length : 0) && (
+                                <div role="alert" className="mt-2 text-xs text-rose-700">{Object.entries(sendErrors)
+                                    .filter(([field]) => !canCc || (field !== "cc" && !field.startsWith("cc.")))
+                                    .map(([, message]) => message).join(" ")}</div>
                             )}
                         </section>
                     </div>
