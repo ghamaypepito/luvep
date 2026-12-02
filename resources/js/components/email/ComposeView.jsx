@@ -44,7 +44,6 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
     const selected = accommodation && selection ? sent.find((message) => message.id === selection.id) || selection : selection;
     const [sending, setSending] = useState(false);
     const [sendErrors, setSendErrors] = useState({});
-    const ccErrors = Object.entries(sendErrors).filter(([field]) => field === "cc" || field.startsWith("cc."));
     const fileRef = useRef(null);
 
     const dateLabel = accommodation ? fmtAccommodationDate : fmtDate;
@@ -169,6 +168,7 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
         });
     };
 
+    const ccErrors = Object.entries(sendErrors).filter(([field]) => field === "cc" || field.startsWith("cc."));
     const inp = "w-full px-3 py-2 rounded-lg border border-gray-200 text-sm outline-none focus:ring-2 focus:ring-gray-300";
     const bodyDoc = (html) => isFullHtml(html) ? html : `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#f3f4f6;font-family:'Segoe UI',Arial,sans-serif;color:#333;} .em{max-width:600px;margin:16px auto;background:#fff;padding:24px 28px;font-size:14px;line-height:1.6;} img{max-width:100%;}</style></head><body><div class="em">${html || ""}</div></body></html>`;
 
