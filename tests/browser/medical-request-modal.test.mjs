@@ -27,7 +27,8 @@ test('medical modal requires a deadline and PDF, posts medical route without AI,
         const submit=page.getByRole('button',{name:'Move to Request for Medical',exact:true});
         await submit.click();
         assert.equal(await page.evaluate(()=>window.calls.length),0);
-        await page.locator('input[type=date]').fill('2027-01-15');
+        await page.getByLabel(/Response deadline/).fill('2027-01-15');
+        await page.getByLabel(/Effective date/).fill('2026-11-30');
         await submit.click();
         assert.equal(await page.evaluate(()=>window.calls.length),0);
         await page.locator('input[type=file]').setInputFiles({name:'inz-notice.pdf',mimeType:'application/pdf',buffer:Buffer.from('%PDF-1.4 test')});
@@ -37,6 +38,7 @@ test('medical modal requires a deadline and PDF, posts medical route without AI,
         assert.equal(calls[0].url,'/portal/immigration/cases/4/medical');
         assert.deepEqual(calls[0].data.documents,['inz-notice.pdf']);
         assert.equal(calls[0].data.deadline,'2027-01-15');
+        assert.equal(calls[0].data.effective_on,'2026-11-30');
         assert.equal(calls[0].data.notify,1);
         assert.equal('requested_documents' in calls[0].data,false);
         await page.evaluate(()=>{window.lastOptions.onError({notification:'Saved, email failed'});window.lastOptions.onFinish();});
