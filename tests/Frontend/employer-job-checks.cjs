@@ -80,7 +80,9 @@ async function render(props, Component = JobChecks) {
     const employer = { id: 2, legal_name: 'Example Employer', employer_identifier: 'TEST-02' };
     const jobCheck = { id: 15, employer, role_title: 'Cook', stage: 'intake', assigned_to: 7, details: {} };
     const stages = { intake: 'Intake', advertising: 'Advertising' };
-    await render({ cases: { data: [jobCheck] }, employers: [employer], staff: [{ id: 7, name: 'Case manager' }], canManage: true, stages, search: '' });
+    const employerStageOptions = { for_assessment: 'For Assessment', endorsed: 'Endorsed', withdrawn: 'Withdrawn' };
+    await render({ cases: { data: [jobCheck] }, employers: [employer], staff: [{ id: 7, name: 'Case manager' }],
+        canManage: true, stages, employerStages: employerStageOptions, search: '' });
     assert.equal(document.querySelector('a[href="/portal/immigration/employers/job-checks/15"]').textContent, 'Cook');
     await change('Search by employer or role', 'Cook');
     await submit('Search');
@@ -126,7 +128,8 @@ async function render(props, Component = JobChecks) {
     assert.equal(document.querySelector('fieldset').disabled, true);
     assert.doesNotMatch(document.body.textContent, /Save Job Check/);
     const workspace = '/portal/immigration/employers';
-    const directoryProps = { search: '', canManage: false, employerStages: { accredited: 'Accredited' },
+    const directoryProps = { search: '', canManage: false, employerStageOptions,
+        employerStages: { ...employerStageOptions, accredited: 'Accredited' },
         employers: { data: [{ ...employer, contact_email: 'employer@example.test', stage: 'accredited', accreditation_document_count: 1, job_checks_count: 1 }] } };
     await render(directoryProps, Directory);
     assert.equal(document.querySelector(`a[href="${workspace}/2"]`).textContent, 'Example Employer');
@@ -145,6 +148,13 @@ async function render(props, Component = JobChecks) {
     assert.equal(document.querySelector(`a[href="${workspace}/files/4"]`).getAttribute('aria-label'), 'Download certificate.pdf');
     assert.equal(document.querySelector(`a[href="${workspace}/job-checks/15"]`).textContent, 'Cook');
     assert.doesNotMatch(document.body.textContent, /Upload document|Edit employer/);
+    await render({ ...directoryProps, canManage: true }, Directory);
+    const employerStage = field('Employer stage');
+    assert.equal(employerStage.value, 'for_assessment');
+    assert.deepEqual([...employerStage.options].map(option => option.value).slice(1), Object.keys(employerStageOptions));
+    await change('Employer stage', 'endorsed');
+    await submit('Add employer');
+    assert.equal(requests.pop().data.stage, 'endorsed');
     const employerView = signed_at => ({ employer, stages, jobChecks: { data: [{ ...jobCheck, engagement: { id: 4, signed_at } }] } });
     await render(employerView(null), EmployerDashboard);
     assert.match(document.body.textContent, /Sign agreement/);

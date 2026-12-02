@@ -36,13 +36,13 @@ class EmployerWorkspaceTest extends TestCase
             'employer_identifier' => $employer->employer_identifier,
             'contact_name' => 'Sample employer contact',
             'contact_email' => 'employer@example.test',
-            'stage' => 'accredited',
+            'stage' => 'endorsed',
             'internal_notes' => 'Reference verified by staff.',
         ])->assertSessionHasNoErrors();
         $this->actingAs($staff)->get(self::PATH)->assertOk()->assertInertia(fn (Assert $page) => $page
             ->component('portal/immigration/EmployerDirectory')
             ->has('employers.data', 2)->where('employers.data.1.id', $employer->id)
-            ->where('employers.data.1.job_checks_count', 2)->where('employers.data.1.stage', 'accredited')
+            ->where('employers.data.1.job_checks_count', 2)->where('employers.data.1.stage', 'endorsed')
             ->where('canManage', false));
         $this->get(self::PATH.'?search=Another')->assertInertia(fn (Assert $page) => $page->has('employers.data', 1));
         $this->get(self::PATH.'/'.$employer->id)->assertOk()->assertInertia(fn (Assert $page) => $page
@@ -53,6 +53,34 @@ class EmployerWorkspaceTest extends TestCase
 
         $this->actingAs($manager)->get(self::PATH.'/'.$employer->id)->assertInertia(fn (Assert $page) => $page->has('jobChecks.data', 2));
         $this->assertDatabaseHas('activity_logs', ['action' => 'immigration_employer.stage_changed', 'user_id' => $manager->id]);
+    }
+
+    public function test_employer_stages_preserve_existing_values_and_do_not_change_job_check_stages(): void
+    {
+        $this->withoutVite();
+        $manager = User::factory()->create(['role' => 'immigration_manager']);
+        $legacy = $this->employer('Legacy Employer');
+        $legacy->update(['stage' => 'accredited']);
+        $job = $this->job($legacy, $manager, 'Cook');
+        $employers = '/portal/immigration/employer-job-checks/employers';
+        $details = ['legal_name' => $legacy->legal_name, 'employer_identifier' => $legacy->employer_identifier];
+
+        $this->actingAs($manager)->get(self::PATH)->assertInertia(fn (Assert $page) => $page
+            ->where('employerStages.accredited', 'Accredited')
+            ->where('employerStageOptions', ImmigrationEmployer::STAGES));
+        $this->get(self::PATH.'/'.$legacy->id)->assertInertia(fn (Assert $page) => $page
+            ->where('employerStageOptions.accredited', 'Accredited')
+            ->missing('employerStageOptions.inactive'));
+        $this->patch($employers.'/'.$legacy->id, $details + ['stage' => 'accredited'])->assertSessionHasNoErrors();
+        $this->patch($employers.'/'.$legacy->id, $details + ['stage' => 'request_for_information'])->assertSessionHasNoErrors();
+        $this->assertSame('request_for_information', $legacy->fresh()->stage);
+        $this->assertSame('intake', $job->fresh()->stage);
+        $this->patch($employers.'/'.$legacy->id, $details + ['stage' => 'accredited'])->assertSessionHasErrors('stage');
+        $this->post($employers, ['legal_name' => 'New Employer', 'employer_identifier' => 'new-example'])
+            ->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('immigration_employers', ['employer_identifier' => 'new-example', 'stage' => 'for_assessment']);
+        $this->post($employers, ['legal_name' => 'Invalid Employer', 'employer_identifier' => 'invalid-example', 'stage' => 'intake'])
+            ->assertSessionHasErrors('stage');
     }
 
     public function test_employer_and_job_files_remain_private_in_lists_downloads_and_uploads(): void

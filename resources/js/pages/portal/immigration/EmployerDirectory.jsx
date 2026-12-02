@@ -23,7 +23,7 @@ function PortalAccess({ employer }) {
     }}>Request portal access</button>;
 }
 
-function Directory({ employers, search, canManage, employerStages }) {
+function Directory({ employers, search, canManage, employerStages, employerStageOptions }) {
     const [query, setQuery] = useState(search);
     return <>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -41,7 +41,7 @@ function Directory({ employers, search, canManage, employerStages }) {
         </div>
         {canManage && <details className={panel}>
             <summary className="cursor-pointer font-semibold">Add employer</summary>
-            <EmployerForm stages={employerStages} />
+            <EmployerForm stages={employerStageOptions} />
         </details>}
         <section className={panel}>
             {employers.data.length === 0 ? <p className="text-sm text-gray-600">No matching employers.</p> : <div className="overflow-x-auto">
@@ -72,7 +72,7 @@ function Directory({ employers, search, canManage, employerStages }) {
     </>;
 }
 
-function Profile({ employer, employerStages, jobStages, jobChecks, canManage, categories, documents }) {
+function Profile({ employer, employerStages, employerStageOptions, jobStages, jobChecks, canManage, categories, documents }) {
     const details = [
         ["Trading name", employer.trading_name],
         ["NZBN or INZ employer ID", employer.employer_identifier],
@@ -103,7 +103,7 @@ function Profile({ employer, employerStages, jobStages, jobChecks, canManage, ca
             </div>}
             {canManage && <details className="mt-4">
                 <summary className="cursor-pointer text-sm font-semibold">Edit employer</summary>
-                <EmployerForm employer={employer} stages={employerStages} />
+                <EmployerForm employer={employer} stages={employerStageOptions} />
             </details>}
         </section>
         <section className={panel}>
