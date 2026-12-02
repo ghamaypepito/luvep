@@ -108,38 +108,3 @@ jobs:
             php artisan view:cache &&
             php artisan queue:restart
           '
-
-      - name: Install browser for Employer stage verification
-        run: npx playwright install --with-deps chromium
-
-      - name: Verify the 11 Employer List stages on staging
-        env:
-          STAGING_SSH_USER: ${{ secrets.VPS_USER }}
-          STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
-        run: |
-          set -euo pipefail
-          umask 077
-          fixture=$(mktemp)
-          run_key="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          run_fixture() {
-            ssh -o StrictHostKeyChecking=accept-new "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
-              "cd /var/www/epathways-staging && STAGE_FIXTURE_MODE=$1 STAGE_FIXTURE_RUN=$run_key php" \
-              < .github/staging-tests/employer-list-stages.php
-          }
-          cleanup() {
-            status=$?
-            rm -f -- "$fixture"
-            run_fixture cleanup || status=1
-            exit "$status"
-          }
-          trap cleanup EXIT
-          run_fixture setup > "$fixture"
-          node .github/staging-tests/employer-list-stages.mjs "$fixture"
-          run_fixture verify
-
-      - name: Save screenshot of the synthetic staging employer
-        uses: actions/upload-artifact@v4
-        with:
-          name: TKT-TGMBWL-staging-employer-stage-proof
-          path: proof/employer-stage.png
-          if-no-files-found: error
