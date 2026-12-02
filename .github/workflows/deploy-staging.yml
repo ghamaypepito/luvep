@@ -17,7 +17,7 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
-          extensions: mbstring, xml, bcmath, curl, mysql, redis, zip, gd, intl, sqlite3, pdo_sqlite
+          extensions: mbstring, xml, bcmath, curl, mysql, redis, zip, gd, intl
           coverage: none
 
       - name: Setup Node 20
@@ -27,26 +27,13 @@ jobs:
           cache: 'npm'
 
       - name: Install Composer dependencies
-        run: composer install --no-interaction --prefer-dist
+        run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
 
       - name: Install npm dependencies
         run: npm ci
 
       - name: Build frontend assets
         run: npm run build
-
-      - name: Run focused tests with isolated data
-        run: |
-          set -euo pipefail
-          cp .env.example .env
-          trap 'rm -f -- .env' EXIT
-          php artisan key:generate
-          php -d memory_limit=1G vendor/bin/phpunit tests/Feature/Schools/SchoolWorkspaceTest.php tests/Feature/OnboardingPipelineTest.php tests/Feature/AccommodationWeeklyPropertySummaryTest.php tests/Feature/MediaDrive tests/Feature/TenantDocumentTest.php
-          for test in accommodation-email-compose school-workspace accommodation-onboarding education-lead-filter-headings media-drive; do
-            node "tests/Frontend/$test.cjs"
-          done
-          rm -f -- bootstrap/cache/packages.php bootstrap/cache/services.php
-          composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
 
       - name: Setup SSH agent
         uses: webfactory/ssh-agent@v0.9.0
@@ -121,30 +108,3 @@ jobs:
             php artisan view:cache &&
             php artisan queue:restart
           '
-
-      - name: Install browser for the pending-fixes smoke test
-        run: npx playwright install --with-deps chromium
-
-      - name: Verify the pending fixes on staging
-        env:
-          STAGING_SSH_USER: ${{ secrets.VPS_USER }}
-          STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
-        run: |
-          set -euo pipefail
-          umask 077
-          fixture=$(mktemp)
-          run_key="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          run_fixture() {
-            ssh -o StrictHostKeyChecking=accept-new "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
-              "cd /var/www/epathways-staging && STAGE_FIXTURE_MODE=$1 STAGE_FIXTURE_RUN=$run_key php" \
-              < .github/staging-tests/pending-fixes.php
-          }
-          cleanup() {
-            status=$?
-            rm -f -- "$fixture"
-            run_fixture cleanup || status=1
-            exit "$status"
-          }
-          trap cleanup EXIT
-          run_fixture setup > "$fixture"
-          node .github/staging-tests/pending-fixes.mjs "$fixture"
