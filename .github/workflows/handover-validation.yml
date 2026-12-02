@@ -76,6 +76,7 @@ jobs:
           node tests/Frontend/partner-activity-tracker.cjs
           node tests/Frontend/affiliate-performance.cjs
           node tests/Frontend/education-lead-filter-headings.cjs
+          node tests/Frontend/education-parallel-stages.cjs
           node tests/Frontend/affiliate-onboarding.cjs
           node tests/Frontend/engagement-email-review.cjs
           node tests/Frontend/staff-engagement-signature.cjs
