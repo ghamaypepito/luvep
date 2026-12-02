@@ -20,9 +20,10 @@ async function check(label, fn) {
     try {
         await fn();
         console.log(`PASS ${label}`);
-    } catch {
+    } catch (error) {
         failures.push(label);
-        console.error(`FAIL ${label}`);
+        const location = error.stack?.match(/pending-fixes\.mjs:\d+:\d+/)?.[0];
+        console.error(`FAIL ${label}${location ? ` at ${location}` : ''}`);
     }
 }
 

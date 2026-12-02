@@ -45,6 +45,7 @@ jobs:
           for test in accommodation-email-compose school-workspace accommodation-onboarding education-lead-filter-headings media-drive; do
             node "tests/Frontend/$test.cjs"
           done
+          rm -f -- bootstrap/cache/packages.php bootstrap/cache/services.php
           composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
 
       - name: Setup SSH agent
