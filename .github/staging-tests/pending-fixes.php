@@ -28,9 +28,14 @@ try {
     if ($mode === 'setup') {
         $allowlisted = new User(['email' => 'alane@ferdzservices.com', 'role' => 'accommodation', 'is_active' => true]);
         $standard = new User(['email' => $email('accommodation'), 'role' => 'accommodation', 'is_active' => true]);
-        if (! $allowlisted->canSeeModule('accommodation_finance') || $standard->canSeeModule('accommodation_finance')
-            || ! Schema::hasColumn('eoi_submissions', 'archived_at') || ! Schema::hasColumn('media_files', 'display_name')) {
-            throw new RuntimeException('Finance access or the staging migrations did not match expectations.');
+        if (! $allowlisted->canSeeModule('accommodation_finance') || $standard->canSeeModule('accommodation_finance')) {
+            fwrite(STDERR, "Finance access configuration did not match expectations.\n");
+            exit(1);
+        }
+        if (! Schema::hasColumn('accommodation_eoi_submissions', 'archived_at')
+            || ! Schema::hasColumn('media_files', 'display_name')) {
+            fwrite(STDERR, "The expected staging migration columns were missing.\n");
+            exit(1);
         }
         fwrite(STDERR, "PASS #240 staging configuration allows the corrected account and denies a regular staff account. Onboarding and Media Drive schemas verified.\n");
         $fixture = DB::transaction(function () use ($roles, $email, $slug, $origin) {
