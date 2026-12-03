@@ -78,12 +78,14 @@ try {
     await expect(menu.getByRole('button', { name: 'Request portal access', exact: true })).toBeVisible();
     await expect(menu.getByRole('button', { name: 'Hand off employer', exact: true })).toBeVisible();
     await expect(menu.getByRole('link', { name: 'Open documents', exact: true })).toBeVisible();
+    await expect.poll(async () => (await menu.boundingBox())?.x ?? 0).toBeGreaterThan(700);
     await page.screenshot({ path: 'proof/TKT-TGMBWL-employer-actions-request-portal.png', animations: 'disabled' });
     await page.keyboard.press('Escape');
     await trigger('Staging QA Workshop').click();
     await expect(menu.getByText('Portal access', { exact: true })).toBeVisible();
     await expect(menu.getByRole('button', { name: 'Request portal access', exact: true })).toHaveCount(0);
     await expect(menu.getByRole('button', { name: 'Claim / assign', exact: true })).toBeVisible();
+    await expect.poll(async () => (await menu.boundingBox())?.x ?? 0).toBeGreaterThan(700);
     await page.screenshot({ path: 'proof/TKT-TGMBWL-employer-actions-portal-active.png', animations: 'disabled' });
     await page.keyboard.press('Escape');
     console.log('PASS: captured the staging Employer directory with three synthetic records and the six directory columns.');
