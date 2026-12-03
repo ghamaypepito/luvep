@@ -33,7 +33,7 @@ $examples = [
 $employer = fn () => ImmigrationEmployer::where('employer_identifier', $identifier)->where('legal_name', $legalName);
 try {
     if ($mode === 'setup') {
-        $fixture = DB::transaction(function () use ($email, $identifier, $legalName, $jobName, $employer, $origin, $examples) {
+        $fixture = DB::transaction(function () use ($email, $identifier, $legalName, $jobName, $employer, $origin, $examples, $run) {
             if ($employer()->exists() || User::withTrashed()->where('email', $email)->exists()) {
                 throw new RuntimeException('Fixture already exists.');
             }
@@ -45,9 +45,16 @@ try {
             ImmigrationJobCheck::create(['employer_id' => $record->id, 'assigned_to' => $actor->id,
                 'created_by' => $actor->id, 'role_title' => $jobName, 'stage' => 'intake', 'details' => []]);
             foreach ($examples as $example) {
-                ImmigrationEmployer::createQuietly($example);
+                $sample = ImmigrationEmployer::createQuietly($example);
+                if ($sample->stage === 'job_check_lodged') {
+                    $sample->forceFill(['priority' => 'urgent'])->saveQuietly();
+                    User::createQuietly(['name' => 'Staging QA Employer Portal', 'email' => "qa-portal-{$run}@example.test",
+                        'password' => Str::random(48), 'role' => User::ROLE_EMPLOYER, 'is_active' => true,
+                        'immigration_employer_id' => $sample->id]);
+                }
             }
-            $record->forceFill(['contact_email' => "qa-employer-{$identifier}@example.test"])->saveQuietly();
+            $record->forceFill(['priority' => 'high', 'referred_to' => $actor->id, 'updated_by' => $actor->id,
+                'update_summary' => 'Employer referred','contact_email' => "qa-employer-{$identifier}@example.test"])->saveQuietly();
 
             return compact('origin', 'email', 'password', 'identifier', 'legalName', 'jobName') + ['employerId' => $record->id];
         });
@@ -60,7 +67,10 @@ try {
         }
         echo "PASS: Employer stage saved as Endorsed, and the linked Job Check stayed at Intake and onboarding.\n";
     } elseif ($mode === 'cleanup') {
-        DB::transaction(function () use ($email, $employer, $jobName, $examples) {
+        DB::transaction(function () use ($email, $employer, $jobName, $examples, $run) {
+            User::where('email', "qa-portal-{$run}@example.test")->first()?->forceFill([
+                'is_active' => false, 'remember_token' => null, 'password' => Str::random(56),
+            ])->saveQuietly();
             $record = $employer()->first();
             if ($record) {
                 $record->jobChecks()->where('role_title', $jobName)->delete();

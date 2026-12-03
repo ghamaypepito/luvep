@@ -4,6 +4,7 @@ on:
     branches: [codex/staging-employer-directory-proof]
 permissions:
   contents: read
+  actions: read
 jobs:
   capture:
     runs-on: ubuntu-24.04
@@ -31,6 +32,10 @@ jobs:
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Wait for the verified staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 47005645097 --exit-status --interval 10
       - name: Verify database isolation
         run: |
           ssh -o StrictHostKeyChecking=accept-new "$STAGING_SSH_USER@$STAGING_SSH_HOST" 'bash -s' <<'REMOTE'

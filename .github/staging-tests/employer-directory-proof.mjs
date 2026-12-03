@@ -51,6 +51,11 @@ try {
     await expect(row.getByText('Endorsed', { exact: true })).toBeVisible();
     step = 'capture the directory with exactly three synthetic employers';
     assert.equal(new URL(page.url()).pathname, directory);
+    const summary = page.getByRole('region', { name: 'Employer stage distribution', exact: true });
+    await expect(summary).toBeVisible();
+    for (const priority of ['Urgent', 'High', 'Medium', 'Low', 'Done', 'No Priority']) {
+        await expect(page.getByRole('button', { name: new RegExp('^' + priority + ' ' ) })).toBeVisible();
+    }
     const table = page.getByRole('table').filter({ has: row });
     await expect(table.getByRole('row')).toHaveCount(4);
     const examples = [
@@ -64,10 +69,23 @@ try {
         await expect(example.getByRole('cell', { name: stage, exact: true })).toBeVisible();
     }
     await page.screenshot({ path: 'proof/TKT-TGMBWL-list-of-employers.png', animations: 'disabled' });
-    for (const label of ['Employer', 'Stage', 'Accreditation documents', 'Job Checks', 'Updated', 'Actions']) {
+    for (const label of ['Employer', 'Stage', 'Docs', 'Refer', 'Updated', 'Actions']) {
         await expect(table.getByRole('columnheader', { name: label, exact: true })).toBeVisible();
     }
-    await expect(row.getByRole('link', { name: 'Open ' + fixture.legalName, exact: true })).toBeVisible();
+    const trigger = name => page.getByRole('button', { name: 'Actions for ' + name, exact: true });
+    const menu = page.getByRole('menu');
+    await trigger(fixture.legalName).click();
+    await expect(menu.getByRole('button', { name: 'Request portal access', exact: true })).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Hand off employer', exact: true })).toBeVisible();
+    await expect(menu.getByRole('link', { name: 'Open documents', exact: true })).toBeVisible();
+    await page.screenshot({ path: 'proof/TKT-TGMBWL-employer-actions-request-portal.png', animations: 'disabled' });
+    await page.keyboard.press('Escape');
+    await trigger('Staging QA Workshop').click();
+    await expect(menu.getByText('Portal access', { exact: true })).toBeVisible();
+    await expect(menu.getByRole('button', { name: 'Request portal access', exact: true })).toHaveCount(0);
+    await expect(menu.getByRole('button', { name: 'Claim / assign', exact: true })).toBeVisible();
+    await page.screenshot({ path: 'proof/TKT-TGMBWL-employer-actions-portal-active.png', animations: 'disabled' });
+    await page.keyboard.press('Escape');
     console.log('PASS: captured the staging Employer directory with three synthetic records and the six directory columns.');
 } catch (error) {
     const location = error.stack?.match(/employer-directory-proof\.mjs:\d+:\d+/)?.[0];
