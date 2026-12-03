@@ -1,0 +1,84 @@
+name: Capture staging List of Employers
+on:
+  push:
+    branches: [codex/staging-employer-directory-proof]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [employer-directory-proof]
+    env:
+      SCENARIO: ${{ matrix.scenario }}
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - if: matrix.scenario != 'visa-effective-dates'
+        run: |
+          mkdir -p /tmp/staging-browser
+          cd /tmp/staging-browser
+          npm install --no-save --package-lock=false @playwright/test@1.59.1
+          npx playwright install --with-deps chromium
+          ln -s /tmp/staging-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify database isolation
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new "$STAGING_SSH_USER@$STAGING_SSH_HOST" 'bash -s' <<'REMOTE'
+          set -eu
+          database_name() {
+            (
+              cd "$1"
+              php -r 'require "vendor/autoload.php"; $app = require "bootstrap/app.php"; $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); echo $app->make("db")->connection()->getDatabaseName();'
+            )
+          }
+          staging_db=$(database_name /var/www/epathways-staging)
+          live_db=$(database_name /var/www/epathways-production)
+          test -n "$staging_db" && test -n "$live_db" && test "$staging_db" != "$live_db"
+          REMOTE
+      - name: Capture validated staging states
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          mkdir -p proof
+          run_key="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          run_fixture() {
+            ssh -o StrictHostKeyChecking=accept-new "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+              "cd /var/www/epathways-staging && STAGE_FIXTURE_MODE=$1 STAGE_FIXTURE_RUN=$run_key php" \
+              < ".github/staging-tests/$SCENARIO.php"
+          }
+          if [ "$SCENARIO" = visa-effective-dates ]; then
+            rm -f -- "$fixture"
+            run_fixture verify | tee proof/TKT-VTKYPS-test-output.txt
+            exit
+          fi
+          cleanup() {
+            status=$?
+            rm -f -- "$fixture"
+            run_fixture cleanup || status=1
+            exit "$status"
+          }
+          trap cleanup EXIT
+          run_fixture setup > "$fixture"
+          node ".github/staging-tests/$SCENARIO.mjs" "$fixture"
+          if [ "$SCENARIO" != pending-fixes ]; then
+            run_fixture verify
+          fi
+      - name: Save staging proof
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-proof-${{ matrix.scenario }}
+          path: proof/
+          if-no-files-found: warn
+          retention-days: 14
