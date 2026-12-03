@@ -1100,6 +1100,12 @@ class ImmigrationController extends Controller
     public function invoice(string $page = 'portal/immigration/Invoice')
     {
         try {
+            $drafts = \App\Models\CaseInvoiceDraft::query()
+                ->whereNull('sent_at')
+                ->whereIn('lead_id', Lead::immigrationCase()->select('id'))
+                ->latest('updated_at')
+                ->get(['draft_key', 'lead_id', 'revision', 'options', 'client_name', 'total', 'updated_at']);
+
             // Visa fees drive the invoice's default line items, so the
             // picker can pre-fill amounts (and flag visas with none set).
             $visaFees = \App\Models\VisaType::query()
@@ -1116,12 +1122,13 @@ class ImmigrationController extends Controller
                     'inz_application_fee_offshore' => $v->inz_application_fee_offshore !== null ? (float) $v->inz_application_fee_offshore : null,
                 ]]);
 
-            $cases = Lead::immigrationCase()
+            $caseQuery = Lead::immigrationCase()
                 ->with('faceImage')
-                ->withCount('dependents')
-                ->orderByDesc('updated_at')
-                ->limit(300)
-                ->get(['id', 'lead_id', 'first_name', 'last_name', 'email', 'phone', 'residence_country', 'inz_visa_type', 'immigration_stage'])
+                ->select(['id', 'lead_id', 'first_name', 'last_name', 'email', 'phone', 'residence_country', 'inz_visa_type', 'immigration_stage'])
+                ->withCount('dependents');
+            $recentCases = (clone $caseQuery)->latest('updated_at')->limit(300)->get();
+            $cases = $recentCases
+                ->merge($caseQuery->whereIn('id', $drafts->pluck('lead_id')->diff($recentCases->modelKeys()))->get())
                 ->map(function ($l) use ($visaFees) {
                     $fees = $visaFees[$l->inz_visa_type] ?? null;
 
@@ -1264,12 +1271,13 @@ class ImmigrationController extends Controller
                 'generated' => $generated,
                 'suggestions' => $suggestions,
                 'proofs' => $proofs,
-                'nextNumber' => app(\App\Services\Immigration\InvoiceGenerator::class)->nextInvoiceNumber(),
+                'drafts' => $drafts,
+                'nextNumber' => app(\App\Services\Immigration\InvoiceGenerator::class)->nextInvoiceNumber(includeDrafts: true),
             ]);
         } catch (\Throwable $e) {
             Log::error('Immigration invoice page failed', ['error' => $e->getMessage()]);
 
-            return inertia($page, ['cases' => [], 'generated' => [], 'suggestions' => [], 'proofs' => [], 'nextNumber' => null]);
+            return inertia($page, ['cases' => [], 'generated' => [], 'suggestions' => [], 'proofs' => [], 'drafts' => [], 'nextNumber' => null]);
         }
     }
 

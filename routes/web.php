@@ -1244,8 +1244,14 @@ Route::middleware(['auth'])->group(function () {
         // Tax invoice — live preview, generate, and per-case delete.
         Route::get('/admin/leads/{id}/invoice/preview', [LeadDocumentController::class, 'previewInvoice'])
             ->name('admin.leads.invoice.preview');
-        Route::post('/admin/leads/{id}/invoice/generate', [LeadDocumentController::class, 'generateInvoice'])
+        Route::post('/admin/leads/{id}/invoice/generate', [LeadDocumentController::class, 'saveInvoiceDraft'])
             ->name('admin.leads.invoice.generate');
+        Route::get('/admin/leads/{id}/invoice/drafts/{key}/review', [LeadDocumentController::class, 'reviewInvoiceDraft'])
+            ->whereUuid('key')->name('admin.leads.invoice.draft.review');
+        Route::get('/admin/leads/{id}/invoice/drafts/{key}/pdf', [LeadDocumentController::class, 'previewInvoiceDraft'])
+            ->whereUuid('key')->name('admin.leads.invoice.draft.pdf');
+        Route::post('/admin/leads/{id}/invoice/drafts/{key}/send', [LeadDocumentController::class, 'sendInvoiceDraft'])
+            ->whereUuid('key')->name('admin.leads.invoice.draft.send');
         Route::delete('/admin/leads/{id}/invoice/documents', [LeadDocumentController::class, 'destroyInvoices'])
             ->name('admin.leads.invoice.destroy');
         // Live HTML preview of the same Blade template — feeds the iframe
