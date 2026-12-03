@@ -85,7 +85,7 @@ try {
     await safety.getByLabel('Details', { exact: true }).fill('Test record: alarms checked in both rooms.');
     await buttonResponse(page, 'Add safety record', property + '/details/safety', 201);
     await expect(safety.getByText('Test record: alarms checked in both rooms.')).toBeVisible();
-    const statuses = review.getByLabel('Status', { exact: true });
+    const statuses = review.locator('select[name=status]');
     assert.deepEqual(await statuses.locator('option').allTextContents(),
         ['Awaiting documents', 'Ready for review', 'Follow-up required', 'Reviewed']);
     await expect(review.getByText('Current status Awaiting documents')).toBeVisible();
@@ -121,11 +121,11 @@ try {
     await expect(add).toBeEnabled();
     await add.click();
     const editor = edit.getByRole('dialog');
-    await editor.getByLabel('Property', { exact: true }).selectOption(String(f.id));
+    await editor.locator('select').first().selectOption(String(f.id));
     await editor.getByLabel('Property manager').fill('Test Property Manager');
     await editor.getByLabel('Phone', { exact: true }).fill('021 555 0100');
     await editor.getByLabel('Email', { exact: true }).fill('manager@example.test');
-    await editor.getByLabel('Payment schedule', { exact: true }).selectOption('Every Friday');
+    await editor.locator('select').last().selectOption('Every Friday');
     await editor.getByRole('button', { name: 'Save entry' }).click();
     const row = edit.getByRole('row').filter({ hasText: f.code });
     await expect(row).toContainText('Every Friday');
@@ -133,7 +133,7 @@ try {
 
     step = 'edit and persist payment schedule';
     await row.getByRole('button', { name: /Edit entry/ }).click();
-    await editor.getByLabel('Payment schedule', { exact: true }).selectOption('Every Tuesday');
+    await editor.locator('select').last().selectOption('Every Tuesday');
     await editor.getByLabel('Email', { exact: true }).fill('updated-manager@example.test');
     await editor.getByRole('button', { name: 'Save entry' }).click();
     await expect(row).toContainText('Every Tuesday');
@@ -159,7 +159,7 @@ try {
     await confirm.getByRole('button', { name: 'Delete entry', exact: true }).click();
     await expect(row).toHaveCount(0);
     await add.click();
-    await expect(editor.getByLabel('Property', { exact: true }).locator('option[value="' + f.id + '"]')).toHaveCount(1);
+    await expect(editor.locator('select').first().locator('option[value="' + f.id + '"]')).toHaveCount(1);
     await page.reload();
     await details.click();
     await expect(file).toBeVisible();

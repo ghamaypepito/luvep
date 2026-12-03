@@ -59,8 +59,13 @@ jobs:
             if curl -fsS -o /dev/null http://127.0.0.1:18643/login; then break; fi
             sleep 1
           done
+          set +e
           node .github/staging-tests/janille-accommodation.mjs "$fixture"
+          result=$?
+          if (( result != 0 )); then grep -Ei 'listening|development server|open failed|bind:|php (fatal|warning)|accommodation staging fixture failed|denied' /tmp/accommodation-server.log | head -n 12 || true; fi
+          exit "$result"
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
         with:
           name: janille-accommodation-staging-pngs
           path: proof/*.png
