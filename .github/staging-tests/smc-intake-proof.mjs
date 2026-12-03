@@ -35,7 +35,13 @@ try {
         await expect(item.getByText(label, { exact: true })).toBeVisible();
     }
     await expect(card.getByText('Other supporting documents', { exact: true }).locator('xpath=ancestor::li[1]').getByRole('link')).toHaveCount(0);
+    // The document card lives in a sticky sidebar. Give it enough viewport
+    // height to show both applicant and partner designations in one capture.
+    await page.setViewportSize({ width: 1440, height: 2000 });
+    await card.scrollIntoViewIfNeeded();
+    await expect(card.getByText('Partner police certificates', { exact: true })).toBeInViewport();
     await card.screenshot({ path: 'proof/TKT-WIXWDK-staging-intake-review.png', animations: 'disabled' });
+    await page.setViewportSize({ width: 1440, height: 1080 });
     const photo = await page.request.get(origin + intake + '/documents/smc_partner_photo/0');
     const pdf = await page.request.get(origin + intake + '/documents/smc_resident_declaration/0');
     assert.equal(photo.status(), 200);
