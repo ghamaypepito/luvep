@@ -50,8 +50,8 @@ try {
     const row = page.getByRole('row').filter({ hasText: fixture.legalName });
     await expect(row.getByText('Endorsed', { exact: true })).toBeVisible();
     step = 'capture the directory with exactly three synthetic employers';
-    await expect(page).toHaveTitle(/List of Employers/);
-    const table = page.getByRole('table');
+    assert.equal(new URL(page.url()).pathname, directory);
+    const table = page.getByRole('table').filter({ has: row });
     await expect(table.getByRole('row')).toHaveCount(4);
     const examples = [
         [fixture.legalName, 'Endorsed'],
@@ -63,11 +63,11 @@ try {
         await expect(example).toHaveCount(1);
         await expect(example.getByRole('cell', { name: stage, exact: true })).toBeVisible();
     }
+    await page.screenshot({ path: 'proof/TKT-TGMBWL-list-of-employers.png', animations: 'disabled' });
     for (const label of ['Employer', 'Stage', 'Accreditation documents', 'Job Checks', 'Updated', 'Actions']) {
         await expect(table.getByRole('columnheader', { name: label, exact: true })).toBeVisible();
     }
     await expect(row.getByRole('link', { name: 'Open ' + fixture.legalName, exact: true })).toBeVisible();
-    await page.screenshot({ path: 'proof/TKT-TGMBWL-list-of-employers.png', animations: 'disabled' });
     console.log('PASS: captured the staging Employer directory with three synthetic records and the six directory columns.');
 } catch (error) {
     const location = error.stack?.match(/employer-directory-proof\.mjs:\d+:\d+/)?.[0];
