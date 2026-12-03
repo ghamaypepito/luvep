@@ -33,6 +33,7 @@ class CaseListOrderTest extends TestCase
             ->get('/portal/immigration/cases')
             ->assertInertia(fn (Assert $page) => $page->component('portal/immigration/Cases')
                 ->where('total', 2001)->where('loaded', 2001)->has('cases', 2001)
+                ->where('cases.2000.id', $oldest->id)
                 ->where('cases', fn ($cases) => $cases->contains('id', $oldest->id)
                     && $cases->pluck('id')->unique()->count() === 2001)
                 ->where('stages', fn ($stages) => $stages->take(6)->all() === [

@@ -528,6 +528,11 @@ class ImmigrationController extends Controller
                     ];
                 })->collect();
 
+            if ($fullList) {
+                // Preserve the most-recent match used by search's tab navigation.
+                $cases = $cases->sortByDesc(fn ($case) => $case['updated_at'] === null ? PHP_INT_MIN : strtotime($case['updated_at']))->values();
+            }
+
             // Distribution payload for the stacked-bar graph that replaces
             // the old summary cards. Counts how many cases sit in each
             // canonical immigration_stage value plus an "Unassigned"
