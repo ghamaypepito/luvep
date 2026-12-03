@@ -112,7 +112,9 @@ try {
     assert.equal(issued.receivables, 1);
     assert.equal(issued.emails, 1);
     assert.equal(Number(issued.total), 42);
-    assert.equal(issued.pdfHash, finalReview.hash);
+    const issuedPdf = await page.request.get(origin + '/admin/documents/' + issued.documentId + '/download');
+    assert.equal(issuedPdf.status(), 200);
+    assert.equal(createHash('sha256').update(await issuedPdf.body()).digest('hex'), finalReview.hash);
     assert.deepEqual(issued.recipients, [fixture.recipient]);
 
     step = 'duplicate confirmation';

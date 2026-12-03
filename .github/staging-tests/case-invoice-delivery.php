@@ -105,7 +105,7 @@ try {
         exit;
     }
 
-    if ($mode === 'diagnose' && $lead) {
+    if (in_array($mode, ['diagnose', 'retire-failed'], true) && $lead) {
         $doc = LeadDocument::where('lead_id', $lead->id)->where('invoice_number', $number)->firstOrFail();
         $attachment = basename($doc->file_path);
         $queue = config('queue.connections.redis.queue', 'default');
@@ -116,7 +116,7 @@ try {
             $values = $suffix === '' ? $redis->lrange($key, 0, 499) : $redis->zrange($key, 0, 499);
             $counts[$state] = count(array_filter($values, fn ($v) => str_contains($v, $attachment)));
         }
-        $failures = DB::table('failed_jobs')->where('payload', 'like', '%'.$attachment.'%')->get(['exception']);
+        $failures = DB::table('failed_jobs')->where('payload', 'like', '%'.$attachment.'%')->get(['id', 'exception']);
         $errors = $failures->map(function ($row) {
             $error = strtolower($row->exception);
             return match (true) {
@@ -126,6 +126,19 @@ try {
                 default => strtok($row->exception, ':'),
             };
         });
+        if ($mode === 'retire-failed') {
+            if ($failures->count() !== 1 || array_sum($counts) !== 0 || is_readable(Storage::disk('local')->path($doc->file_path))) {
+                throw new RuntimeException('Could not isolate the single failed test job.');
+            }
+            DB::transaction(function () use ($failures, $lead) {
+                DB::table('failed_jobs')->where('id', $failures->sole()->id)->delete();
+                MessageLog::where('recipient_type', 'lead')->where('recipient_id', $lead->id)
+                    ->where('status', MessageLog::STATUS_QUEUED)
+                    ->update(['status' => MessageLog::STATUS_FAILED, 'failed_at' => now(), 'error_message' => 'Staging QA attachment access failure.']);
+            });
+            echo "Retired the failed synthetic email job so it cannot be retried.\n";
+            exit;
+        }
         $path = Storage::disk('local')->path($doc->file_path);
         echo json_encode(['queue' => $queue, 'scoped_jobs' => $counts, 'scoped_failures' => $errors,
             'local_php_can_read' => is_readable($path),
@@ -159,6 +172,7 @@ try {
         'number' => $number,
         'drafts' => $drafts->whereNull('sent_at')->count(),
         'issued' => $docs->count(),
+        'documentId' => $invoice?->id,
         'receivables' => FinanceReceivable::where('lead_id', $lead->id)->count(),
         'emails' => $logs->where('channel', MessageLog::CHANNEL_EMAIL)->count(),
         'statuses' => $logs->where('channel', MessageLog::CHANNEL_EMAIL)->pluck('status')->values(),

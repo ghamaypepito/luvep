@@ -2,7 +2,7 @@
 
 namespace Tests\Feature\Immigration;
 
-use App\Mail\TemplatedMessage;
+use App\Mail\ReviewedCaseInvoiceMail;
 use App\Models\CaseInvoiceDraft;
 use App\Models\Lead;
 use App\Models\LeadDocument;
@@ -90,11 +90,12 @@ class CaseInvoiceDraftTest extends TestCase
         $this->assertNotNull(CaseInvoiceDraft::sole()->sent_at);
         $this->assertDatabaseHas('finance_receivables', ['invoice_document_id' => $doc->id, 'amount' => 350]);
         Mail::assertNothingSent();
-        Mail::assertQueued(TemplatedMessage::class, 1);
-        Mail::assertQueued(TemplatedMessage::class, fn (TemplatedMessage $message) =>
+        Mail::assertQueued(ReviewedCaseInvoiceMail::class, 1);
+        Mail::assertQueued(ReviewedCaseInvoiceMail::class, fn (ReviewedCaseInvoiceMail $message) =>
             $message->hasTo('changed@example.test') && ! $message->hasTo('also@example.test')
             && ! $message->hasCc('other@example.test')
-            && $message->attachmentFiles === [['path' => $doc->file_path, 'name' => 'Invoice INV-900.pdf']]
+            && $message->attachmentFiles === [['pdf_bytes' => base64_encode($pdf), 'name' => 'Invoice INV-900.pdf']]
+            && $message instanceof \Illuminate\Contracts\Queue\ShouldBeEncrypted
         );
     }
 
