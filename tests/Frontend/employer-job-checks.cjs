@@ -19,7 +19,7 @@ const inertia = {
     Link: ({ href, children }) => React.createElement('a', { href }, children),
     router: {
         get: (url, data) => requests.push({ method: 'get', url, data }),
-        post: (url, data, options) => { requests.push({ method: 'post', url, data }); options.onFinish(); },
+        post: (url, data, options) => { requests.push({ method: 'post', url, data }); options?.onFinish?.(); },
     },
     useForm(initial) {
         const [data, setData] = React.useState(initial);
@@ -128,18 +128,34 @@ async function render(props, Component = JobChecks) {
     assert.equal(document.querySelector('fieldset').disabled, true);
     assert.doesNotMatch(document.body.textContent, /Save Job Check/);
     const workspace = '/portal/immigration/employers';
-    const directoryProps = { search: '', canManage: false, employerStageOptions,
+    const directoryProps = { search: '', canManage: false, employerStageOptions, stageFilter: null, priorityFilter: null,
+        priorities: { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low', done: 'Done' },
+        directoryCounts: { stages: { accredited: 1 }, priorities: { urgent: 1, high: 0, medium: 0, low: 0, done: 0, none: 0 }, total: 1 },
+        referralStaff: [],
         employerStages: { ...employerStageOptions, accredited: 'Accredited' },
-        employers: { data: [{ ...employer, contact_email: 'employer@example.test', stage: 'accredited', accreditation_document_count: 1, job_checks_count: 1 }] } };
+        employers: { total: 1, data: [{ ...employer, contact_email: 'employer@example.test', stage: 'accredited',
+            priority: 'urgent', referrer: { name: 'Case manager' }, accreditation_document_count: 1, file_count: 1 }] } };
     await render(directoryProps, Directory);
     assert.equal(document.querySelector(`a[href="${workspace}/2"]`).textContent, 'Example Employer');
     assert.match(document.querySelector('tbody').textContent, /Accredited.*On file/);
+    assert.match(document.querySelector('tbody').textContent, /Case manager/);
+    assert.deepEqual([...document.querySelectorAll('thead th')].map(th => th.textContent),
+        ['Employer', 'Stage', 'Docs', 'Refer', 'Updated', 'Actions']);
+    const trigger = document.querySelector('[aria-label="Actions for Example Employer"]');
+    await React.act(async () => trigger.click());
+    assert.equal(document.querySelector('[role="menu"] a[href$="?view=files"]').textContent, 'File history (1)');
     const requestAccess = [...document.querySelectorAll('button')].find(button => button.textContent === 'Request portal access');
     await React.act(async () => requestAccess.click());
     assert.deepEqual(requests.pop(), { method: 'post', url: `${workspace}/2/request-access`, data: {} });
     await change('Search employer name or identifier', 'Example');
     await submit('Search');
-    assert.deepEqual(requests.pop(), { method: 'get', url: workspace, data: { search: 'Example' } });
+    assert.deepEqual(requests.pop(), { method: 'get', url: workspace, data: { search: 'Example', stage: null, priority: null, view: null } });
+    await render({ ...directoryProps, employers: { ...directoryProps.employers,
+        data: [{ ...directoryProps.employers.data[0], portal_account_exists: true }] } }, Directory);
+    await React.act(async () => trigger.click());
+    assert.match(document.querySelector('[role="menu"]').textContent, /Portal access/);
+    assert.equal([...document.querySelectorAll('[role="menu"] button')].some(button => button.textContent === 'Request portal access'), false);
+    await React.act(async () => trigger.click());
     await render({
         ...directoryProps, employer, jobStages: stages, jobChecks: { data: [jobCheck] },
         categories: { accreditation: 'Accreditation evidence' },

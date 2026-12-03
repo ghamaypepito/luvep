@@ -67,12 +67,13 @@ function Field({ label, value, error, onChange, type = "text", required = false,
     );
 }
 
-export function EmployerForm({ employer, stages = {} }) {
+export function EmployerForm({ employer, stages = {}, priorities }) {
     const fields = [
         ...employerFields,
         ["contact_name", "Employer contact"],
         ["contact_email", "Employer email", "email"],
         ["stage", "Employer stage", stages],
+        ...(priorities ? [["priority", "Priority", priorities]] : []),
         ["internal_notes", "Internal employer notes", "textarea"],
     ];
     const initialStage = employer ? "" : (Object.keys(stages)[0] ?? "");

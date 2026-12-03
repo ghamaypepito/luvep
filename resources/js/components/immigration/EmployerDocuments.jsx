@@ -11,13 +11,16 @@ export function EmployerPagination({ collection }) {
     </nav>;
 }
 
-export function EmployerDocuments({ documents, categories, showEmployer = false }) {
+export function EmployerDocuments({ documents, categories, showEmployer = false, showDate = false }) {
     if (!documents.length) return <p className="text-sm text-gray-600">No documents uploaded.</p>;
     return <ul className="divide-y divide-gray-100">
         {documents.map(document => <li key={document.id} className="flex flex-wrap items-start justify-between gap-3 py-3 text-sm">
             <div className="min-w-0 break-words">
                 <p className="font-medium">{document.original_name}</p>
                 <p className="text-gray-600">{categories[document.category]}</p>
+                {showDate && document.created_at && <time dateTime={document.created_at} className="text-xs text-gray-600">
+                    {new Date(document.created_at).toLocaleDateString("en-NZ", { timeZone: "Pacific/Auckland" })}
+                </time>}
                 {showEmployer && <>
                     <Link className="text-teal-800 hover:underline" href={`${employerWorkspace}/${document.employer.id}`}>{document.employer.legal_name}</Link>
                     {document.job_check && <> · <Link className="text-teal-800 hover:underline" href={`${employerWorkspace}/job-checks/${document.job_check.id}`}>{document.job_check.role_title}</Link></>}

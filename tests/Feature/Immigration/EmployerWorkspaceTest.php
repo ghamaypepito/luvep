@@ -83,6 +83,62 @@ class EmployerWorkspaceTest extends TestCase
             ->assertSessionHasErrors('stage');
     }
 
+    public function test_employer_directory_counts_filters_referrals_and_archive_are_employer_scoped(): void
+    {
+        $this->withoutVite();
+        $manager = User::factory()->create(['role' => 'immigration_manager']);
+        $staff = User::factory()->create(['role' => 'immigration']);
+        $education = User::factory()->create(['role' => 'education']);
+        $first = $this->employer('Alpha Employer');
+        $second = $this->employer('Beta Employer');
+        $first->update(['stage' => 'endorsed', 'priority' => 'high']);
+        $job = $this->job($first, $manager, 'Cook');
+        $path = self::PATH.'/'.$first->id;
+
+        $this->actingAs($staff)->patch($path.'/referral', ['referred_to' => $staff->id, 'expected_referred_to' => null])
+            ->assertForbidden();
+        $this->patch($path.'/archive', ['archived' => true])->assertForbidden();
+        $this->actingAs($manager)->patch($path.'/referral', ['referred_to' => $education->id, 'expected_referred_to' => null])
+            ->assertSessionHasErrors('referred_to');
+        $this->patch($path.'/referral', ['referred_to' => $staff->id, 'expected_referred_to' => null])
+            ->assertSessionHasNoErrors();
+        $this->patch($path.'/referral', ['referred_to' => $manager->id, 'expected_referred_to' => null])
+            ->assertSessionHasErrors('referred_to');
+        $this->get(self::PATH.'?stage=endorsed&priority=high')->assertInertia(fn (Assert $page) => $page
+            ->where('directoryCounts.total', 2)
+            ->where('directoryCounts.stages.endorsed', 1)
+            ->where('directoryCounts.priorities.high', 1)
+            ->where('directoryCounts.priorities.none', 1)
+            ->has('employers.data', 1)
+            ->where('employers.data.0.referrer.id', $staff->id));
+
+        $this->patch($path.'/archive', ['archived' => true])->assertSessionHasNoErrors();
+        $this->get(self::PATH)->assertInertia(fn (Assert $page) => $page->where('directoryCounts.total', 1)
+            ->where('directoryCounts.priorities.high', 0)
+            ->has('employers.data', 1)->where('employers.data.0.id', $second->id));
+        $this->get(self::PATH.'?view=archived')->assertInertia(fn (Assert $page) => $page
+            ->has('employers.data', 1)->where('employers.data.0.id', $first->id));
+        $this->patch($path.'/archive', ['archived' => false])->assertSessionHasNoErrors();
+        $this->assertNull($first->fresh()->archived_at);
+        $this->assertSame($manager->id, $job->fresh()->assigned_to);
+        $this->assertSame('intake', $job->fresh()->stage);
+    }
+
+    public function test_employer_tracking_link_requires_the_matching_employer_or_immigration_staff(): void
+    {
+        $first = $this->employer('Alpha Employer');
+        $second = $this->employer('Beta Employer');
+        $address = '/portal/employer/track/'.$first->id;
+        $owner = User::factory()->create(['role' => User::ROLE_EMPLOYER, 'immigration_employer_id' => $first->id]);
+        $other = User::factory()->create(['role' => User::ROLE_EMPLOYER, 'immigration_employer_id' => $second->id]);
+        $manager = User::factory()->create(['role' => 'immigration_manager']);
+
+        $this->get($address)->assertRedirect(route('login'));
+        $this->actingAs($owner)->get($address)->assertRedirect(route('employer-portal.dashboard'));
+        $this->actingAs($other)->get($address)->assertNotFound();
+        $this->actingAs($manager)->get($address)->assertRedirect(self::PATH.'/'.$first->id);
+    }
+
     public function test_employer_and_job_files_remain_private_in_lists_downloads_and_uploads(): void
     {
         $this->withoutVite();
