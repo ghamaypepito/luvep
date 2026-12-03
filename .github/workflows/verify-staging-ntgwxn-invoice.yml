@@ -56,4 +56,4 @@ jobs:
           }
           trap cleanup EXIT
           bash "$fixture_cmd" setup > "$fixture"
-          node .github/staging-tests/case-invoice-delivery.mjs "$fixture" "$fixture_cmd"
+          xvfb-run -a node .github/staging-tests/case-invoice-delivery.mjs "$fixture" "$fixture_cmd"

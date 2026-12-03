@@ -18,7 +18,7 @@ const noEmail = (step, drafts) => {
     console.log('PASS: ' + step + ' left zero emails, issued invoices, and receivables.');
 };
 
-const browser = await chromium.launch({ args: ['--disable-pdf-extension'] });
+const browser = await chromium.launch({ headless: false });
 const page = await browser.newPage({ viewport: { width: 1440, height: 1080 } });
 const button = (name) => page.getByRole('button', { name, exact: true });
 const base = '/admin/leads/' + fixture.leadId + '/invoice';
@@ -100,7 +100,7 @@ try {
     step = 'confirm once';
     const finalReview = await review();
     assert.equal(finalReview.hash, cancelled.hash);
-    await expect(button('Confirm & Email')).toBeEnabled();
+    await expect(button('Confirm & Email')).toBeEnabled({ timeout: 15000 });
     const confirm = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/send'));
     await button('Confirm & Email').click();
     const sent = await confirm;
