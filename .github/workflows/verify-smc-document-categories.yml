@@ -1,0 +1,54 @@
+name: Verify SMC document categories
+on:
+  push:
+    branches: [codex/verify-smc-document-categories]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Verify SMC uploads, edit links and intake document regressions
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          php vendor/bin/phpunit --filter 'ResidentIntakeUploadTest|IntakeDocumentTabTest|IntakeDocumentsViewTest|WorkIntakeDocumentsTest|CaseProfileDataLoadingTest'
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Verify intake designation controls in a local browser
+        env:
+          APP_URL: http://127.0.0.1:8000
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ${{ github.workspace }}/database/smc-browser.sqlite
+          CACHE_STORE: array
+          SESSION_DRIVER: file
+          MAIL_MAILER: array
+          QUEUE_CONNECTION: sync
+        run: |
+          touch "$DB_DATABASE"
+          php artisan migrate --force
+          php artisan serve --host=127.0.0.1 --port=8000 > /tmp/smc-portal.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          for retry in {1..20}; do
+            if curl -fSs http://127.0.0.1:8000/resident-interest >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          node .github/verification/smc-intake-browser.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smc-upload-local-preview
+          path: proof/
+          if-no-files-found: error
