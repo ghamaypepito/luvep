@@ -1,0 +1,28 @@
+name: Verify List of Cases ordering
+on:
+  push:
+    branches: [codex/verify-9sm5y9-case-list-order]
+permissions:
+  contents: read
+jobs:
+  cases:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: npm ci
+      - run: node tests/Frontend/immigration-case-list-order.cjs
+      - run: npm run build
+      - run: |
+          cp .env.example .env
+          php artisan key:generate
+          php -d memory_limit=1G vendor/bin/phpunit --filter 'CaseListOrderTest|CaseArchiveTest|CaseProfileAccessTest|CaseStep|AssessmentCaseVisibilityTest|AgentCase'
