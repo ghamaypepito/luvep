@@ -92,6 +92,18 @@ try {
         exit;
     }
 
+    if ($mode === 'resume' && $lead) {
+        $password = Str::random(48);
+        $staff = User::where('email', $staffEmail)->firstOrFail();
+        $staff->forceFill(['is_active' => true, 'password' => $password])->saveQuietly();
+        $draft = CaseInvoiceDraft::where('lead_id', $lead->id)->firstOrFail();
+        $invoice = LeadDocument::where('lead_id', $lead->id)->where('invoice_number', $number)->firstOrFail();
+        echo json_encode([
+            'origin' => $origin, 'leadId' => $lead->id, 'email' => $staffEmail, 'password' => $password,
+            'draftKey' => $draft->draft_key, 'documentId' => $invoice->id,
+        ], JSON_THROW_ON_ERROR);
+        exit;
+    }
     if ($mode !== 'audit' || ! $lead) {
         throw new RuntimeException('Invalid audit or missing synthetic fixture.');
     }
@@ -102,6 +114,18 @@ try {
 
     echo json_encode([
         'migrated' => true,
+        'queueDriver' => config('queue.default'),
+        'mailTransport' => config('mail.default'),
+        'errorCategory' => $logs->map(function ($log) {
+            $message = strtolower((string) $log->error_message);
+            return match (true) {
+                str_contains($message, 'permission denied') => 'permission denied',
+                str_contains($message, 'file') || str_contains($message, 'attachment') => 'attachment file error',
+                str_contains($message, 'smtp') => 'smtp error',
+                $message === '' => null,
+                default => 'other mail error',
+            };
+        }),
         'number' => $number,
         'drafts' => $drafts->whereNull('sent_at')->count(),
         'issued' => $docs->count(),

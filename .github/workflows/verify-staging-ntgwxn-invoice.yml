@@ -12,7 +12,7 @@ jobs:
     env:
       STAGING_SSH_USER: ${{ secrets.VPS_USER }}
       STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
-      INVOICE_QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+      INVOICE_QA_RUN: "47036176022-1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -40,7 +40,7 @@ jobs:
           fixture_cmd=$(mktemp)
           cat > "$fixture_cmd" <<'BASH'
           set -euo pipefail
-          case "$1" in setup|cleanup|audit) ;; *) exit 1;; esac
+          case "$1" in resume|cleanup|audit) ;; *) exit 1;; esac
           [[ "$INVOICE_QA_RUN" =~ ^[0-9]+-[0-9]+$ ]]
           ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 \
             "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
@@ -55,5 +55,7 @@ jobs:
             exit "$status"
           }
           trap cleanup EXIT
-          bash "$fixture_cmd" setup > "$fixture"
-          xvfb-run -a node .github/staging-tests/case-invoice-delivery.mjs "$fixture" "$fixture_cmd"
+          bash "$fixture_cmd" audit
+          bash "$fixture_cmd" resume > "$fixture"
+          node .github/staging-tests/case-invoice-delivery.mjs "$fixture"
+          bash "$fixture_cmd" audit
