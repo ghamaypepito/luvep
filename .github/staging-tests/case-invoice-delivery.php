@@ -104,6 +104,36 @@ try {
         ], JSON_THROW_ON_ERROR);
         exit;
     }
+
+    if ($mode === 'diagnose' && $lead) {
+        $doc = LeadDocument::where('lead_id', $lead->id)->where('invoice_number', $number)->firstOrFail();
+        $attachment = basename($doc->file_path);
+        $queue = config('queue.connections.redis.queue', 'default');
+        $redis = app('redis')->connection(config('queue.connections.redis.connection', 'default'));
+        $counts = [];
+        foreach (['ready' => '', 'delayed' => ':delayed', 'reserved' => ':reserved'] as $state => $suffix) {
+            $key = "queues:{$queue}{$suffix}";
+            $values = $suffix === '' ? $redis->lrange($key, 0, 499) : $redis->zrange($key, 0, 499);
+            $counts[$state] = count(array_filter($values, fn ($v) => str_contains($v, $attachment)));
+        }
+        $failures = DB::table('failed_jobs')->where('payload', 'like', '%'.$attachment.'%')->get(['exception']);
+        $errors = $failures->map(function ($row) {
+            $error = strtolower($row->exception);
+            return match (true) {
+                str_contains($error, 'unable to read') || str_contains($error, 'file') && str_contains($error, 'permission denied') => 'worker cannot read invoice attachment',
+                str_contains($error, 'unable to open path') || str_contains($error, 'unable to find') => 'worker cannot open invoice attachment',
+                str_contains($error, 'smtp') || str_contains($error, 'transportexception') => 'SMTP transport rejected the email',
+                default => strtok($row->exception, ':'),
+            };
+        });
+        $path = Storage::disk('local')->path($doc->file_path);
+        echo json_encode(['queue' => $queue, 'scoped_jobs' => $counts, 'scoped_failures' => $errors,
+            'local_php_can_read' => is_readable($path),
+            'directory_mode' => is_dir(dirname($path)) ? decoct(fileperms(dirname($path)) & 0777) : null,
+            'mail_status' => MessageLog::where('recipient_type','lead')->where('recipient_id',$lead->id)->pluck('status'),
+        ], JSON_THROW_ON_ERROR)."\n";
+        exit;
+    }
     if ($mode !== 'audit' || ! $lead) {
         throw new RuntimeException('Invalid audit or missing synthetic fixture.');
     }
