@@ -145,13 +145,38 @@ class Property extends Model
             $property->tenants()->withTrashed()->forceDelete();
 
             $property->load('images');
+            if (Schema::hasTable('property_healthy_homes_documents')) {
+                $property->load('healthyHomesDocuments:id,property_id,path');
+            }
         });
 
         static::deleted(function (Property $property) {
             // The foreign-key cascade removes image rows. Keep their files until the delete commits.
             $paths = $property->images->pluck('path')->filter()->all();
             DB::afterCommit(fn () => Storage::disk('public')->delete($paths));
+
+            if ($property->relationLoaded('healthyHomesDocuments')) {
+                $documents = $property->healthyHomesDocuments->pluck('path')->all();
+                if ($documents) {
+                    DB::afterCommit(fn () => Storage::disk(PropertyHealthyHomesDocument::DISK)->delete($documents));
+                }
+            }
         });
+    }
+
+    public function healthyHomesDocuments(): HasMany
+    {
+        return $this->hasMany(PropertyHealthyHomesDocument::class);
+    }
+
+    public function safetyRecords(): HasMany
+    {
+        return $this->hasMany(PropertySafetyRecord::class);
+    }
+
+    public function documentReviews(): HasMany
+    {
+        return $this->hasMany(PropertyDocumentReview::class);
     }
 
     protected static function generateUniqueSlug(string $name, $ignoreId = null): string
