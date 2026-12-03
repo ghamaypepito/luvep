@@ -46,9 +46,11 @@ try {
                 'created_by' => $actor->id, 'role_title' => $jobName, 'stage' => 'intake', 'details' => []]);
             foreach ($examples as $example) {
                 $sample = ImmigrationEmployer::createQuietly($example);
-                $sample->forceFill(['updated_at' => $sample->stage === 'withdrawn' ? now()->subDay() : now()->subDays(2)])->saveQuietly();
+                $sample->forceFill([
+                    'priority' => $sample->stage === 'job_check_lodged' ? 'urgent' : null,
+                    'updated_at' => $sample->stage === 'withdrawn' ? now()->subDay() : now()->subDays(2),
+                ])->saveQuietly();
                 if ($sample->stage === 'job_check_lodged') {
-                    $sample->forceFill(['priority' => 'urgent', 'updated_at' => now()->subDays(2)])->saveQuietly();
                     (new User())->forceFill(['name' => 'Staging QA Employer Portal', 'email' => "qa-portal-{$run}@example.test",
                         'password' => Str::random(48), 'role' => User::ROLE_EMPLOYER, 'is_active' => true,
                         'immigration_employer_id' => $sample->id])->saveQuietly();

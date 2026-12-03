@@ -59,6 +59,7 @@ try {
     await expect(links).toHaveText(names);
 
     async function sort(label, status, expected) {
+        step = 'sort ' + label + ' ' + status;
         await header(label).getByRole('button', { name: label, exact: true }).click();
         await expect(header(label)).toHaveAttribute('aria-sort', status);
         await expect(links).toHaveText(expected);
