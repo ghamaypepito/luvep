@@ -113,7 +113,16 @@ try {
     await details.scrollIntoViewIfNeeded();
     await page.screenshot({ path: 'proof/TKT-ISWOVC-01-property-details.png' });
     await shot(review, 'TKT-ISWOVC-02-review-history.png');
-    await shot(healthy.locator('..'), 'TKT-ISWOVC-03-documents-and-safety.png');
+    await healthy.evaluate(node => {
+        node.scrollIntoView({ block: 'start' });
+        for (let container = node.parentElement; container; container = container.parentElement) {
+            if (container.scrollTop > 0) {
+                container.scrollTop -= 90;
+                break;
+            }
+        }
+    });
+    await page.screenshot({ path: 'proof/TKT-ISWOVC-03-documents-and-safety.png' });
     console.log('PASS: Property Details follows Activity; private upload and open, safety record, all four review statuses, outstanding-follow-up validation, reviewer/date and reload persistence.');
 
     } else {

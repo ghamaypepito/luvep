@@ -19,5 +19,9 @@ $property = Property::withoutEvents(fn () => Property::create([
     'name' => 'Staging Test Property', 'address' => 'Staging Test Property', 'code' => $code,
     'is_active' => true, 'total_rooms' => 2, 'rent_single' => 200, 'status' => 'unavailable',
 ]));
+Property::withoutEvents(fn () => Property::create([
+    'name' => 'Staging Test Property 2', 'address' => 'Staging Test Property 2', 'code' => 'QA-02',
+    'is_active' => true, 'total_rooms' => 2, 'rent_single' => 200, 'status' => 'unavailable',
+]));
 echo json_encode(['loopback' => 'http://127.0.0.1:18643',
     'id' => $property->id, 'code' => $code, 'email' => $email, 'password' => $password], JSON_THROW_ON_ERROR);
