@@ -20,13 +20,13 @@ jobs:
           node-version: '20'
           cache: npm
       - run: composer install --no-interaction --prefer-dist --no-progress
+      - run: npm ci
+      - run: npm run build
       - name: Verify SMC uploads, edit links and intake document regressions
         run: |
           cp .env.example .env
           php artisan key:generate
           php vendor/bin/phpunit --filter 'ResidentIntakeUploadTest|IntakeDocumentTabTest|IntakeDocumentsViewTest|WorkIntakeDocumentsTest|CaseProfileDataLoadingTest'
-      - run: npm ci
-      - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Verify intake designation controls in a local browser
         env:
