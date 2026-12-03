@@ -49,7 +49,7 @@ class CaseInvoiceDraftTest extends TestCase
             ->component('portal/immigration/Invoice')
             ->where('drafts.0.draft_key', $first['draft_key'])
             ->where('drafts.0.options.items.0.description', 'Initial service')
-            ->where('nextNumber', 'INV-901')
+            ->where('nextNumber', 'INV-0901')
             ->has('generated', 0)
         );
         $review = $this->getJson($draftUrl.'/review?revision='.$first['revision'])
