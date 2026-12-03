@@ -35,13 +35,13 @@ try {
         await expect(item.getByText(label, { exact: true })).toBeVisible();
     }
     await expect(card.getByText('Other supporting documents', { exact: true }).locator('xpath=ancestor::li[1]').getByRole('link')).toHaveCount(0);
+    await card.screenshot({ path: 'proof/TKT-WIXWDK-staging-intake-review.png', animations: 'disabled' });
     const photo = await page.request.get(origin + intake + '/documents/smc_partner_photo/0');
     const pdf = await page.request.get(origin + intake + '/documents/smc_resident_declaration/0');
     assert.equal(photo.status(), 200);
     assert.equal(photo.headers()['content-type'], 'image/jpeg');
     assert.equal(pdf.status(), 200);
     assert.equal(pdf.headers()['content-type'], 'application/pdf');
-    await card.screenshot({ path: 'proof/TKT-WIXWDK-staging-intake-review.png', animations: 'disabled' });
     console.log('PASS: Intake Review labels all six files in the correct categories and serves the JPEG and PDF correctly.');
 
     const profile = '/portal/immigration/cases/' + fixture.leadId + '/profile?tab=documents';

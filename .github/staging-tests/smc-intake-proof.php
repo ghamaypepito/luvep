@@ -159,6 +159,17 @@ try {
     foreach ($keys as $key) {
         $paths = $intake->document_files[$key];
         $assert(count($paths) === 1 && Storage::disk('local')->exists($paths[0]), 'An uploaded file was missing.');
+        $storedPath = Storage::disk('local')->path($paths[0]);
+        // This fixture runs under the deploy account. Give the web process's
+        // existing storage group read access to these synthetic files only.
+        $webGroup = filegroup(storage_path('app/private'));
+        $assert($webGroup !== false, 'The private storage group could not be read.');
+        foreach ([dirname($storedPath) => 02750, $storedPath => 0640] as $item => $permissions) {
+            if (filegroup($item) !== $webGroup) {
+                $assert(chgrp($item, $webGroup), 'The fixture could not use the private storage group.');
+            }
+            $assert(chmod($item, $permissions), 'The fixture permissions could not be applied.');
+        }
     }
     fwrite(STDERR, "PASS: six synthetic files saved under their individual applicant and partner keys.\n");
 
