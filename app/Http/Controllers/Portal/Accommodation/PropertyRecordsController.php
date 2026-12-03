@@ -97,7 +97,7 @@ class PropertyRecordsController extends Controller
 
         $record = $property->safetyRecords()->create([...$data, 'recorded_by' => $request->user()->id]);
 
-        return response()->json($record->only(['id', 'category', 'recorded_on', 'title', 'details']), 201);
+        return response()->json($record->setVisible(['id', 'category', 'recorded_on', 'title', 'details']), 201);
     }
 
     public function storeReview(Request $request, Property $property)
@@ -113,7 +113,7 @@ class PropertyRecordsController extends Controller
         $review = DB::transaction(function () use ($request, $property, $data) {
             $locked = Property::whereKey($property->id)->lockForUpdate()->firstOrFail();
             $currentId = $locked->documentReviews()->latest('id')->value('id');
-            if ($currentId !== ($data['review_id'] === null ? null : (int) $data['review_id'])) {
+            if (($currentId === null ? null : (int) $currentId) !== ($data['review_id'] === null ? null : (int) $data['review_id'])) {
                 throw ValidationException::withMessages(['review_id' => 'Another staff member saved a review. Reopen the Property Details tab before updating it.']);
             }
 
@@ -126,7 +126,7 @@ class PropertyRecordsController extends Controller
             ]);
         });
 
-        return response()->json($review->only(['id', 'status', 'checked_on', 'staff_name', 'follow_up', 'created_at']), 201);
+        return response()->json($review->setVisible(['id', 'status', 'checked_on', 'staff_name', 'follow_up', 'created_at']), 201);
     }
 
     private function dateRules(string $presence): string

@@ -110,12 +110,12 @@ export default function PropertyDetail({ property, tenants = [], historicalTenan
                 {roomSummary.vacancy_notes && <p className="mt-2 text-sm text-gray-700">Vacant rooms: {roomSummary.vacancy_notes}</p>}
                 <Link href={`/portal/accommodation/properties/${property.id}/edit`} className="mt-3 inline-block text-sm font-semibold text-blue-700 underline">Edit the room register</Link>
             </Card> : <RoomVerification key={roomSummary?.version} propertyId={property.id} summary={roomSummary} canVerify={canVerifyRooms} />}
-            <div className="flex gap-1 border-b border-gray-100">
+            <div className="flex gap-1 overflow-x-auto border-b border-gray-100">
                 {tabs.map((t) => (
                     <button
                         key={t.key}
                         onClick={() => setTab(t.key)}
-                        className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 -mb-px transition-colors ${
+                        className={`flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-3 text-sm font-semibold border-b-2 -mb-px transition-colors ${
                             tab === t.key
                                 ? "border-[#1F5A8B] text-[#1F5A8B]"
                                 : "border-transparent text-gray-500 hover:text-gray-900"
