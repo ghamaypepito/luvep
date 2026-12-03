@@ -113,6 +113,7 @@ try {
     await details.scrollIntoViewIfNeeded();
     await page.screenshot({ path: 'proof/TKT-ISWOVC-01-property-details.png' });
     await shot(review, 'TKT-ISWOVC-02-review-history.png');
+    await shot(healthy.locator('..'), 'TKT-ISWOVC-03-documents-and-safety.png');
     console.log('PASS: Property Details follows Activity; private upload and open, safety record, all four review statuses, outstanding-follow-up validation, reviewer/date and reload persistence.');
 
     } else {
@@ -143,11 +144,7 @@ try {
     await edit.reload();
     await expect(row).toContainText('updated-manager@example.test');
 
-    // Hide unrelated property rows in the screenshots only. Browser assertions use the live table.
-    await edit.addStyleTag({ content: 'table tbody tr:not(:has(td [data-accommodation-qa])) {display:none!important;}' });
-    await row.locator('td div').first().evaluate(node => node.setAttribute('data-accommodation-qa', ''));
-    const sheet = edit.getByRole('table').locator('../..');
-    await shot(sheet, 'TKT-3YMALR-preview-01-schedule-controls.png');
+    await edit.screenshot({ path: 'proof/TKT-3YMALR-preview-01-schedule-controls.png' });
     await row.getByRole('button', { name: /Edit entry/ }).click();
     await shot(editor, 'TKT-3YMALR-preview-02-edit-entry.png');
     await editor.getByRole('button', { name: 'Cancel' }).click();
