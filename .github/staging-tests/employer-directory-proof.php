@@ -48,9 +48,9 @@ try {
                 $sample = ImmigrationEmployer::createQuietly($example);
                 if ($sample->stage === 'job_check_lodged') {
                     $sample->forceFill(['priority' => 'urgent'])->saveQuietly();
-                    User::createQuietly(['name' => 'Staging QA Employer Portal', 'email' => "qa-portal-{$run}@example.test",
+                    (new User())->forceFill(['name' => 'Staging QA Employer Portal', 'email' => "qa-portal-{$run}@example.test",
                         'password' => Str::random(48), 'role' => User::ROLE_EMPLOYER, 'is_active' => true,
-                        'immigration_employer_id' => $sample->id]);
+                        'immigration_employer_id' => $sample->id])->saveQuietly();
                 }
             }
             $record->forceFill(['priority' => 'high', 'referred_to' => $actor->id, 'updated_by' => $actor->id,
