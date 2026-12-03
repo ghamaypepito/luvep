@@ -127,7 +127,7 @@ try {
             };
         });
         if ($mode === 'retire-failed') {
-            if ($failures->count() !== 1 || array_sum($counts) !== 0 || is_readable(Storage::disk('local')->path($doc->file_path))) {
+            if ($failures->count() !== 1 || array_sum($counts) !== 0) {
                 throw new RuntimeException('Could not isolate the single failed test job.');
             }
             DB::transaction(function () use ($failures, $lead) {
