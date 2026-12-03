@@ -35,7 +35,7 @@ const caseProfileHref = (id, tab) => {
 /**
  * Distribution palette — colour per immigration stage. Kept distinct from
  * the global app palette so the bar chart reads as its own object. Order
- * matches Lead::IMMIGRATION_STAGES + the trailing "Unassigned" bucket.
+ * matches the Cases workflow + the trailing "Unassigned" bucket.
  */
 const STAGE_COLORS = {
     'Endorsed':                'bg-sky-500',
@@ -147,7 +147,49 @@ const tabKeyForStage = (stage) => {
     return hit ? hit.key : 'applications';
 };
 
-export default function ImmigrationCases({ cases = [], distribution = [], priorities = {}, stages = [], visaTypes = [], agents = [], me_id = null, staff = [], total: totalCount = null, loaded = null, readOnly = false, canManageCaseArchive = false, canCorrectCaseNames = false }) {
+const caseTextOrder = new Intl.Collator('en-NZ', { sensitivity: 'base' });
+const caseTimestamp = (value) => {
+    const time = Date.parse(value);
+    return Number.isFinite(time) ? time : null;
+};
+
+function sortCaseRows(cases, stages, sort, tab) {
+    if (!sort) {
+        // Keep the existing triage order until staff explicitly sort a column.
+        const pinned = (row) => tab === 'advisers' && row.immigration_stage === 'Request to Lodge' ? 0 : 1;
+        return [...cases].sort((a, b) => pinned(a) - pinned(b)
+            || priorityRank(a.immigration_priority) - priorityRank(b.immigration_priority)
+            || (caseTimestamp(b.updated_at) ?? Number.MIN_SAFE_INTEGER) - (caseTimestamp(a.updated_at) ?? Number.MIN_SAFE_INTEGER)
+            || b.id - a.id);
+    }
+
+    const stageRanks = new Map(stages.map((stage, index) => [stage, index]));
+    const text = (value) => value?.trim() || null;
+    const sortValues = {
+        name: (row) => text(row.name),
+        stage: (row) => stageRanks.get(row.immigration_stage) ?? null,
+        visa: (row) => text(row.inz_visa_type),
+        country: (row) => text(row.country),
+        updated_at: (row) => caseTimestamp(row.updated_at),
+    };
+    const direction = sort.dir === 'asc' ? 1 : -1;
+    const getValue = sortValues[sort.key];
+
+    return cases.map((row) => ({ row, value: getValue(row) })).sort((a, b) => {
+        // Keep unset values together at the end in either direction.
+        if (a.value == null || b.value == null) {
+            return Number(a.value == null) - Number(b.value == null) || a.row.id - b.row.id;
+        }
+
+        const comparison = typeof a.value === 'number'
+            ? a.value - b.value
+            : caseTextOrder.compare(a.value, b.value);
+
+        return direction * comparison || a.row.id - b.row.id;
+    }).map(({ row }) => row);
+}
+
+export default function ImmigrationCases({ cases = [], distribution = [], priorities = {}, stages = [], visaTypes = [], agents = [], me_id = null, staff = [], total: totalCount = null, loaded = null, readOnly = false, canManageCaseArchive = false, archivedCaseCount = null, canCorrectCaseNames = false }) {
     // True queue size vs. how many the server actually loaded. When these
     // differ, the safety ceiling truncated the list — warn loudly rather than
     // silently hiding cases (the "For Assessment cases vanished" bug).
@@ -158,8 +200,7 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
     const [search, setSearch] = useState("");
     const [stageFilter, setStageFilter] = useState(null); // click a bar/legend → filter
     const [custodyFilter, setCustodyFilter] = useState('all'); // all | mine | unassigned
-    const [sortKey, setSortKey] = useState("updated_at");
-    const [sortDir, setSortDir] = useState("desc");
+    const [sort, setSort] = useState(null);
     const [openStageMenuId, setOpenStageMenuId] = useState(null);
     const [expandedId, setExpandedId] = useState(null);
     const [creating, setCreating] = useState(false);
@@ -215,46 +256,14 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
         if (first) setTab(tabKeyForStage(first.immigration_stage));
     }, [search, cases]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const sorted = useMemo(() => {
-        const arr = [...filtered];
-        arr.sort((a, b) => {
-            // In the Advisers tab, "Request to Lodge" cases are pinned to the
-            // very top — that's the queue the adviser acts on next.
-            if (tab === 'advisers') {
-                const ra = a.immigration_stage === 'Request to Lodge' ? 0 : 1;
-                const rb = b.immigration_stage === 'Request to Lodge' ? 0 : 1;
-                if (ra !== rb) return ra - rb;
-            }
+    const sorted = useMemo(() => sortCaseRows(filtered, stages, sort, tab), [filtered, stages, sort, tab]);
 
-            // Priority always leads: urgent → medium → low → no-priority,
-            // regardless of the active column sort.
-            const pr = priorityRank(a.immigration_priority) - priorityRank(b.immigration_priority);
-            if (pr !== 0) return pr;
-
-            const pull = (row) => {
-                if (sortKey === 'name') return (row.name || '').toLowerCase();
-                if (sortKey === 'stage') return row.immigration_stage || 'zzzz';
-                if (sortKey === 'visa') return row.inz_visa_type || '';
-                if (sortKey === 'country') return row.country || '';
-                if (sortKey === 'lodged_at') return row.inz_lodged_at || '';
-                return row.updated_at || '';
-            };
-            const av = pull(a), bv = pull(b);
-            if (av < bv) return sortDir === 'asc' ? -1 : 1;
-            if (av > bv) return sortDir === 'asc' ? 1 : -1;
-            return 0;
-        });
-        return arr;
-    }, [filtered, sortKey, sortDir, tab]);
-
-    const toggleSort = (key) => {
-        if (sortKey === key) {
-            setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
-        } else {
-            setSortKey(key);
-            setSortDir('desc');
-        }
-    };
+    const toggleSort = (key) => setSort((current) => ({
+        key,
+        dir: current?.key === key
+            ? (current.dir === 'asc' ? 'desc' : 'asc')
+            : (key === 'updated_at' ? 'desc' : 'asc'),
+    }));
 
     const total = distribution.reduce((sum, d) => sum + (d.count || 0), 0);
 
@@ -333,7 +342,10 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
                             </button>
                         );
                     })}
-                    {canManageCaseArchive && <Link href="/portal/immigration/cases/archived" className="inline-flex items-center gap-2 px-4 py-3 text-[13px] font-semibold whitespace-nowrap text-gray-500 hover:text-gray-800">Archived Cases</Link>}
+                    {canManageCaseArchive && <Link href="/portal/immigration/cases/archived" className="inline-flex items-center gap-2 px-4 py-3 text-[13px] font-semibold whitespace-nowrap text-gray-500 hover:text-gray-800">
+                        <span>Archived Cases</span>
+                        <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-600">{archivedCaseCount ?? 0}</span>
+                    </Link>}
                 </div>
 
                 <div className="px-4 sm:px-5 py-2.5 flex items-center gap-3 border-b border-gray-100">
@@ -395,13 +407,13 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
                         <thead>
                             <tr className="bg-gray-50/60 border-b border-gray-200 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
                                 <th className="pl-4 pr-2 py-3 w-6" />
-                                <SortableTh label="Case"        sortKey="name"      current={sortKey} dir={sortDir} onSort={toggleSort} />
-                                <SortableTh label="Stage"       sortKey="stage"     current={sortKey} dir={sortDir} onSort={toggleSort} />
-                                <SortableTh label="Visa"        sortKey="visa"      current={sortKey} dir={sortDir} onSort={toggleSort} />
-                                <SortableTh label="Country"     sortKey="country"   current={sortKey} dir={sortDir} onSort={toggleSort} />
+                                <SortableTh label="Case"        sortKey="name"      current={sort?.key} dir={sort?.dir} onSort={toggleSort} />
+                                <SortableTh label="Stage"       sortKey="stage"     current={sort?.key} dir={sort?.dir} onSort={toggleSort} />
+                                <SortableTh label="Visa"        sortKey="visa"      current={sort?.key} dir={sort?.dir} onSort={toggleSort} />
+                                <SortableTh label="Country"     sortKey="country"   current={sort?.key} dir={sort?.dir} onSort={toggleSort} />
                                 <th className="px-3 py-3">Docs</th>
                                 <th className="px-3 py-3">Refer</th>
-                                <SortableTh label="Updated" sortKey="updated_at" current={sortKey} dir={sortDir} onSort={toggleSort} />
+                                <SortableTh label="Updated" sortKey="updated_at" current={sort?.key} dir={sort?.dir} onSort={toggleSort} />
                                 <th className="px-3 py-3 text-right pr-4">Actions</th>
                             </tr>
                         </thead>
@@ -2523,7 +2535,7 @@ function SortableTh({ label, sortKey, current, dir, onSort }) {
     const active = current === sortKey;
     const Icon = !active ? ArrowUpDown : dir === 'asc' ? ArrowUp : ArrowDown;
     return (
-        <th className="px-3 py-3">
+        <th scope="col" aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : undefined} className="px-3 py-3">
             <button
                 type="button"
                 onClick={() => onSort(sortKey)}

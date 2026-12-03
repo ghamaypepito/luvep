@@ -9,7 +9,7 @@ const archive = `${base}/archived`;
 const nameFields = [["first_name", "First name"], ["middle_name", "Middle name"], ["last_name", "Last name"], ["suffix", "Suffix"]];
 const nameOf = (record) => nameFields.map(([key]) => record[key]).filter(Boolean).join(" ") || record.lead_id;
 
-export default function ArchivedCases({ cases, search = "" }) {
+export default function ArchivedCases({ cases, search = "", archivedCaseCount = cases.total }) {
     const [query, setQuery] = useState(search);
     const [editing, setEditing] = useState(null);
     const [deleting, setDeleting] = useState(null);
@@ -34,7 +34,9 @@ export default function ArchivedCases({ cases, search = "" }) {
         <h1 className="text-2xl font-bold text-gray-900">Archived Cases</h1>
         <nav aria-label="Case views" className="flex flex-wrap gap-2">
             <Link href={base} className="rounded-lg px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-100">Active Cases</Link>
-            <Link href={archive} aria-current="page" className="rounded-lg bg-gray-900 px-3 py-2 text-sm font-semibold text-white">Archived Cases</Link>
+            <Link href={archive} aria-current="page" className="rounded-lg bg-gray-900 px-3 py-2 text-sm font-semibold text-white">
+                Archived Cases <span className="ml-1.5 rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-bold">{archivedCaseCount}</span>
+            </Link>
         </nav>
         <form onSubmit={refresh} role="search" className="flex max-w-lg gap-2">
             <input aria-label="Search by name or case reference" value={query} onChange={event => setQuery(event.target.value)} maxLength={120} placeholder="Search by name or case reference" className="min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm" />

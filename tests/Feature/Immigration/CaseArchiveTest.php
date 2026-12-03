@@ -34,16 +34,18 @@ class CaseArchiveTest extends TestCase
         $other = $this->case(['lead_id' => 'IC-ACTIVE-TEST']);
         $ordinary = $this->case(['is_immigration_case' => false]);
         $ordinary->delete();
+        $alsoArchived = $this->case(['lead_id' => 'IC-HISTORY-TEST']);
+        $alsoArchived->delete();
         $document = $case->documents()->create(['original_name' => 'offer.pdf', 'file_path' => 'private/offer.pdf', 'status' => LeadDocument::STATUS_APPROVED]);
 
         $this->actingAs(User::factory()->create(['role' => 'admin']));
         $this->post(self::BASE."/{$case->id}/archive")->assertSessionHasNoErrors();
         $this->assertSoftDeleted($case);
         $this->get(self::BASE)->assertInertia(fn (Assert $page) => $page
-            ->where('canManageCaseArchive', true)->has('cases', 1)->where('cases.0.id', $other->id));
+            ->where('canManageCaseArchive', true)->where('archivedCaseCount', 2)->has('cases', 1)->where('cases.0.id', $other->id));
         $this->get(self::BASE.'/archived?search=IC-ARCHIVE')
             ->assertInertia(fn (Assert $page) => $page->component('portal/immigration/ArchivedCases')
-                ->has('cases.data', 1)->where('cases.data.0.id', $case->id));
+                ->where('archivedCaseCount', 2)->has('cases.data', 1)->where('cases.data.0.id', $case->id));
         $this->get(self::BASE."/{$other->id}/profile")->assertInertia(fn (Assert $page) => $page
             ->where('caseOptions', fn ($options) => ! collect($options)->contains('id', $case->id)));
         $this->postJson(self::BASE."/{$other->id}/dependents", ['relationship' => 'child', 'linked_lead_id' => $case->id])
@@ -51,6 +53,9 @@ class CaseArchiveTest extends TestCase
         $this->post(self::BASE."/archived/{$case->id}/restore")->assertSessionHasNoErrors();
         $this->assertNotSoftDeleted($case);
         $this->assertModelExists($document);
+        $this->get(self::BASE)->assertInertia(fn (Assert $page) => $page->where('archivedCaseCount', 1));
+        $this->get(self::BASE.'/archived')->assertInertia(fn (Assert $page) => $page
+            ->where('archivedCaseCount', 1)->where('cases.total', 1)->where('cases.data.0.id', $alsoArchived->id));
     }
 
     public function test_staff_cannot_access_archive_or_change_existing_names(): void
@@ -60,6 +65,7 @@ class CaseArchiveTest extends TestCase
         $archived->delete();
         $dependant = CaseDependent::create(['lead_id' => $case->id, 'relationship' => 'child', 'first_name' => 'Existing', 'family_name' => 'Name', 'source' => 'staff']);
         $this->actingAs(User::factory()->create(['role' => 'immigration_manager']));
+        $this->get(self::BASE)->assertInertia(fn (Assert $page) => $page->where('archivedCaseCount', null));
         $this->get(self::BASE.'/archived')->assertForbidden();
         $this->get(self::BASE."/archived/{$archived->id}/download")->assertForbidden();
         $this->post(self::BASE."/{$case->id}/archive")->assertForbidden();
