@@ -326,8 +326,11 @@ class ImmigrationController extends Controller
      */
     public function cases()
     {
-        return inertia('portal/immigration/Cases', $this->casesPayload() + [
-            'canManageCaseArchive' => CaseRecordAccess::canManage(request()),
+        $canManageArchive = CaseRecordAccess::canManage(request());
+
+        return inertia('portal/immigration/Cases', $this->casesPayload(fullList: true) + [
+            'canManageCaseArchive' => $canManageArchive,
+            'archivedCaseCount' => $canManageArchive ? Lead::onlyTrashed()->immigrationCase()->count() : null,
             'canCorrectCaseNames' => CaseRecordAccess::canCorrectNames(request()),
         ]);
     }
@@ -338,8 +341,10 @@ class ImmigrationController extends Controller
      * same List of Cases UI. An optional $scope closure narrows the case query
      * (and its total) — e.g. to a single owner for "My Cases".
      */
-    public function casesPayload(?\Closure $scope = null): array
+    public function casesPayload(?\Closure $scope = null, bool $fullList = false): array
     {
+        $stages = $this->caseListStages();
+
         try {
             // Preload each visa type's checklist so per-case document
             // progress can be measured against the required checklist items
@@ -359,22 +364,11 @@ class ImmigrationController extends Controller
             // Unlicensed opens never count. Staff-only signal.
             $attentionByLead = \App\Models\CaseView::latestLicensedOpens();
 
-            // The full immigration-case count, for an honest "showing X of Y"
-            // and to detect the (rare) case where we hit the safety ceiling.
-            $total = Lead::immigrationCase()->when($scope, $scope)->count();
-
-            // Safety ceiling only — NOT a page size. The old hard `limit(200)`
-            // silently dropped the least-recently-active cases: "For Assessment"
-            // cases sit untouched at the start of the pipeline, so every stage
-            // change on another case pushed them further down and, past 200,
-            // out of the list entirely — with client-side search unable to reach
-            // them. Load the whole queue (the scope already bounds it) so the
-            // board, its counts and its search see every case. If a tenant ever
-            // exceeds this ceiling the frontend warns rather than hiding cases
-            // silently, and that's the trigger to move to server-side paging.
+            // The manager's List of Cases loads all matching IDs in batches.
+            // Keep the existing safety ceiling for the other portal views.
             $cap = 2000;
-
-            $cases = Lead::with([
+            $total = $fullList ? null : Lead::immigrationCase()->when($scope, $scope)->count();
+            $caseQuery = Lead::with([
                 'documents',
                 'dependents',
                 'tiedAsDependent.lead:id,lead_id,first_name,last_name',
@@ -388,12 +382,12 @@ class ImmigrationController extends Controller
                 'agent:id,name',
             ])
                 ->immigrationCase()
-                ->when($scope, $scope)
-                // Newest staff activity first, falling back to the raw
-                // timestamp for rows stamped before the column existed.
-                ->orderByRaw('COALESCE(last_activity_at, updated_at) DESC')
-                ->limit($cap)
-                ->get()
+                ->when($scope, $scope);
+            $rows = $fullList
+                ? $caseQuery->lazyById(250)
+                : $caseQuery->orderByRaw('COALESCE(last_activity_at, updated_at) DESC')->limit($cap)->get();
+
+            $cases = $rows
                 ->map(function ($l) use ($visaChecklists, $awaitingByLead, $attentionByLead) {
                     // Staleness is measured on the last *activity*, not on how
                     // long the owner has held the case: a case actively worked
@@ -532,13 +526,13 @@ class ImmigrationController extends Controller
                         // this case (null = not opened). No durations, staff-only.
                         'attention_opened_at' => optional($attentionByLead[$l->id] ?? null)?->toIso8601String(),
                     ];
-                });
+                })->collect();
 
             // Distribution payload for the stacked-bar graph that replaces
             // the old summary cards. Counts how many cases sit in each
             // canonical immigration_stage value plus an "Unassigned"
             // bucket for cases that haven't been put on the ladder yet.
-            $distribution = collect(Lead::IMMIGRATION_STAGES)
+            $distribution = collect($stages)
                 ->map(fn ($stage) => [
                     'stage' => $stage,
                     'count' => $cases->where('immigration_stage', $stage)->count(),
@@ -594,14 +588,14 @@ class ImmigrationController extends Controller
                 'cases' => $cases,
                 'distribution' => $distribution,
                 'priorities' => $priorities,
-                'stages' => Lead::IMMIGRATION_STAGES,
+                'stages' => $stages,
                 'visaTypes' => $visaTypes,
                 'me_id' => auth()->id(),
                 'staff' => $staff,
                 'agents' => $agents,
                 // True queue size vs. how many we loaded — the UI shows an honest
                 // count and warns if the safety ceiling ever truncated the list.
-                'total' => $total,
+                'total' => $total ?? $cases->count(),
                 'loaded' => $cases->count(),
             ];
         } catch (\Throwable $e) {
@@ -611,7 +605,7 @@ class ImmigrationController extends Controller
                 'cases' => [],
                 'distribution' => [],
                 'priorities' => ['urgent' => 0, 'high' => 0, 'medium' => 0, 'low' => 0, 'done' => 0, 'none' => 0],
-                'stages' => Lead::IMMIGRATION_STAGES,
+                'stages' => $stages,
                 'visaTypes' => [],
                 'agents' => [],
                 'total' => 0,
@@ -642,6 +636,18 @@ class ImmigrationController extends Controller
                 'immigration_stage' => $l->immigration_stage,
             ])
             ->values();
+    }
+
+    private function caseListStages(): array
+    {
+        // Workflow presentation only. CaseStepService uses the existing stage ranks for automation.
+        $stages = Lead::IMMIGRATION_STAGES;
+        $preparation = array_search('For Agreement & Invoice', $stages, true);
+        array_splice($stages, $preparation, 1);
+        $sent = array_search('Agreement Sent', $stages, true);
+        array_splice($stages, $sent, 0, ['For Agreement & Invoice']);
+
+        return $stages;
     }
 
     /**
