@@ -1,6 +1,6 @@
 import { Head, Link, router, useForm, usePage } from "@inertiajs/react";
 import { useEffect, useRef, useState } from "react";
-import { Archive, ArrowLeftRight, Copy, ExternalLink, FileText, KeyRound, Paperclip, Pencil, TrendingUp } from "lucide-react";
+import { Archive, ArrowDown, ArrowLeftRight, ArrowUp, ArrowUpDown, Copy, ExternalLink, FileText, KeyRound, Paperclip, Pencil, TrendingUp } from "lucide-react";
 import RowMenu from "../../../components/immigration/RowMenu";
 import { toast } from "sonner";
 import { EmployerDocuments, EmployerDocumentUpload, EmployerPagination, employerWorkspace } from "../../../components/immigration/EmployerDocuments";
@@ -114,14 +114,28 @@ function ReferralDialog({ employer, staff, onClose }) {
 }
 
 function Directory({ employers, search, canManage, employerStages, employerStageOptions, priorities,
-    directoryCounts, directoryView, stageFilter, priorityFilter, referralStaff }) {
+    directoryCounts, directoryView, stageFilter, priorityFilter, referralStaff, sortColumn, sortDirection }) {
     const [query, setQuery] = useState(search);
     const [referring, setReferring] = useState(null);
     const archived = directoryView === "archived";
     const filter = changes => router.get(employerWorkspace, {
         search: query.trim() || null, stage: stageFilter, priority: priorityFilter, view: archived ? "archived" : null,
+        sort: sortColumn, direction: sortDirection,
         ...changes,
     }, { preserveState: true, preserveScroll: true });
+
+    const sortHeader = (column, label) => {
+        const active = sortColumn === column;
+        const direction = active && sortDirection === "asc" ? "desc" : "asc";
+        const Icon = active ? (sortDirection === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown;
+        return <th scope="col" className="px-4 py-3"
+            aria-sort={active ? (sortDirection === "asc" ? "ascending" : "descending") : undefined}>
+            <button type="button" className="inline-flex items-center gap-1 rounded hover:text-teal-800 focus-visible:outline-teal-700"
+                onClick={() => filter({ sort: column, direction })}>
+                {label}<Icon size={13} aria-hidden="true" className={active ? "text-teal-800" : "text-gray-400"} />
+            </button>
+        </th>;
+    };
 
     const itemsFor = employer => {
         const profile = employerWorkspace + "/" + employer.id;
@@ -191,8 +205,11 @@ function Directory({ employers, search, canManage, employerStages, employerStage
                 <div className="overflow-x-auto">
                     <table className="w-full min-w-[680px] text-left text-sm">
                         <thead className="border-b border-gray-100 bg-gray-50 text-xs text-gray-600"><tr>
-                            {["Employer", "Stage", "Docs", "Refer", "Updated", "Actions"].map(label =>
-                                <th key={label} scope="col" className="px-4 py-3">{label}</th>)}
+                            {sortHeader("employer", "Employer")}
+                            {sortHeader("stage", "Stage")}
+                            <th scope="col" className="px-4 py-3">Refer</th>
+                            {sortHeader("updated", "Updated")}
+                            <th scope="col" className="px-4 py-3">Actions</th>
                         </tr></thead>
                         <tbody className="divide-y divide-gray-100">
                             {employers.data.map(employer => <tr key={employer.id} className="hover:bg-gray-50/50">
@@ -204,9 +221,6 @@ function Directory({ employers, search, canManage, employerStages, employerStage
                                     </span>}
                                 </td>
                                 <td className="p-4">{employerStages[employer.stage] ?? "Not set"}</td>
-                                <td className="p-4 whitespace-nowrap">
-                                    {Number(employer.accreditation_document_count) > 0 ? "On file" : "Accreditation needed"}
-                                </td>
                                 <td className="p-4">{employer.referrer?.name ?? "Unassigned"}</td>
                                 <td className="p-4">
                                     {employer.updated_at ? date.format(new Date(employer.updated_at)) : "—"}
