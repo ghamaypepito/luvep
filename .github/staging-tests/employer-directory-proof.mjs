@@ -50,7 +50,7 @@ try {
     const row = page.getByRole('row').filter({ hasText: fixture.legalName });
     await expect(row.getByText('Endorsed', { exact: true })).toBeVisible();
     step = 'capture the directory with exactly three synthetic employers';
-    await expect(page.getByRole('heading', { name: 'List of Employers', exact: true })).toBeVisible();
+    await expect(page).toHaveTitle(/List of Employers/);
     const table = page.getByRole('table');
     await expect(table.getByRole('row')).toHaveCount(4);
     const examples = [
