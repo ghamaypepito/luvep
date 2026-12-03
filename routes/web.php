@@ -2504,6 +2504,11 @@ Route::middleware(['auth'])->group(function () {
             Route::patch('/calendar/events/{event}', [CalendarController::class, 'updateCustomEvent'])->name('calendar.events.update');
             Route::delete('/calendar/events/{event}', [CalendarController::class, 'destroyCustomEvent'])->name('calendar.events.destroy');
             Route::get('/payment-schedule', [PaymentScheduleController::class, 'index'])->name('payment-schedule');
+            Route::post('/payment-schedule', [PaymentScheduleController::class, 'store'])->name('payment-schedule.store');
+            Route::patch('/payment-schedule/{property}', [PaymentScheduleController::class, 'update'])
+                ->whereNumber('property')->name('payment-schedule.update');
+            Route::delete('/payment-schedule/{property}', [PaymentScheduleController::class, 'destroy'])
+                ->whereNumber('property')->name('payment-schedule.destroy');
             Route::get('/purchase-invoices', [PurchaseInvoiceController::class, 'index'])->name('purchase-invoices');
             Route::post('/tenants/{tenant}/purchase-invoices', [PurchaseInvoiceController::class, 'store'])->name('purchase-invoices.store');
             Route::get('/purchase-invoices/{invoice}/files/{file}', [PurchaseInvoiceController::class, 'download'])->whereNumber('file')->name('purchase-invoices.download');
