@@ -1280,10 +1280,10 @@ class LeadDocumentController extends Controller
 
             $options = $this->invoiceOverridesFrom($request);
             $options['invoice_number'] ??= $generator->nextInvoiceNumber(includeDrafts: true);
-            $payload = $generator->payload($lead, $options);
-            $number = $payload['invoice']['number'];
             $options['invoice_date'] ??= now()->toDateString();
             $options['due_date'] ??= now()->addDays(7)->toDateString();
+            $payload = $generator->payload($lead, $options);
+            $number = $payload['invoice']['number'];
             $numberKey = PortalInvoiceReceivables::reference($number);
             $this->assertInvoiceNumberAvailable($number, $draft);
             if ($payload['total'] <= 0) {
@@ -1305,6 +1305,10 @@ class LeadDocumentController extends Controller
                 $draft->save();
             } catch (\Illuminate\Database\UniqueConstraintViolationException) {
                 throw ValidationException::withMessages(['invoice_number' => 'This draft or invoice number was just saved. Refresh the list and check the invoice number.']);
+            } catch (\Illuminate\Database\QueryException $e) {
+                // The query includes PDF bytes. Log the SQL state without its bindings.
+                Log::error('Could not save case invoice draft', ['lead_id' => $lead->id, 'sql_state' => $e->getCode()]);
+                throw new \RuntimeException('Could not save the invoice draft.');
             }
 
             return $draft;

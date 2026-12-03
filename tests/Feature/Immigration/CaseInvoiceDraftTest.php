@@ -103,8 +103,8 @@ class CaseInvoiceDraftTest extends TestCase
         Mail::fake();
         Storage::fake('local');
         $this->actingAs(User::factory()->create(['role' => 'admin']));
-        $lead = Lead::create(['first_name' => 'Test', 'email' => 'invoice@example.test', 'is_immigration_case' => true]);
-        $otherLead = Lead::create(['first_name' => 'Other', 'email' => 'other@example.test', 'is_immigration_case' => true]);
+        $lead = Lead::create(['first_name' => 'Test', 'last_name' => 'Client', 'email' => 'invoice@example.test', 'is_immigration_case' => true]);
+        $otherLead = Lead::create(['first_name' => 'Other', 'last_name' => 'Client', 'email' => 'other@example.test', 'is_immigration_case' => true]);
         $base = "/admin/leads/{$lead->id}/invoice";
         $draft = $this->postJson($base.'/generate', $this->invoiceData())->assertOk()->json();
         $key = $draft['draft_key'];

@@ -453,8 +453,7 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
     const [submitting, setSubmitting] = useState(false);
     const [previewLoading, setPreviewLoading] = useState(false);
     const [reviewLoaded, setReviewLoaded] = useState(false);
-    const newDraftKey = useRef(null);
-    if (!newDraftKey.current) newDraftKey.current = window.crypto.randomUUID();
+    const [newDraftKey] = useState(() => window.crypto.randomUUID());
     const options = initialDraft?.options;
 
     const today = new Date().toISOString().slice(0, 10);
@@ -594,6 +593,10 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
     const [savedSignature, setSavedSignature] = useState(null);
     const [draft, setDraft] = useState(initialDraft);
     const [review, setReview] = useState(null);
+    const reviewDialog = useRef(null);
+    useEffect(() => {
+        if (review && !reviewDialog.current.open) reviewDialog.current.showModal();
+    }, [review]);
     const canSave = !!signature && signature === generatedSignature && signature !== savedSignature;
     const initialSignature = useRef(signature);
     const canReview = draft && (signature === savedSignature
@@ -621,7 +624,7 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
     const saveDraft = () => request(async () => {
         const { data } = await axios.post(endpoint + "/generate", {
             ...settings,
-            draft_key: draft?.draft_key ?? newDraftKey.current,
+            draft_key: draft?.draft_key ?? newDraftKey,
             revision: draft?.revision,
         });
         setDraft(data);
@@ -648,12 +651,12 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
 
     const inputCls = "w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-800 focus:outline-none focus:bg-white focus:border-gray-300";
 
-
     if (review) {
         return (
-            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-                <section role="dialog" aria-modal="true" aria-labelledby="invoice-review-title"
-                         className="flex h-[88vh] w-full max-w-4xl flex-col rounded-xl bg-white shadow-xl">
+            <dialog ref={reviewDialog} aria-labelledby="invoice-review-title"
+                    onCancel={(event) => { event.preventDefault(); if (!submitting) setReview(null); }}
+                    className="m-auto h-[88vh] w-[calc(100%_-_2rem)] max-w-4xl overflow-hidden rounded-xl bg-white p-0 shadow-xl backdrop:bg-black/40">
+                <div className="flex h-full flex-col">
                     <header className="border-b p-4">
                         <h2 id="invoice-review-title" className="font-bold">Verify &amp; Email</h2>
                         <p className="mt-2 text-sm">To <strong>{review.recipient}</strong></p>
@@ -662,15 +665,15 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
                     <iframe src={review.pdf_url} title="Invoice PDF to email" className="min-h-0 w-full flex-1 bg-gray-100"
                             onLoad={() => setReviewLoaded(true)} />
                     <footer className="flex justify-end gap-3 border-t p-4">
-                        <button type="button" disabled={submitting} onClick={() => setReview(null)}
+                        <button type="button" autoFocus disabled={submitting} onClick={() => setReview(null)}
                                 className="rounded-lg px-4 py-2 text-sm font-semibold text-gray-700">Cancel</button>
                         <button type="button" disabled={submitting || !reviewLoaded} onClick={confirmEmail}
                                 className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
                             {submitting ? "Queuing email…" : "Confirm & Email"}
                         </button>
                     </footer>
-                </section>
-            </div>
+                </div>
+            </dialog>
         );
     }
 
@@ -881,16 +884,21 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
                         </div>
                     </div>
 
-                    {/* ── Live preview (right) ── */}
+                    {/* Invoice preview */}
                     <div className="flex-1 min-w-0 min-h-[240px] bg-gray-100 relative">
                         {! selectedCase ? (
                             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
                                 <ReceiptText size={30} className="text-gray-300" />
                                 <p className="text-sm font-semibold text-gray-500 mt-2">Pick a case to preview</p>
-                                <p className="text-xs text-gray-400 mt-1">The live invoice preview will appear here.</p>
+
                             </div>
                         ) : (
                             <>
+                                {!previewCurrent && (
+                                    <div className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-gray-500">
+                                        Generate the invoice to preview your current changes.
+                                    </div>
+                                )}
                                 {previewCurrent && previewLoading && (
                                     <div className="absolute inset-0 flex items-center justify-center bg-gray-100/70 z-10">
                                         <Loader2 size={22} className="text-gray-700 animate-spin" />
@@ -924,7 +932,7 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
                         </button>
                         <button type="button" onClick={saveDraft} disabled={!canSave || previewLoading || submitting}
                                 className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold disabled:opacity-50">
-                            Save as Draft
+                            {submitting && canSave ? "Saving…" : "Save as Draft"}
                         </button>
                         <button type="button" onClick={openReview} disabled={!canReview || submitting}
                                 className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">

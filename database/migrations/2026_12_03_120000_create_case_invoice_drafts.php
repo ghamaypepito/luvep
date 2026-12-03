@@ -16,6 +16,7 @@ return new class extends Migration
             $table->string('number_key', 40)->unique();
             $table->json('options');
             $table->json('invoice');
+            $table->string('client_name');
             $table->decimal('total', 15, 2);
             $table->longText('pdf')->nullable();
             $table->timestamp('sent_at')->nullable()->index();
