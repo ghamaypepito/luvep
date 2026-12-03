@@ -16,6 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class ImmigrationEmployerController extends Controller
 {
@@ -30,18 +31,39 @@ class ImmigrationEmployerController extends Controller
         $user = $this->staff($request);
         $canManage = $this->canManage($user);
         $query = ImmigrationEmployer::query();
-        $search = $request->validate(['search' => ['nullable', 'string', 'max:120']])['search'] ?? '';
-        $profile = $employer === null ? null : (clone $query)->withExists('portalAccount')->findOrFail($employer);
+        $stages = ImmigrationEmployer::STAGES + ImmigrationEmployer::LEGACY_STAGES;
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:120'],
+            'stage' => ['nullable', Rule::in(array_keys($stages))],
+            'priority' => ['nullable', Rule::in([...array_keys(ImmigrationEmployer::PRIORITIES), 'none'])],
+            'view' => ['nullable', Rule::in(['archived', 'documents', 'files', 'edit'])],
+        ]);
+        $search = $filters['search'] ?? '';
+        $stage = $filters['stage'] ?? null;
+        $priority = $filters['priority'] ?? null;
+        $view = $filters['view'] ?? null;
+        $profile = $employer === null ? null : (clone $query)
+            ->withExists(['portalAccount' => fn (Builder $account) => $account->withTrashed()])->findOrFail($employer);
         $cases = ImmigrationJobCheck::query();
+        $files = $this->documents($user);
+        $counts = $profile ? null : $this->directoryCounts();
 
         return inertia('portal/immigration/EmployerDirectory', [
             'employer' => $profile,
             'employers' => $profile ? null : $query
-                ->select('id', 'legal_name', 'trading_name', 'employer_identifier', 'stage', 'accreditation_expires_on', 'updated_at', 'contact_email', 'portal_requested_at')
-                ->withExists('portalAccount')
+                ->select('id', 'legal_name', 'trading_name', 'employer_identifier', 'stage', 'priority', 'referred_to',
+                    'updated_by', 'update_summary', 'archived_at', 'updated_at', 'contact_email', 'portal_requested_at')
+                ->with(['referrer:id,name', 'updater:id,name'])
+                ->withExists(['portalAccount' => fn (Builder $account) => $account->withTrashed()])
                 ->selectSub($cases->selectRaw('count(*)')->whereColumn('employer_id', 'immigration_employers.id'), 'job_checks_count')
-                ->selectSub(ImmigrationEmployerDocument::query()->selectRaw('count(*)')->where('category', 'accreditation')
+                ->selectSub((clone $files)->selectRaw('count(*)')->whereColumn('employer_id', 'immigration_employers.id'), 'file_count')
+                ->selectSub((clone $files)->selectRaw('count(*)')->where('category', 'accreditation')
                     ->whereNull('job_check_id')->whereColumn('employer_id', 'immigration_employers.id'), 'accreditation_document_count')
+                ->when($view === 'archived', fn (Builder $records) => $records->whereNotNull('archived_at'),
+                    fn (Builder $records) => $records->whereNull('archived_at'))
+                ->when($stage, fn (Builder $records) => $records->where('stage', $stage))
+                ->when($priority, fn (Builder $records) => $priority === 'none'
+                    ? $records->whereNull('priority') : $records->where('priority', $priority))
                 ->when($search !== '', fn (Builder $employers) => $employers->where(function (Builder $matches) use ($search) {
                     $term = '%'.$search.'%';
                     $matches->where('legal_name', 'like', $term)
@@ -54,13 +76,79 @@ class ImmigrationEmployerController extends Controller
                 ->latest('id')->paginate(25) : null,
             'documents' => $profile ? $this->documents($user)->where('employer_id', $profile->id)
                 ->whereNull('job_check_id')->latest('id')->get() : [],
+            'fileHistory' => $profile && $view === 'files' ? (clone $files)->where('employer_id', $profile->id)
+                ->latest('id')->paginate(25)->withQueryString() : null,
             'search' => $search,
+            'stageFilter' => $stage,
+            'priorityFilter' => $priority,
+            'directoryView' => $view,
+            'directoryCounts' => $counts,
+            'priorities' => ImmigrationEmployer::PRIORITIES,
+            'referralStaff' => ! $profile && $canManage ? $this->assignableStaff()->orderBy('name')->get(['id', 'name']) : [],
             'canManage' => $canManage,
-            'employerStages' => ImmigrationEmployer::STAGES + ImmigrationEmployer::LEGACY_STAGES,
+            'employerStages' => $stages,
             'employerStageOptions' => ImmigrationEmployer::stageOptions($profile?->stage),
             'jobStages' => ImmigrationJobCheck::STAGES,
             'categories' => ImmigrationEmployerDocument::CATEGORIES,
         ]);
+    }
+
+    private function directoryCounts(): array
+    {
+        $rows = ImmigrationEmployer::query()->whereNull('archived_at')
+            ->selectRaw('stage, priority, count(*) as total')->groupBy('stage', 'priority')->get();
+        $stages = array_fill_keys(array_keys(ImmigrationEmployer::STAGES), 0);
+        $priorities = array_fill_keys([...array_keys(ImmigrationEmployer::PRIORITIES), 'none'], 0);
+        foreach ($rows as $row) {
+            $stage = $row->stage ?? 'unstaged';
+            $stages[$stage] = ($stages[$stage] ?? 0) + (int) $row->total;
+            $priorities[$row->priority ?? 'none'] += (int) $row->total;
+        }
+
+        return ['stages' => $stages, 'priorities' => $priorities, 'total' => array_sum($stages)];
+    }
+
+    public function assignEmployer(Request $request, int $employer)
+    {
+        $user = $this->staff($request);
+        abort_unless($this->canManage($user), 403);
+        $data = $request->validate([
+            'referred_to' => ['present', 'nullable', 'integer', Rule::exists('users', 'id')->where('is_active', true)
+                ->whereIn('role', self::ASSIGNEE_ROLES)->whereNull('deleted_at')],
+            'expected_referred_to' => ['present', 'nullable', 'integer'],
+        ]);
+
+        DB::transaction(function () use ($data, $employer, $user) {
+            $record = ImmigrationEmployer::whereNull('archived_at')->lockForUpdate()->findOrFail($employer);
+            if ((int) $record->referred_to !== (int) $data['expected_referred_to']) {
+                throw ValidationException::withMessages([
+                    'referred_to' => 'The referral changed. Refresh the list before assigning it again.',
+                ]);
+            }
+            $record->forceFill(['referred_to' => $data['referred_to'], 'updated_by' => $user->id,
+                'update_summary' => $data['referred_to'] ? 'Employer referred' : 'Employer referral cleared'])->save();
+        });
+
+        return back()->with('success', 'Employer referral updated.');
+    }
+
+    public function setEmployerArchive(Request $request, int $employer)
+    {
+        $user = $this->staff($request);
+        abort_unless($this->canManage($user), 403);
+        $archive = $request->validate(['archived' => ['required', 'boolean']])['archived'];
+        DB::transaction(function () use ($employer, $archive, $user) {
+            $record = ImmigrationEmployer::lockForUpdate()->findOrFail($employer);
+            if ((bool) $record->archived_at !== (bool) $archive) {
+                $record->forceFill([
+                    'archived_at' => $archive ? now() : null,
+                    'updated_by' => $user->id,
+                    'update_summary' => $archive ? 'Employer archived' : 'Employer restored',
+                ])->save();
+            }
+        });
+
+        return back()->with('success', $archive ? 'Employer archived.' : 'Employer restored.');
     }
 
     public function documentIndex(Request $request, string $section)
@@ -135,7 +223,7 @@ class ImmigrationEmployerController extends Controller
                     'original_name' => mb_strcut($original, 0, 255),
                     'storage_path' => $path,
                 ]);
-                $employer->touch();
+                $employer->forceFill(['updated_by' => $request->user()->id, 'update_summary' => 'Document added'])->touch();
                 ActivityLog::record('immigration_employer.document_uploaded', ['properties' => [
                     'employer_id' => $employer->id, 'job_check_id' => $case?->id,
                     'document_id' => $record->id, 'category' => $record->category,
@@ -204,7 +292,8 @@ class ImmigrationEmployerController extends Controller
 
         $data = $request->validate($this->employerRules());
         $data['stage'] ??= ImmigrationEmployer::INITIAL_STAGE;
-        ImmigrationEmployer::create($data);
+        $record = new ImmigrationEmployer($data);
+        $record->forceFill(['updated_by' => $user->id, 'update_summary' => 'Employer added'])->save();
 
         return back()->with('success', 'Employer added.');
     }
@@ -221,6 +310,10 @@ class ImmigrationEmployerController extends Controller
                     'properties' => ['employer_id' => $record->id],
                     'changes' => ['stage' => ['from' => $record->getOriginal('stage'), 'to' => $record->stage]],
                 ]);
+            }
+            if ($record->isDirty()) {
+                $record->forceFill(['updated_by' => $request->user()->id,
+                    'update_summary' => $record->isDirty('stage') ? 'Employer stage updated' : 'Employer details updated']);
             }
             $record->save();
         });
@@ -246,6 +339,7 @@ class ImmigrationEmployerController extends Controller
             'contact_name' => ['nullable', 'string', 'max:255'],
             'contact_email' => ['nullable', 'email', 'max:255'],
             'stage' => ['nullable', Rule::in(array_keys(ImmigrationEmployer::stageOptions($employer?->stage)))],
+            'priority' => ['nullable', Rule::in(array_keys(ImmigrationEmployer::PRIORITIES))],
             'internal_notes' => ['nullable', 'string', 'max:10000'],
         ];
     }

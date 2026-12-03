@@ -21,6 +21,20 @@ use Inertia\Inertia;
 
 class EmployerPortalController extends Controller
 {
+    public function track(Request $request, int $employer)
+    {
+        $user = $request->user();
+        if ($user->role === User::ROLE_EMPLOYER) {
+            abort_unless($user->is_active && (int) $user->immigration_employer_id === $employer, 404);
+
+            return to_route('employer-portal.dashboard');
+        }
+
+        $this->staff($request);
+
+        return to_route('portal.immigration.employers.show', $employer);
+    }
+
     public function requestAccess(Request $request, int $employer)
     {
         $this->staff($request);
@@ -31,7 +45,8 @@ class EmployerPortalController extends Controller
                 throw ValidationException::withMessages(['error' => 'Portal access has already been requested or created.']);
             }
 
-            $record->forceFill(['portal_requested_at' => now(), 'portal_requested_by' => $request->user()->id])->save();
+            $record->forceFill(['portal_requested_at' => now(), 'portal_requested_by' => $request->user()->id,
+                'updated_by' => $request->user()->id, 'update_summary' => 'Portal access requested'])->save();
             ActivityLog::record('immigration_employer.portal_requested', ['properties' => ['employer_id' => $record->id]]);
         });
 
