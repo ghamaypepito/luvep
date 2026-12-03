@@ -3,12 +3,18 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class ImmigrationEmployer extends Model
 {
     public const INITIAL_STAGE = 'for_assessment';
+
+    public const PRIORITIES = [
+        'urgent' => 'Urgent', 'high' => 'High', 'medium' => 'Medium',
+        'low' => 'Low', 'done' => 'Done',
+    ];
 
     public const STAGES = [
         self::INITIAL_STAGE => 'For Assessment',
@@ -39,12 +45,22 @@ class ImmigrationEmployer extends Model
     protected $fillable = [
         'legal_name', 'trading_name', 'employer_identifier', 'business_activity',
         'accreditation_type', 'accreditation_expires_on', 'approved_positions',
-        'contact_name', 'contact_email', 'stage', 'internal_notes',
+        'contact_name', 'contact_email', 'stage', 'internal_notes', 'priority',
     ];
 
     protected function casts(): array
     {
-        return ['accreditation_expires_on' => 'date:Y-m-d'];
+        return ['accreditation_expires_on' => 'date:Y-m-d', 'archived_at' => 'datetime'];
+    }
+
+    public function referrer(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'referred_to');
+    }
+
+    public function updater(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'updated_by');
     }
 
     public function jobChecks(): HasMany

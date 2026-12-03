@@ -960,6 +960,7 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/admin/portal-invitations/employers/{employer}/generate', [$employerPortal, 'generate'])->whereNumber('employer');
     });
     Route::get('/portal/employer/dashboard', [$employerPortal, 'dashboard'])->name('employer-portal.dashboard');
+    Route::get('/portal/employer/track/{employer}', [$employerPortal, 'track'])->whereNumber('employer')->name('employer-portal.track');
     Route::post('/portal/employer/password', [$employerPortal, 'changePassword'])->name('employer-portal.password');
     Route::get('/portal/employer/engagements/{pack}/{document}', [$employerPortal, 'engagementPdf'])
         ->whereNumber('pack')->whereIn('document', ['agreement', 'invoice', 'signed'])->name('employer-portal.engagement.pdf');
@@ -2133,6 +2134,8 @@ Route::middleware(['auth'])->group(function () {
             $employerCases = \App\Http\Controllers\Portal\ImmigrationEmployerController::class;
             Route::get('/employers', [$employerCases, 'directory'])->name('employers.index');
             Route::get('/employers/{employer}', [$employerCases, 'directory'])->whereNumber('employer')->name('employers.show');
+            Route::patch('/employers/{employer}/referral', [$employerCases, 'assignEmployer'])->whereNumber('employer')->name('employers.referral');
+            Route::patch('/employers/{employer}/archive', [$employerCases, 'setEmployerArchive'])->whereNumber('employer')->name('employers.archive');
             Route::post('/employers/{employer}/request-access', [\App\Http\Controllers\Immigration\EmployerPortalController::class, 'requestAccess'])
                 ->whereNumber('employer')->name('employers.request-access');
             Route::get('/employers/job-checks', [$employerCases, 'index'])->name('employers.job-checks');
