@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Portal;
 
 use App\Http\Controllers\Controller;
+use App\Http\Controllers\Portal\Accommodation\PropertyRecordsController;
 use App\Models\Property;
 use App\Models\PropertyImage;
 use App\Models\Tenant;
@@ -167,6 +168,7 @@ class PropertyController extends Controller
             'canVerifyRooms' => request()->user()?->is_active && (request()->user()->isAdmin() || request()->user()->role === 'accommodation')
                 && ! request()->attributes->has('user_view_actor') && $property->is_active,
             'activity' => [],
+            'canViewPropertyRecords' => PropertyRecordsController::canAccess(request()),
         ]);
     }
 
@@ -291,7 +293,7 @@ class PropertyController extends Controller
         }
 
         try {
-            DB::transaction(fn () => $property->delete());
+            DB::transaction(fn () => Property::whereKey($property->id)->lockForUpdate()->firstOrFail()->delete());
         } catch (\DomainException $e) {
             return redirect()->back()->with('error', $e->getMessage());
         } catch (QueryException $e) {

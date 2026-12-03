@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Head, Link } from "@inertiajs/react";
+import PropertyRecords from '@/components/accommodation/PropertyRecords';
 import RoomVerification from '@/components/accommodation/RoomVerification';
 import {
     ArrowLeft, Pencil, Home, Users, Activity, MapPin, Wallet, Plug,
@@ -48,12 +49,13 @@ function Card({ title, icon, internal = false, children }) {
     );
 }
 
-export default function PropertyDetail({ property, tenants = [], historicalTenants = [], roomSummary = null, canVerifyRooms = false }) {
+export default function PropertyDetail({ property, tenants = [], historicalTenants = [], roomSummary = null, canVerifyRooms = false, canViewPropertyRecords = false }) {
     const [tab, setTab] = useState("overview");
     const tabs = [
         { key: "overview", label: "Overview", icon: <Home size={16} /> },
         { key: "tenants", label: "Tenants", icon: <Users size={16} /> },
         { key: "activity", label: "Activity", icon: <Activity size={16} /> },
+        ...(canViewPropertyRecords ? [{ key: "property-details", label: "Property Details", icon: <FileText size={16} /> }] : []),
     ];
 
     return (
@@ -126,6 +128,8 @@ export default function PropertyDetail({ property, tenants = [], historicalTenan
                     </button>
                 ))}
             </div>
+
+            {tab === "property-details" && <PropertyRecords key={property.id} propertyId={property.id} />}
 
             {/* Overview */}
             {tab === "overview" && (
