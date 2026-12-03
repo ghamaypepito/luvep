@@ -37,11 +37,15 @@ class ImmigrationEmployerController extends Controller
             'stage' => ['nullable', Rule::in(array_keys($stages))],
             'priority' => ['nullable', Rule::in([...array_keys(ImmigrationEmployer::PRIORITIES), 'none'])],
             'view' => ['nullable', Rule::in(['archived', 'documents', 'files', 'edit'])],
+            'sort' => ['nullable', Rule::in(['employer', 'stage', 'updated'])],
+            'direction' => ['nullable', Rule::in(['asc', 'desc'])],
         ]);
         $search = $filters['search'] ?? '';
         $stage = $filters['stage'] ?? null;
         $priority = $filters['priority'] ?? null;
         $view = $filters['view'] ?? null;
+        $sort = $filters['sort'] ?? 'employer';
+        $direction = $filters['direction'] ?? 'asc';
         $profile = $employer === null ? null : (clone $query)
             ->withExists(['portalAccount' => fn (Builder $account) => $account->withTrashed()])->findOrFail($employer);
         $cases = ImmigrationJobCheck::query();
@@ -57,8 +61,6 @@ class ImmigrationEmployerController extends Controller
                 ->withExists(['portalAccount' => fn (Builder $account) => $account->withTrashed()])
                 ->selectSub($cases->selectRaw('count(*)')->whereColumn('employer_id', 'immigration_employers.id'), 'job_checks_count')
                 ->selectSub((clone $files)->selectRaw('count(*)')->whereColumn('employer_id', 'immigration_employers.id'), 'file_count')
-                ->selectSub((clone $files)->selectRaw('count(*)')->where('category', 'accreditation')
-                    ->whereNull('job_check_id')->whereColumn('employer_id', 'immigration_employers.id'), 'accreditation_document_count')
                 ->when($view === 'archived', fn (Builder $records) => $records->whereNotNull('archived_at'),
                     fn (Builder $records) => $records->whereNull('archived_at'))
                 ->when($stage, fn (Builder $records) => $records->where('stage', $stage))
@@ -70,7 +72,8 @@ class ImmigrationEmployerController extends Controller
                         ->orWhere('trading_name', 'like', $term)
                         ->orWhere('employer_identifier', 'like', $term);
                 }))
-                ->orderBy('legal_name')->orderBy('id')->paginate(25)->withQueryString(),
+                ->tap(fn (Builder $records) => $this->sortDirectory($records, $sort, $direction, array_keys($stages)))
+                ->paginate(25)->withQueryString(),
             'jobChecks' => $profile ? ImmigrationJobCheck::where('employer_id', $profile->id)
                 ->select('id', 'role_title', 'stage', 'assigned_to')->with('assignee:id,name')
                 ->latest('id')->paginate(25) : null,
@@ -82,6 +85,8 @@ class ImmigrationEmployerController extends Controller
             'stageFilter' => $stage,
             'priorityFilter' => $priority,
             'directoryView' => $view,
+            'sortColumn' => $sort,
+            'sortDirection' => $direction,
             'directoryCounts' => $counts,
             'priorities' => ImmigrationEmployer::PRIORITIES,
             'referralStaff' => ! $profile && $canManage ? $this->assignableStaff()->orderBy('name')->get(['id', 'name']) : [],
@@ -91,6 +96,25 @@ class ImmigrationEmployerController extends Controller
             'jobStages' => ImmigrationJobCheck::STAGES,
             'categories' => ImmigrationEmployerDocument::CATEGORIES,
         ]);
+    }
+
+    private function sortDirectory(Builder $records, string $sort, string $direction, array $stages): void
+    {
+        if ($sort === 'employer') {
+            $records->orderBy('legal_name', $direction)->orderBy('id');
+
+            return;
+        }
+
+        if ($sort === 'stage') {
+            $positions = implode(' ', array_map(fn (int $index) => 'WHEN ? THEN '.$index, array_keys($stages)));
+            $unstaged = $direction === 'asc' ? count($stages) : -1;
+            $records->orderByRaw("CASE stage {$positions} ELSE ? END {$direction}", [...$stages, $unstaged]);
+        } else {
+            $records->orderByRaw('CASE WHEN updated_at IS NULL THEN 1 ELSE 0 END')->orderBy('updated_at', $direction);
+        }
+
+        $records->orderBy('legal_name')->orderBy('id');
     }
 
     private function directoryCounts(): array

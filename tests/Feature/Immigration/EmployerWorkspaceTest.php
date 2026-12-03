@@ -139,6 +139,40 @@ class EmployerWorkspaceTest extends TestCase
         $this->actingAs($manager)->get($address)->assertRedirect(self::PATH.'/'.$first->id);
     }
 
+    public function test_directory_sorts_by_name_workflow_stage_and_update_date_in_both_directions(): void
+    {
+        $this->withoutVite();
+        $this->actingAs(User::factory()->create(['role' => 'immigration_manager']));
+        $alpha = $this->employer('Alpha')->forceFill(['stage' => 'withdrawn', 'updated_at' => '2026-11-25 09:00:00']);
+        $bravo = $this->employer('Bravo')->forceFill(['stage' => 'for_assessment', 'updated_at' => '2026-11-24 09:00:00']);
+        $charlie = $this->employer('Charlie')->forceFill(['stage' => 'endorsed', 'updated_at' => '2026-11-26 09:00:00']);
+        $delta = $this->employer('Delta')->forceFill(['stage' => null, 'updated_at' => '2026-11-23 09:00:00']);
+        foreach ([$alpha, $bravo, $charlie, $delta] as $employer) {
+            $employer->save();
+        }
+
+        foreach ([
+            ['employer', 'asc', [$alpha, $bravo, $charlie, $delta]],
+            ['employer', 'desc', [$delta, $charlie, $bravo, $alpha]],
+            ['stage', 'asc', [$bravo, $charlie, $alpha, $delta]],
+            ['stage', 'desc', [$alpha, $charlie, $bravo, $delta]],
+            ['updated', 'asc', [$delta, $bravo, $alpha, $charlie]],
+            ['updated', 'desc', [$charlie, $alpha, $bravo, $delta]],
+        ] as [$column, $direction, $expected]) {
+            $this->get(self::PATH."?sort={$column}&direction={$direction}")->assertOk()
+                ->assertInertia(function (Assert $page) use ($column, $direction, $expected) {
+                    $page->where('sortColumn', $column)->where('sortDirection', $direction)
+                        ->has('employers.data', count($expected))
+                        ->missing('employers.data.0.accreditation_document_count');
+                    foreach ($expected as $position => $employer) {
+                        $page->where("employers.data.{$position}.id", $employer->id);
+                    }
+                });
+        }
+        $this->getJson(self::PATH.'?sort=priority&direction=sideways')->assertUnprocessable()
+            ->assertJsonValidationErrors(['sort', 'direction']);
+    }
+
     public function test_employer_and_job_files_remain_private_in_lists_downloads_and_uploads(): void
     {
         $this->withoutVite();
