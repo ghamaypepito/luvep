@@ -1,0 +1,30 @@
+name: Verify Employer directory
+on:
+  push:
+    branches: [codex/verify-employer-directory]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist --no-progress
+      - name: Run Employer PHP regression tests
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          php vendor/bin/phpunit --filter 'Employer(JobCheck|Workspace|Portal|EngagementDocuments)Test'
+      - run: npm ci
+      - run: node tests/Frontend/employer-job-checks.cjs
+      - run: npm run build
