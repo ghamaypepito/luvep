@@ -1,0 +1,59 @@
+name: Verify staging Case invoice delivery
+on:
+  push:
+    branches: [codex/staging-ntgwxn-invoice-proof]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      INVOICE_QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Wait for the exact staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 47035401273 --exit-status --interval 10
+      - name: Install the browser
+        run: |
+          mkdir -p /tmp/invoice-browser
+          cd /tmp/invoice-browser
+          npm install --no-save --package-lock=false @playwright/test@1.59.1
+          npx playwright install --with-deps chromium
+          ln -s /tmp/invoice-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify the browser flow and staging mail log
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          fixture_cmd=$(mktemp)
+          cat > "$fixture_cmd" <<'BASH'
+          set -euo pipefail
+          case "$1" in setup|cleanup|audit) ;; *) exit 1;; esac
+          [[ "$INVOICE_QA_RUN" =~ ^[0-9]+-[0-9]+$ ]]
+          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 \
+            "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+            "cd /var/www/epathways-staging && INVOICE_QA_MODE=$1 INVOICE_QA_RUN=$INVOICE_QA_RUN php" \
+            < .github/staging-tests/case-invoice-delivery.php
+          BASH
+          cleanup() {
+            status=$?
+            rm -f -- "$fixture"
+            bash "$fixture_cmd" cleanup || status=1
+            rm -f -- "$fixture_cmd"
+            exit "$status"
+          }
+          trap cleanup EXIT
+          bash "$fixture_cmd" setup > "$fixture"
+          node .github/staging-tests/case-invoice-delivery.mjs "$fixture" "$fixture_cmd"

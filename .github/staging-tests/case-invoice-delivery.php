@@ -1,0 +1,119 @@
+<?php
+
+use App\Models\CaseInvoiceDraft;
+use App\Models\FinanceReceivable;
+use App\Models\Lead;
+use App\Models\LeadDocument;
+use App\Models\MessageLog;
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+
+if (realpath(getcwd()) !== '/var/www/epathways-staging') {
+    exit(1);
+}
+require 'vendor/autoload.php';
+$app = require 'bootstrap/app.php';
+$app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+$origin = 'https://staging.epathways.co.nz';
+$run = getenv('INVOICE_QA_RUN');
+$mode = getenv('INVOICE_QA_MODE');
+if (rtrim((string) config('app.url'), '/') !== $origin
+    || DB::connection()->getDatabaseName() !== 'epathways_staging'
+    || ! preg_match('/^\d+-\d+$/D', $run ?: '')
+    || ! Schema::hasColumns('case_invoice_drafts', ['client_name', 'pdf', 'sent_at'])
+    || ! DB::table('migrations')->where('migration', '2026_12_03_120000_create_case_invoice_drafts')->exists()) {
+    fwrite(STDERR, "Could not verify staging database and invoice migration.\n");
+    exit(1);
+}
+
+$recipient = 'xyrken@gmail.com';
+$first = 'STAGING QA Invoice';
+$last = "NTGWXN {$run}";
+$staffEmail = "qa-invoice-staff-{$run}@example.test";
+$number = 'INV-QA-NTGWXN-'.strtr($run, '0123456789', 'ABCDEFGHIJ');
+$leadQuery = fn () => Lead::where('first_name', $first)->where('last_name', $last)->where('email', $recipient);
+$lead = $leadQuery()->first();
+
+try {
+    if ($mode === 'setup') {
+        if ($lead || User::withTrashed()->where('email', $staffEmail)->exists()) {
+            throw new RuntimeException('Fixture already exists.');
+        }
+
+        $password = Str::random(48);
+        $lead = DB::transaction(function () use ($first, $last, $recipient, $staffEmail, $password) {
+            User::withoutEvents(fn () => User::create([
+                'name' => 'Staging Invoice QA', 'email' => $staffEmail, 'password' => $password,
+                'role' => 'immigration_manager', 'is_active' => true,
+            ]));
+
+            return Lead::withoutEvents(fn () => Lead::create([
+                'first_name' => $first, 'last_name' => $last, 'email' => $recipient,
+                'is_immigration_case' => true, 'tracking_code' => 'QA-'.Str::upper(Str::random(10)),
+            ]));
+        });
+        echo json_encode([
+            'origin' => $origin, 'leadId' => $lead->id, 'name' => $first.' '.$last,
+            'email' => $staffEmail, 'password' => $password, 'recipient' => $recipient, 'number' => $number,
+        ], JSON_THROW_ON_ERROR);
+        exit;
+    }
+
+    if ($mode === 'cleanup') {
+        User::where('email', $staffEmail)->first()?->forceFill([
+            'is_active' => false, 'remember_token' => null, 'password' => Str::random(56),
+        ])->saveQuietly();
+        if ($lead) {
+            $pending = MessageLog::where('recipient_id', $lead->id)->where('recipient_address', $recipient)
+                ->where('status', MessageLog::STATUS_QUEUED)->exists();
+            if ($pending) {
+                fwrite(STDERR, "A test email is still queued. Kept its invoice attachment available for the worker.\n");
+                exit(1);
+            }
+            $documents = LeadDocument::where('lead_id', $lead->id)->where('invoice_number', $number)->get();
+            DB::transaction(function () use ($lead, $documents) {
+                FinanceReceivable::where('lead_id', $lead->id)->whereIn('invoice_document_id', $documents->modelKeys())->delete();
+                foreach ($documents as $document) {
+                    $document->deleteQuietly();
+                }
+                $lead->forceDeleteQuietly();
+            });
+            foreach ($documents as $document) {
+                $path = $document->file_path;
+                if (str_starts_with($path, "lead-documents/{$lead->id}/")) {
+                    Storage::disk('local')->delete($path);
+                }
+            }
+        }
+        echo "Synthetic case removed and temporary staff credentials disabled.\n";
+        exit;
+    }
+
+    if ($mode !== 'audit' || ! $lead) {
+        throw new RuntimeException('Invalid audit or missing synthetic fixture.');
+    }
+    $docs = LeadDocument::where('lead_id', $lead->id)->where('invoice_number', $number)->get();
+    $drafts = CaseInvoiceDraft::where('lead_id', $lead->id)->get();
+    $logs = MessageLog::where('recipient_type', 'lead')->where('recipient_id', $lead->id)->get();
+    $invoice = $docs->first();
+
+    echo json_encode([
+        'migrated' => true,
+        'number' => $number,
+        'drafts' => $drafts->whereNull('sent_at')->count(),
+        'issued' => $docs->count(),
+        'receivables' => FinanceReceivable::where('lead_id', $lead->id)->count(),
+        'emails' => $logs->where('channel', MessageLog::CHANNEL_EMAIL)->count(),
+        'statuses' => $logs->where('channel', MessageLog::CHANNEL_EMAIL)->pluck('status')->values(),
+        'recipients' => $logs->where('channel', MessageLog::CHANNEL_EMAIL)->pluck('recipient_address')->values(),
+        'total' => $invoice?->invoice_total,
+        'pdfHash' => $invoice && Storage::disk('local')->exists($invoice->file_path)
+            ? hash('sha256', Storage::disk('local')->get($invoice->file_path)) : null,
+    ], JSON_THROW_ON_ERROR);
+} catch (Throwable $exception) {
+    fwrite(STDERR, 'Invoice staging fixture failed in '.$mode.' ('.$exception::class.").\n");
+    exit(1);
+}
