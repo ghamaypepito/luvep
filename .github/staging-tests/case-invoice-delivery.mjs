@@ -89,6 +89,14 @@ try {
     await review();
     await expect(button('Confirm & Email')).toBeEnabled({ timeout: 15000 });
     const dialog = page.getByRole('dialog', { name: 'Verify & Email' });
+    const box = await dialog.boundingBox();
+    assert.ok(box);
+    // Use the PDF viewer controls to keep payment details below the visible area.
+    await page.mouse.click(box.x + 32, box.y + 133);
+    for (let i = 0; i < 5; i += 1) {
+        await page.mouse.click(box.x + 425, box.y + 133);
+    }
+    await page.mouse.move(box.x + 10, box.y + 20);
     await dialog.screenshot({ path: 'proof/TKT-NTGWXN-02-Verify-and-Email-review.png', animations: 'disabled' });
     await button('Cancel').click();
     await expect(dialog).toHaveCount(0);
