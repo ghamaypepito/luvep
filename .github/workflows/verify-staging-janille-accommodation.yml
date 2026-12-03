@@ -37,7 +37,6 @@ jobs:
           set -euo pipefail
           umask 077
           fixture=$(mktemp)
-          tunnel=
           run_fixture() {
             ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$@" \
               "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
@@ -46,24 +45,44 @@ jobs:
           }
           cleanup() {
             status=$?
-            if [[ -n "$tunnel" ]]; then kill "$tunnel" 2>/dev/null || true; fi
             rm -f -- "$fixture"
             mode=cleanup run_fixture || status=1
             exit "$status"
           }
           trap cleanup EXIT
           mode=setup run_fixture > "$fixture"
-          mode=serve run_fixture -o ExitOnForwardFailure=yes -L 18643:127.0.0.1:18643 > /tmp/accommodation-server.log 2>&1 &
-          tunnel=$!
-          for retry in {1..20}; do
-            if curl -fsS -o /dev/null http://127.0.0.1:18643/login; then break; fi
+          mode=verify-schedule run_fixture
+          node .github/staging-tests/janille-accommodation.mjs "$fixture"
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: |
+          rm node_modules
+          npm ci
+          npm install --no-save --package-lock=false @playwright/test@1.59.1
+          npm run build
+      - name: Capture payment editor screens from the staging build in isolation
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          export APP_ENV=local APP_URL=http://127.0.0.1:18643 DB_CONNECTION=sqlite
+          export DB_DATABASE="$(mktemp)"
+          export SESSION_DRIVER=file MAIL_MAILER=array QUEUE_CONNECTION=sync
+          export APP_KEY="$(php artisan key:generate --show)"
+          php artisan migrate --force >/dev/null
+          php .github/staging-tests/janille-local.php > "$fixture"
+          php artisan serve --host=127.0.0.1 --port=18643 >/tmp/janille-local-app.log 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; rm -f -- "$fixture" "$DB_DATABASE"' EXIT
+          for retry in {1..15}; do
+            if curl -fsS -o /dev/null "$APP_URL/login"; then break; fi
             sleep 1
           done
-          set +e
-          node .github/staging-tests/janille-accommodation.mjs "$fixture"
-          result=$?
-          if (( result != 0 )); then grep -Ei 'listening|development server|open failed|bind:|php (fatal|warning)|accommodation staging fixture failed|denied' /tmp/accommodation-server.log | head -n 12 || true; fi
-          exit "$result"
+          node .github/staging-tests/janille-accommodation.mjs "$fixture" preview
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

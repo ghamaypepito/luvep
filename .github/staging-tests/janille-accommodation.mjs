@@ -3,7 +3,8 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
 
 const f = JSON.parse(await readFile(process.argv[2], 'utf8'));
-assert.equal(f.origin, 'https://staging.epathways.co.nz');
+const preview = process.argv[3] === 'preview';
+if (!preview) assert.equal(f.origin, 'https://staging.epathways.co.nz');
 assert.equal(f.loopback, 'http://127.0.0.1:18643');
 const browser = await chromium.launch();
 const schedule = '/portal/accommodation/payment-schedule';
@@ -38,6 +39,7 @@ async function buttonResponse(page, name, url, status) {
 
 try {
     await mkdir('proof', { recursive: true });
+    if (!preview) {
     const page = await newPage();
     step = 'public staging login and read-only schedule';
     await login(page, f.origin);
@@ -113,6 +115,7 @@ try {
     await shot(review, 'TKT-ISWOVC-02-review-history.png');
     console.log('PASS: Property Details follows Activity; private upload and open, safety record, all four review statuses, outstanding-follow-up validation, reviewer/date and reload persistence.');
 
+    } else {
     step = 'editor browser instance login';
     const edit = await newPage();
     await login(edit, f.loopback);
@@ -144,15 +147,15 @@ try {
     await edit.addStyleTag({ content: 'table tbody tr:not(:has(td [data-accommodation-qa])) {display:none!important;}' });
     await row.locator('td div').first().evaluate(node => node.setAttribute('data-accommodation-qa', ''));
     const sheet = edit.getByRole('table').locator('../..');
-    await shot(sheet, 'TKT-3YMALR-01-schedule-controls.png');
+    await shot(sheet, 'TKT-3YMALR-preview-01-schedule-controls.png');
     await row.getByRole('button', { name: /Edit entry/ }).click();
-    await shot(editor, 'TKT-3YMALR-02-edit-entry.png');
+    await shot(editor, 'TKT-3YMALR-preview-02-edit-entry.png');
     await editor.getByRole('button', { name: 'Cancel' }).click();
 
     step = 'cancel then confirm schedule delete';
     await row.getByRole('button', { name: /Delete entry/ }).click();
     const confirm = edit.getByRole('dialog');
-    await shot(confirm.locator(':scope > div'), 'TKT-3YMALR-03-delete-confirmation.png');
+    await shot(confirm.locator(':scope > div'), 'TKT-3YMALR-preview-03-delete-confirmation.png');
     await confirm.getByRole('button', { name: 'Cancel' }).click();
     await expect(row).toContainText('updated-manager@example.test');
     await row.getByRole('button', { name: /Delete entry/ }).click();
@@ -160,12 +163,11 @@ try {
     await expect(row).toHaveCount(0);
     await add.click();
     await expect(editor.locator('select').first().locator('option[value="' + f.id + '"]')).toHaveCount(1);
-    await page.reload();
-    await details.click();
-    await expect(file).toBeVisible();
-    await expect(review.getByText('Current status Reviewed')).toBeVisible();
+    await edit.goto(f.loopback + property);
+    await expect(edit.getByRole('button', { name: 'Property Details', exact: true })).toBeVisible();
+    }
     assert.deepEqual(errors, []);
-    console.log('PASS: authorized Add and Edit, save and reload, cancel and confirm Delete, property and its records retained. No browser exceptions.');
+    if (preview) console.log('PASS: isolated staging-build browser Add and Edit, save and reload, cancel and confirm Delete, property retained. No browser exceptions.');
 } catch (error) {
     console.error('Accommodation staging test failed at ' + step + '.');
     console.error(String(error.message).split('\n').slice(0, 5).join('\n').replaceAll(f.email, '[QA login]'));

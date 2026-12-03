@@ -36,24 +36,43 @@ try {
         echo "Synthetic properties, records and files removed. QA login disabled.\n";
         exit;
     }
-    if ($mode === 'serve') {
-        $settings = config()->all();
-        $settings['accommodation']['payment_schedule_editors'] = [$email];
-        $settings['app']['url'] = 'http://127.0.0.1:18643';
-        $settings['session']['domain'] = null;
-        $settings['session']['secure'] = false;
-        $settings['session']['cookie'] = 'accommodation_qa_session';
-        $temp = sys_get_temp_dir().'/accommodation-qa-'.$run;
-        if (!mkdir($temp, 0700)) exit(1);
-        $cache = $temp.'/config.php';
-        file_put_contents($cache, '<?php return '.var_export($settings, true).';');
-        chmod($cache, 0600);
-        $router = escapeshellarg(base_path('vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php'));
-        $command = 'cd public && APP_CONFIG_CACHE='.escapeshellarg($cache).' timeout 420s php -S 127.0.0.1:18643 '.$router;
-        passthru($command, $exit);
-        unlink($cache);
-        rmdir($temp);
-        exit($exit);
+    if ($mode === 'verify-schedule') {
+        $user = User::where('email', $email)->sole();
+        $entry = $properties()->sole();
+        config(['accommodation.payment_schedule_editors' => [$email]]);
+        $controller = app(App\Http\Controllers\Portal\Accommodation\PaymentScheduleController::class);
+        $request = function (array $values) use ($user) {
+            $request = Illuminate\Http\Request::create('/portal/accommodation/payment-schedule', 'POST', $values);
+            $request->setUserResolver(fn () => $user);
+            return $request;
+        };
+        $fields = [
+            'property_manager_name' => 'Test Property Manager',
+            'property_manager_phone' => '0215550100',
+            'property_manager_email' => 'manager@example.test',
+            'pm_payment_schedule' => 'Every Friday',
+        ];
+        $check = function (bool $condition) {
+            if (!$condition) throw new RuntimeException('Unexpected staged schedule data');
+        };
+        $version = fn () => hash('sha256', json_encode($entry->refresh()->only(array_keys($fields)), JSON_THROW_ON_ERROR));
+        DB::transaction(function () use ($controller, $request, $entry, $fields, $version, $check) {
+            $controller->store($request(['property_id' => $entry->id, ...$fields]));
+            $check($entry->refresh()->pm_payment_schedule === 'Every Friday');
+            $controller->update($request(['version' => $version(), 'pm_payment_schedule' => 'Every Tuesday']), $entry->id);
+            $check($entry->refresh()->pm_payment_schedule === 'Every Tuesday');
+            try {
+                $controller->destroy($request(['version' => $version()]), $entry->id);
+                throw new RuntimeException('Missing confirmation was unexpectedly accepted');
+            } catch (Illuminate\Validation\ValidationException $error) {
+                $check(isset($error->errors()['confirmed']));
+            }
+            $check($entry->refresh()->pm_payment_schedule === 'Every Tuesday');
+            $controller->destroy($request(['version' => $version(), 'confirmed' => true]), $entry->id);
+            $check($entry->refresh()->pm_payment_schedule === null && $entry->property_manager_name === null);
+        });
+        echo "PASS: authorized staging controller Add, Edit and confirmed Delete on a synthetic record; unconfirmed delete rejected and property retained.\n";
+        exit;
     }
     if ($mode !== 'setup' || $properties()->exists() || User::withTrashed()->where('email', $email)->exists()) exit(1);
     if (config('accommodation.payment_schedule_editors') !== ['exaltinfo@luvep.co.nz', 'alane@ferdzservices.com', 'janilles@janilles.me']) exit(1);
