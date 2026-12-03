@@ -1400,7 +1400,7 @@ class LeadDocumentController extends Controller
                 // This confirmation covers one email to the reviewed client.
                 $template->forceFill(['channels' => ['email'], 'to_extra' => null, 'cc' => null, 'bcc' => null]);
                 $result = app(CommunicationService::class)->sendTemplate($template, $lead, [], [
-                    ['path' => $path, 'name' => 'Invoice '.$number.'.pdf'],
+                    ['pdf_bytes' => base64_encode($pdf), 'name' => 'Invoice '.$number.'.pdf'],
                 ]);
                 if (! $result['email'] || $result['email']->status === MessageLog::STATUS_FAILED) {
                     throw ValidationException::withMessages(['email' => 'The email could not be queued. Your invoice is still a draft.']);

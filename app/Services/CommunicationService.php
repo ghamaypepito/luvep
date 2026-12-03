@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Contracts\SmsProvider;
+use App\Mail\ReviewedCaseInvoiceMail;
 use App\Mail\TemplatedMessage;
 use App\Models\Lead;
 use App\Models\MessageLog;
@@ -364,9 +365,13 @@ class CommunicationService
             ->map(fn ($e) => strtolower(trim((string) $e)))
             ->filter()->unique()->values()->all();
 
+        $mailable = array_filter($attachments, fn ($attachment) => isset($attachment['pdf_bytes']))
+            ? ReviewedCaseInvoiceMail::class
+            : TemplatedMessage::class;
+
         try {
             Mail::to($recipients)->queue(
-                new TemplatedMessage($subject, $body, $attachments, $bannerImage, $footerImage, $log->id, $fromEmail, $fromName, $cc, $bcc, $branding, $raw, $replyToEmail, $replyToName)
+                new $mailable($subject, $body, $attachments, $bannerImage, $footerImage, $log->id, $fromEmail, $fromName, $cc, $bcc, $branding, $raw, $replyToEmail, $replyToName)
             );
         } catch (\Throwable $e) {
             Log::error('CommunicationService email failed', ['lead_id' => $lead->id, 'error' => $e->getMessage()]);
