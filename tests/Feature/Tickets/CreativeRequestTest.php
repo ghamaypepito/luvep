@@ -222,6 +222,21 @@ class CreativeRequestTest extends TestCase
         $this->get('/admin/system-tickets')->assertInertia(fn (Assert $p) => $p->component('admin/SystemTickets')->has('tickets.data', 0));
     }
 
+    public function test_queue_groups_by_manila_submission_month_and_monday_week(): void
+    {
+        $owner = $this->owner();
+        $this->actingAs($owner);
+        foreach (['2026-11-30 15:59', '2026-11-30 16:00', '2026-12-06 16:00'] as $utc) {
+            $this->travelTo(\Illuminate\Support\Carbon::parse($utc, 'UTC'));
+            $this->post('/creative-requests', $this->brief(['deadline' => null]))->assertSessionHasNoErrors();
+        }
+
+        $this->get('/admin/system-tickets?type=digital')->assertInertia(fn (Assert $p) => $p
+            ->where('requests.data.0.month', 'December 2026')->where('requests.data.0.week', 'Dec 7–13')
+            ->where('requests.data.1.month', 'December 2026')->where('requests.data.1.week', 'Dec 1–6')
+            ->where('requests.data.2.month', 'November 2026')->where('requests.data.2.week', 'Nov 30'));
+    }
+
     public function test_only_owner_or_admin_updates_status_and_stale_edits_are_rejected(): void
     {
         $owner = $this->owner();
