@@ -18,6 +18,10 @@ loaded.require = name => name === '@inertiajs/react' ? inertia : module.require(
 const Page = loaded.exports.default;
 const root = createRoot(document.getElementById('root'));
 const props = { school: { id: 1, name: 'Synthetic School' }, today: '2026-11-24',
+    schoolNotes: [
+        { id: 2, body: 'Programme update', author: 'Education Staff', createdAt: '2026-11-24T10:00:00Z' },
+        { id: 1, body: 'Meeting outcome', author: 'School Admin', createdAt: '2026-11-23T10:00:00Z' },
+    ],
     programs: [{ id: 10, title: 'Course One', level: 7, status: 'published', tuition_fee: 12345, intake_months: 'February, July',
         tuition_fees: [null, { label: 'Legacy zero fee', amount: 0 }], entry_requirements: [null, { intro: 'Recorded requirement', bullets: null }] }, { id: 11, title: 'Course Two', status: 'published' }],
     students: [{ id: 20, first_name: 'Synthetic', last_name: 'Student', school_id: 1 }, { id: 21, first_name: 'Review', last_name: 'Student', school_id: 1 }],
@@ -44,7 +48,35 @@ const change = (label, value) => act(async () => {
     node.dispatchEvent(new Event(node.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
 });
 const count = label => [...document.querySelectorAll('main > div:first-of-type > div')].find(n => n.textContent.endsWith(label))?.firstChild.textContent;
+const workspaceForm = () => document.querySelector('main > form');
 (async () => {
+    await act(async () => root.render(React.createElement(Page, props)));
+    const notes = document.querySelector('[aria-labelledby="school-notes-heading"]');
+    assert.match(notes.previousElementSibling.textContent, /Pending follow-ups/);
+    assert.equal(notes.nextElementSibling.getAttribute('aria-label'), 'School sections');
+    assert.match(notes.querySelector('li').textContent, /Education Staff.*Programme update/);
+    assert.equal(notes.querySelector('time').dateTime, props.schoolNotes[0].createdAt);
+    const noteField = notes.querySelector('textarea');
+    assert.equal(button('Add note').disabled, true);
+    await act(async () => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(noteField), 'value').set.call(noteField, 'Follow up on the programme');
+        noteField.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await click('Add note');
+    const [noteUrl, notePayload, noteOptions] = posts.shift();
+    assert.equal(noteUrl, '/portal/education/schools/1/management-notes');
+    assert.deepEqual(notePayload, { body: 'Follow up on the programme' });
+    assert.equal(button('Saving…').disabled, true);
+    await act(async () => { noteOptions.onError({ body: 'Check this note' }); noteOptions.onFinish(); });
+    assert.equal(noteField.value, notePayload.body);
+    assert.match(notes.querySelector('[role="alert"]').textContent, /Check this note/);
+    await click('Add note');
+    const [, , retryOptions] = posts.shift();
+    await act(async () => { retryOptions.onSuccess(); retryOptions.onFinish(); });
+    assert.equal(noteField.value, '');
+    await act(async () => root.render(React.createElement(Page, { ...props, school: { id: 2, name: 'Other school' }, schoolNotes: [] })));
+    assert.match(document.querySelector('[aria-labelledby="school-notes-heading"]').textContent, /No school notes yet/);
+    assert.doesNotMatch(document.body.textContent, /Programme update/);
     await act(async () => root.render(React.createElement(Page, props)));
     assert.equal(count('Enrolled students'), '1', 'Two programmes count one student');
     await act(async () => root.render(React.createElement(Page, { ...props, studentAssociations: props.studentAssociations.map(row => ({ ...row, status: 'Completed' })) })));
@@ -70,26 +102,26 @@ const count = label => [...document.querySelectorAll('main > div:first-of-type >
     assert.equal(document.querySelectorAll('section[aria-label="Intakes"] article').length, 2);
     assert.match(document.querySelector('section[aria-label="Intakes"]').textContent, /February, July.*From Programs/);
     await click('Edit record'); await change('Intake name / period', 'Updated intake');
-    await act(async () => document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    await act(async () => workspaceForm().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     assert.equal(posts.length, 1); assert.equal(posts[0][0], '/portal/education/schools/1/management/intake/6');
     assert.equal(posts[0][1].version, 1); assert.equal(posts[0][1].name, 'Updated intake');
     await act(async () => { posts[0][2].onError({ record: 'This record changed. Refresh before editing again.' }); posts[0][2].onFinish(); });
-    assert.match(document.querySelector('[role="alert"]').textContent, /record changed/); assert.ok(document.querySelector('form'), 'Error retains unsaved input');
-    await click('Cancel'); assert.equal(document.querySelector('form'), null);
+    assert.match(document.querySelector('[role="alert"]').textContent, /record changed/); assert.ok(workspaceForm(), 'Error retains unsaved input');
+    await click('Cancel'); assert.equal(workspaceForm(), null);
     await click('Student Enrolments'); await change('Filter status', 'Completed');
     assert.equal(document.querySelectorAll('section[aria-label="Student Enrolments"] article').length, 0);
     await change('Filter status', 'Enrolled');
     assert.equal(document.querySelectorAll('section[aria-label="Student Enrolments"] article').length, 1, 'Enrolled status filter is exact');
     await click('Communications'); await click('Log communication');
     await change('Subject', 'New meeting'); await change('Responsible staff', '30'); await change('Summary / details', 'Synthetic meeting notes');
-    await act(async () => document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    await act(async () => workspaceForm().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     assert.equal(posts[1][0], '/portal/education/schools/1/management/communication');
     assert.equal(posts[1][1].summary, 'Synthetic meeting notes');
     assert.equal('program_id' in posts[1][1], false); assert.equal('lead_id' in posts[1][1], false, 'Communication form omits unrelated foreign keys');
     await act(async () => { posts[1][2].onSuccess({ props: {} }); posts[1][2].onFinish(); });
     await click('Courses & Fees'); await click('Edit school course details');
     await change('Fee currency (three-letter code)', 'NZD'); await change('Application fee', '0');
-    await act(async () => document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    await act(async () => workspaceForm().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
     assert.equal(posts[2][0], '/portal/education/schools/1/management/course');
     assert.equal(posts[2][1].program_id, 10); assert.equal(posts[2][1].application_fee, '0'); assert.equal('lead_id' in posts[2][1], false);
     await act(async () => { posts[2][2].onFinish(); });
