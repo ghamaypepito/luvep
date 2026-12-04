@@ -48,7 +48,10 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
     const recipientRef = useRef(null);
 
     useEffect(() => {
-        if (newDraftRequest) recipientRef.current?.focus();
+        if (!newDraftRequest) return;
+        const recipient = recipientRef.current;
+        recipient?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        recipient?.focus({ preventScroll: true });
     }, [newDraftRequest]);
 
     const dateLabel = accommodation ? fmtAccommodationDate : fmtDate;
@@ -182,11 +185,11 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
     const bodyDoc = (html) => isFullHtml(html) ? html : `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#f3f4f6;font-family:'Segoe UI',Arial,sans-serif;color:#333;} .em{max-width:600px;margin:16px auto;background:#fff;padding:24px 28px;font-size:14px;line-height:1.6;} img{max-width:100%;}</style></head><body><div class="em">${html || ""}</div></body></html>`;
 
     return (
-        <div className={`flex gap-4 max-w-[1400px] mx-auto ${accommodation ? "flex-col lg:h-[calc(100vh-120px)] lg:flex-row" : "h-[calc(100vh-120px)]"}`}>
+        <div className={`gap-4 max-w-[1400px] mx-auto ${accommodation ? "grid lg:h-[calc(100vh-120px)] lg:grid-cols-[18rem_minmax(0,1fr)]" : "flex h-[calc(100vh-120px)]"}`}>
             <Head title="Compose email" />
 
             {/* Left — sent history */}
-            <aside className={`shrink-0 flex flex-col bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden ${accommodation ? "w-full max-h-72 lg:max-h-none lg:w-72" : "w-72"}`}>
+            <aside className={`shrink-0 flex flex-col bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden ${accommodation ? "min-w-0 max-h-72 lg:max-h-none" : "w-72"}`}>
                 <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
                     <span className="text-sm font-bold text-gray-900 flex items-center gap-2"><Mail size={16} /> Sent</span>
                     <button type="button" onClick={startNew} disabled={accommodation && sending}

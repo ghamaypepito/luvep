@@ -12,6 +12,8 @@ const React = require('react');
 const { createRoot } = require('react-dom/client');
 
 const calls = [];
+const scrolls = [];
+HTMLElement.prototype.scrollIntoView = function (options) { scrolls.push([this, options]); };
 const noop = () => null;
 const router = {
     get: (...args) => calls.push(['get', ...args]),
@@ -78,6 +80,7 @@ const waitForSearch = () => React.act(async () => new Promise(resolve => setTime
     const to = () => document.querySelector('input[aria-label="Search accommodation contacts"]');
     await click(button('New email', history));
     assert.equal(document.activeElement, to(), 'New email focuses To even when no message was selected');
+    assert.deepEqual(scrolls.at(-1), [to(), { block: 'nearest', inline: 'nearest' }], 'New email reveals To in the scrollable workspace');
     await click(button('Viewing confirmation', history));
     assert.match(document.querySelector('main').textContent, /tenant@example.test.*exalt@example.test.*Accommodation Staff.*NZ time/);
     assert.match(document.querySelector('iframe[title="Sent email"]').srcdoc, /at 11 am/);
