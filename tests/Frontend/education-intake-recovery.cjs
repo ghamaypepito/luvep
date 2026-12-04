@@ -99,13 +99,16 @@ async function main() {
     assert.equal(checked.length, 4, 'Three documents and the select-all control, without duplicate IDs');
     await act(async () => root.unmount());
 
-    const oldNote = { id: 1, author_name: 'Synthetic Emma', author_role: 'education', kind: 'pre_screen',
+    const oldNote = { id: 1, author_name: 'Synthetic Emma', author_role: 'education', kind: 'pre_screen', pre_screen_mode: 'call',
         body: 'First line.\nFull historical details. <b>Literal text.</b>', pinned: true, programs: ['Example programme'],
         created_at: '2026-11-20T00:00:00Z', attachments: [{ name: 'private.pdf' }] };
     const notes = [oldNote, ...Array.from({ length: 22 }, (_, i) => ({
         id: i + 2, author_name: 'Synthetic Nova', author_role: 'immigration', kind: 'general',
         body: `Follow-up ${i + 1}`, created_at: new Date(Date.UTC(2026, 10, 21, i)).toISOString(),
     }))];
+    Object.assign(notes[1], { kind: 'client_contact', follow_up_channel: 'phone', body: 'Call follow-up' });
+    Object.assign(notes[2], { kind: 'client_contact', follow_up_channel: 'whatsapp', body: 'WhatsApp follow-up' });
+    Object.assign(notes[3], { kind: 'pre_screen', pre_screen_mode: 'gmeet', body: 'Video pre-screen' });
     const details = { lead: { id: 1, first_name: 'Sample', last_name: 'Lead', status: 'New Leads' },
         showRecentActivity: true, canAddRecentNote: true, portalBase: '/portal/education',
         currentUser: { id: 7, role: 'education' }, notes,
@@ -127,6 +130,11 @@ async function main() {
     assert.match(timeline.textContent, /Example programme/);
     assert.equal(timeline.querySelector('b'), null, 'Note text remains escaped');
     assert.match(timeline.querySelector('a').getAttribute('href'), /\/notes\/1\/attachments\/0$/);
+    await act(async () => within('Calls').click());
+    const calls = [...timeline.querySelectorAll('li')];
+    assert.equal(calls.length, 2);
+    assert.match(calls[0].textContent, /Call follow-up/);
+    assert.match(calls[1].textContent, /Full historical details/);
     await act(async () => within('Email').click());
     assert.equal(timeline.querySelectorAll('li').length, 1);
     assert.match(timeline.querySelector('li').textContent, /Next steps/);

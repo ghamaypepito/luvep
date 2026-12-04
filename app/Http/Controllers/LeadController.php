@@ -1398,7 +1398,10 @@ class LeadController extends Controller
                 'attachments' => collect($n->attachments ?? [])->map(fn ($a, $i) => ['name' => $a['original_name'] ?? 'Attachment', 'mime' => $a['mime'] ?? 'application/octet-stream', 'size' => $a['size'] ?? 0, 'url' => url('/admin/leads/'.$n->lead_id.'/notes/'.$n->id.'/attachments/'.$i)]),
                 'author_name' => $n->author_name ?: ($showRecentActivity ? ($n->author?->name ?: 'Unknown') : 'Unknown'),
                 'author_role' => $n->author_role ?: ($showRecentActivity ? ($n->author?->role ?: 'staff') : 'staff'),
-                ...($showRecentActivity ? ['parent_id' => $n->parent_id] : []),
+                ...($showRecentActivity ? [
+                    'parent_id' => $n->parent_id,
+                    'follow_up_channel' => $n->follow_up_channel,
+                ] : []),
                 'user_id' => $n->user_id,
                 'pinned' => $n->pinned,
                 'kind' => $n->kind ?: 'general',
