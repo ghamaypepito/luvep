@@ -8,6 +8,7 @@ use App\Models\LeadTask;
 use App\Models\User;
 use App\Notifications\CreativeRequestAssigned;
 use App\Support\TicketAttachments;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -43,7 +44,19 @@ class CreativeRequestController extends Controller
             ->when($filters['status'] ?? null, fn ($q, $status) => $q->whereHas('task', fn ($q) => $q->where('status', $status)));
         $owner = $this->owner();
         $analytics = $deleted ? null : $this->analytics(clone $query, $owner);
-        $requests = $query->with(['task.assignee:id,name', 'task.creator:id,name'])->latest()->paginate(20)->withQueryString()->through(fn ($r) => $r->row());
+        $requests = $query->with(['task.assignee:id,name', 'task.creator:id,name'])->latest()->orderByDesc('id')
+            ->paginate(20)->withQueryString()->through(function (CreativeRequest $creative) {
+                $submitted = $creative->created_at?->toImmutable()->timezone('Asia/Manila');
+                if (! $submitted) {
+                    return [...$creative->row(), 'month' => 'Submission date unavailable', 'week' => null];
+                }
+
+                $start = $submitted->startOfWeek(CarbonInterface::MONDAY)->max($submitted->startOfMonth());
+                $end = $submitted->endOfWeek(CarbonInterface::SUNDAY)->min($submitted->endOfMonth());
+
+                return [...$creative->row(), 'month' => $submitted->format('F Y'),
+                    'week' => $start->isSameDay($end) ? $start->format('M j') : $start->format('M j').'–'.$end->format('j')];
+            });
 
         return inertia('creative/Index', ['requests' => $requests, 'filters' => $filters,
             'analytics' => $analytics, 'owner' => $owner?->only(['id', 'name']), 'designTypes' => CreativeRequest::DESIGN_TYPES,
