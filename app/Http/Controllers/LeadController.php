@@ -1381,8 +1381,13 @@ class LeadController extends Controller
             }
         }
 
-        // Internal staff notes — pinned first, then newest.
+        $viewer = auth()->user();
+        $showRecentActivity = $viewer?->is_active && in_array($viewer->role, config('hr.internal_roles', []), true);
+        $canDiscussLead = $showRecentActivity && \App\Support\LeadDiscussionAccess::staffCanDiscuss($viewer, $lead);
+
+        // Internal staff notes — pinned first for the Journey notebook.
         $notes = \App\Models\LeadNote::where('lead_id', $lead->id)
+            ->when($showRecentActivity, fn ($query) => $query->with('author:id,name,role'))
             ->orderByDesc('pinned')
             ->orderByDesc('created_at')
             ->get()
@@ -1391,8 +1396,12 @@ class LeadController extends Controller
                 'body' => $n->body,
                 'programs' => $n->programs ?? [],
                 'attachments' => collect($n->attachments ?? [])->map(fn ($a, $i) => ['name' => $a['original_name'] ?? 'Attachment', 'mime' => $a['mime'] ?? 'application/octet-stream', 'size' => $a['size'] ?? 0, 'url' => url('/admin/leads/'.$n->lead_id.'/notes/'.$n->id.'/attachments/'.$i)]),
-                'author_name' => $n->author_name ?: 'Unknown',
-                'author_role' => $n->author_role ?: 'staff',
+                'author_name' => $n->author_name ?: ($showRecentActivity ? ($n->author?->name ?: 'Unknown') : 'Unknown'),
+                'author_role' => $n->author_role ?: ($showRecentActivity ? ($n->author?->role ?: 'staff') : 'staff'),
+                ...($showRecentActivity ? [
+                    'parent_id' => $n->parent_id,
+                    'follow_up_channel' => $n->follow_up_channel,
+                ] : []),
                 'user_id' => $n->user_id,
                 'pinned' => $n->pinned,
                 'kind' => $n->kind ?: 'general',
@@ -1705,6 +1714,9 @@ class LeadController extends Controller
             'lead' => $lead,
             'proposal' => $proposal,
             'activity' => $activity,
+            'showRecentActivity' => $showRecentActivity,
+            'canAddRecentNote' => $canDiscussLead,
+            'recentCommunications' => $canDiscussLead ? $this->recentCommunicationEvents($lead) : [],
             'stageTimeline' => $stageTimeline,
             'checklistFiles' => $checklistFiles,
             'documentThreads' => $documentThreads,
@@ -2062,6 +2074,34 @@ class LeadController extends Controller
         }
 
         return $items->sortByDesc('date')->values()->all();
+    }
+
+    private function recentCommunicationEvents(Lead $lead): array
+    {
+        $outbound = \App\Models\MessageLog::where('recipient_type', 'lead')->where('recipient_id', $lead->id)
+            ->with('triggeredBy:id,name')->latest()->orderByDesc('id')->limit(200)
+            ->get(['id', 'channel', 'subject', 'status', 'triggered_by_user_id', 'sent_at', 'created_at'])
+            ->map(fn ($message) => [
+                'key' => 'outbound-'.$message->id,
+                'kind' => 'communication.'.$message->channel,
+                'title' => $message->subject ?: ($message->channel === 'email' ? 'Outgoing email' : 'Outgoing message'),
+                'actor_name' => $message->triggeredBy?->name,
+                'detail' => 'Outgoing · '.ucfirst($message->status),
+                'date' => ($message->sent_at ?? $message->created_at)?->toIso8601String(),
+            ]);
+        $inbound = \App\Models\EmailReply::where('lead_id', $lead->id)->where('direction', 'inbound')
+            ->latest('received_at')->orderByDesc('id')->limit(200)
+            ->get(['id', 'subject', 'from_name', 'received_at', 'created_at'])
+            ->map(fn ($reply) => [
+                'key' => 'inbound-'.$reply->id,
+                'kind' => 'communication.email',
+                'title' => $reply->subject ?: 'Incoming email',
+                'actor_name' => $reply->from_name,
+                'detail' => 'Received',
+                'date' => ($reply->received_at ?? $reply->created_at)?->toIso8601String(),
+            ]);
+
+        return $outbound->concat($inbound)->sortByDesc('date')->take(200)->values()->all();
     }
 
     /**
