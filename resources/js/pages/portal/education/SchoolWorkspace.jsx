@@ -6,7 +6,7 @@ const tabs = { enrolment: 'Student Enrolments', communication: 'Communications',
 const labelClass = 'block text-xs font-semibold text-gray-600';
 const inputClass = 'mt-1 w-full rounded-lg border border-gray-300 p-2 text-sm';
 const name = student => [student?.first_name, student?.middle_name, student?.last_name, student?.suffix].filter(Boolean).join(' ') || 'Unavailable student';
-export default function SchoolWorkspace({ school, records = [], programs = [], students = [], studentAssociations = [], emailContacts = [], staff = [], statuses = {}, today, initialSection = 'enrolment' }) {
+export default function SchoolWorkspace({ school, records = [], schoolNotes = [], programs = [], students = [], studentAssociations = [], emailContacts = [], staff = [], statuses = {}, today, initialSection = 'enrolment' }) {
     const [tab, setTab] = useState(initialSection);
     const [editing, setEditing] = useState(null);
     const [composing, setComposing] = useState(false);
@@ -96,6 +96,7 @@ export default function SchoolWorkspace({ school, records = [], programs = [], s
             <Summary title="Pending follow-ups" rows={pending.filter(r => r.data.follow_up || r.data.follow_up_on).sort((a, b) => (a.data.follow_up_on || '9999').localeCompare(b.data.follow_up_on || '9999'))
                 .map(r => `${r.data.subject} · ${r.data.follow_up_on || 'Date not specified'}${r.data.follow_up_on && r.data.follow_up_on < today ? ' (overdue)' : ''} · ${r.data.follow_up || ''}`)} />
         </div>
+        <SchoolNotes key={school.id} notes={schoolNotes} url={`${base}/management-notes`} />
         <nav className="flex flex-wrap gap-2" aria-label="School sections">{Object.entries(tabs).map(([key, label]) => <button key={key} aria-pressed={key === tab} onClick={() => changeTab(key)} className={`rounded-lg border p-3 ${tab === key ? 'bg-emerald-800 text-white' : 'bg-white'}`}>{label}</button>)}</nav>
         {tab === 'course' && <p className="text-sm">Course names, levels, durations, tuition, entry requirements and catalogue status use existing <Link className="text-blue-700 underline" href="/portal/education/programs">Programs management</Link>. Add/edit courses there; use Archive rather than Delete to retain history. School-specific application fees, status and private brochures are below.</p>}
         {tab === 'enrolment' && <p className="text-sm">Student profile links appear automatically for review. Totals include confirmed school enrolment records only; a study plan or overall Education stage does not confirm a programme or its dates.</p>}
@@ -209,6 +210,50 @@ function SchoolEmail({ contacts, url, onClose }) {
         <button type="button" disabled={busy} onClick={onClose}>Cancel</button>
     </form>;
 }
+const noteDate = new Intl.DateTimeFormat('en-NZ', { dateStyle: 'medium', timeStyle: 'short' });
+
+function SchoolNotes({ notes, url }) {
+    const [body, setBody] = useState('');
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState('');
+
+    const save = event => {
+        event.preventDefault();
+        if (saving || !body.trim()) return;
+
+        setSaving(true);
+        setError('');
+        router.post(url, { body }, {
+            preserveScroll: true,
+            onSuccess: () => setBody(''),
+            onError: errors => setError(errors.body),
+            onFinish: () => setSaving(false),
+        });
+    };
+
+    return <section aria-labelledby="school-notes-heading" className="space-y-3 rounded-xl border bg-white p-4">
+        <h2 id="school-notes-heading" className="font-bold">School Notes</h2>
+        <form onSubmit={save} className="space-y-2">
+            <label className={labelClass}>
+                Internal note
+                <textarea className={inputClass} rows={2} maxLength={5000} required disabled={saving}
+                    aria-invalid={Boolean(error)} value={body} onChange={event => setBody(event.target.value)} />
+            </label>
+            {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+            <button type="submit" className="rounded-lg bg-gray-900 px-3 py-2 text-sm text-white disabled:opacity-50"
+                disabled={saving || !body.trim()}>{saving ? 'Saving…' : 'Add note'}</button>
+        </form>
+        {notes.length ? <ol aria-label="Saved notes" tabIndex={0} className="max-h-72 divide-y overflow-y-auto">
+            {notes.map(note => <li key={note.id} className="py-3">
+                <p className="text-sm text-gray-600"><span className="font-semibold">{note.author}</span>{' · '}
+                    <time dateTime={note.createdAt}>{noteDate.format(new Date(note.createdAt))}</time>
+                </p>
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm">{note.body}</p>
+            </li>)}
+        </ol> : <p className="text-sm text-gray-500">No school notes yet.</p>}
+    </section>;
+}
+
 function Summary({ title, rows }) {
     return <section className="rounded-xl border bg-white p-4"><h2 className="font-bold">{title}</h2>{rows.length ? <ul>{rows.map((row, i) => <li className="mt-2 text-sm" key={i}>{row}</li>)}</ul> : <p className="mt-2 text-sm text-gray-500">No recorded items.</p>}</section>;
 }
