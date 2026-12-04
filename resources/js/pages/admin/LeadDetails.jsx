@@ -3,6 +3,7 @@ import { educationDocumentSections } from '@/components/education/educationDocum
 import EducationAge from '@/components/education/EducationAge';
 import EducationNoteReportControl, { educationNoteSubmission } from '@/components/education/EducationNoteReportControl';
 import EducationNoteDocuments from '@/components/education/EducationNoteDocuments';
+import ImmigrationLeadFollowUpForm from '@/components/immigration/LeadFollowUpForm';
 import MediaPicker from '@/components/media/MediaPicker';
 import AddPathwayButton from '@/components/leads/AddPathwayButton';
 import ApprovalReviewLink from '@/components/verification/ApprovalReviewLink';
@@ -552,7 +553,9 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
     // Derive the "Back to Leads" URL from the current path so sales users
     // return to /portal/sales/leads, education users to /portal/education/leads,
     // and admins to /admin/leads — never a 403.
-    const currentUrl = usePage().url || '';
+    const { url, props } = usePage();
+    const currentUrl = url || '';
+    const immigrationFollowUp = props?.immigrationFollowUp;
     const leadsListUrl = currentUrl.replace(/\/leads\/[^/?#]+.*$/, '/leads') || '/admin/leads';
     // A `?nav=<section>` hint means this page was opened from another sidebar
     // section (e.g. the Students screen). Send "Back" there instead of the Leads
@@ -1142,6 +1145,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                 </div>
 
                 <ProposedProgramsCard proposal={proposal} leadId={backendLead.id} programOptions={programOptions} onViewProgram={setViewProgramId} />
+                {immigrationFollowUp && <ImmigrationLeadFollowUpForm key={backendLead.id} leadId={backendLead.id} options={immigrationFollowUp} />}
                 <EnrolmentProgramsCard programText={studyPlan.preferred_course} programSchools={studyPlan.program_schools} unionSchools={backendLead.student_school} programOptions={programOptions} onViewProgram={setViewProgramId} />
                 <AICapabilityHero lead={backendLead} />
                 <TagsPanel leadId={backendLead.id} tags={tags} allTags={allTags} />
