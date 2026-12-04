@@ -8,12 +8,15 @@ Route::middleware('auth')->group(function () {
     Route::get('/media-drive', [MediaDriveController::class, 'entry']);
     Route::get('/portal/lead/media-drive', [MediaDriveController::class, 'clientLinks']);
     Route::get('/media-drive/api/folders/{folder}/activity', [MediaDriveController::class, 'activity']);
+    Route::get('/media-drive/api/folders/{folder}/destinations', [MediaDriveController::class, 'destinations']);
+    Route::patch('/media-drive/api/folders/{folder}/files/move', [MediaDriveController::class, 'move']);
     Route::post('/media-drive/api/attach', [MediaDriveController::class, 'attach']);
     Route::get('/media-drive/api/clients', [MediaDriveController::class, 'clients']);
     Route::get('/media-drive/api/folders', [MediaDriveController::class, 'folders']);
     Route::post('/media-drive/api/folders', [MediaDriveController::class, 'createFolder']);
     Route::post('/media-drive/api/folders/{folder}/files', [MediaDriveController::class, 'upload'])->middleware('throttle:60,1,media-upload');
     Route::get('/media-drive/api/files/{file}', [MediaDriveController::class, 'file']);
+    Route::patch('/media-drive/api/files/{file}', [MediaDriveController::class, 'rename']);
     Route::get('/media-drive/api/files/{file}/download', [MediaDriveController::class, 'download']);
     Route::get('/media-drive/api/folders/{folder}/shares', [MediaShareController::class, 'index']);
     Route::post('/media-drive/api/folders/{folder}/shares', [MediaShareController::class, 'store']);

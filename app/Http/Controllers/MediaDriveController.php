@@ -7,6 +7,7 @@ use App\Models\MediaFile;
 use App\Models\MediaFolder;
 use App\Services\MediaDrive\Access;
 use App\Services\MediaDrive\Library;
+use App\Services\MediaDrive\Organize;
 use App\Services\MediaDrive\Uploads;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -93,7 +94,7 @@ class MediaDriveController extends Controller
             $root = $this->access->assertFolder($r->user(), $folder);
             $this->library->event($folder, 'folder_opened', $r->user()->id);
             $files = MediaFile::whereIn('folder_id', ($search !== '' || $r->boolean('review')) ? $root->subtree()->select('id') : [$folder->id])->with(['uploader:id,name', 'documents:id,media_file_id,status,checklist_key']);
-            $files->when($search !== '', fn ($q) => $q->where('original_name', 'like', "%{$search}%"));
+            $files->when($search !== '', fn ($q) => $q->matchingName($search));
             $files->when($r->boolean('review'), fn ($q) => $q->where(fn ($w) => $w->where(fn ($q) => $q->whereDoesntHave('documents')->where('initial_status', 'Submitted'))->orWhereHas('documents', fn ($d) => $d->whereIn('status', ['Submitted', 'UnderReview', 'Checked']))));
             $crumbIds = array_filter(explode('/', $folder->ancestry));
 
@@ -136,6 +137,28 @@ class MediaDriveController extends Controller
         $this->access->assertFolder($r->user(), $file->folder);
 
         return response()->json(['file' => $this->library->fileData($file), 'events' => MediaEvent::where('file_id', $file->id)->with('user:id,name')->latest('id')->limit(30)->get()->map(fn ($e) => ['id' => $e->id, 'kind' => $e->kind, 'actor' => $e->user?->name ?: 'Client', 'created_at' => $e->created_at?->toIso8601String()])])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function destinations(Request $r, MediaFolder $folder, Organize $organize)
+    {
+        return response()->json(['folders' => $organize->destinations($r->user(), $folder)])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function move(Request $r, MediaFolder $folder, Organize $organize)
+    {
+        $this->staff($r);
+        $data = $r->validate(['file_ids' => 'required|array|min:1|max:10', 'file_ids.*' => 'required|integer|distinct']);
+
+        return response()->json(['moved' => $organize->move($r->user(), $folder, $data['file_ids'])]);
+    }
+
+    public function rename(Request $r, MediaFile $file, Organize $organize)
+    {
+        $this->staff($r);
+        $data = $r->validate(['name' => 'required|string|max:255']);
+        $renamed = $organize->rename($r->user(), $file, $data['name']);
+
+        return response()->json(['file' => $this->library->fileData($renamed)]);
     }
 
     public function attach(Request $r, \App\Services\MediaDrive\Attachments $attachments)

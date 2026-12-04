@@ -404,6 +404,59 @@ class OnboardingPipelineTest extends TestCase
         $this->assertSoftDeleted($declined);                          // 16 terminal deleted
     }
 
+    public function test_archive_restore_and_test_deletion_refresh_counts_without_changing_stage_history(): void
+    {
+        $this->withoutVite();
+        $staff = $this->user();
+        $kept = $this->submission(['status' => 'shortlisted', 'form_type' => 'hot', 'full_legal_name' => 'Matching tenant', 'assigned_to_user_id' => $staff->id]);
+        $archived = $this->submission(['status' => 'shortlisted', 'assigned_to_user_id' => $staff->id, 'internal_notes' => 'Retain this history']);
+        $test = $this->submission(['status' => 'viewing_email_sent', 'form_type' => 'hot']);
+        $welcomed = $this->submission(['status' => 'moved_in', 'form_type' => 'cold', 'welcome_email_sent_at' => now()]);
+        $registration = $this->submission(['status' => 'declined', 'form_type' => 'cold']);
+        $list = '/portal/accommodation/onboarding';
+        $path = fn ($submission) => '/portal/accommodation/applications/'.$submission->id;
+        $updatedAt = $archived->fresh()->updated_at;
+
+        $this->actingAs($staff)->from($path($archived))->patch($path($archived).'/archive')->assertRedirect($path($archived));
+        $this->assertNotNull($archived->fresh()->archived_at);
+        $this->assertEquals($updatedAt, $archived->fresh()->updated_at);
+        $this->delete($path($test), ['test_record' => true])->assertRedirect($list);
+        $this->assertSoftDeleted($test);
+        $this->get($list.'?stage=shortlisted')->assertInertia(fn (AssertInertia $page) => $page
+            ->where('stageCounts.all', 3)->where('stageCounts.shortlisted', 1)->where('stageCounts.viewing_approved', 0)
+            ->where('stageCounts.welcome_sent', 1)->where('stageCounts.payment_confirmed', 0)->where('stageCounts.registration', 1)
+            ->has('submissions.data', 1)->where('submissions.data.0.id', $kept->id));
+        $this->get($list.'?assigned_to=me&search=Matching')->assertInertia(fn (AssertInertia $page) => $page
+            ->where('stageCounts.all', 1)->where('stageCounts.shortlisted', 1)->where('stageCounts.welcome_sent', 0));
+        $this->get($list.'?view=archived')->assertInertia(fn (AssertInertia $page) => $page
+            ->has('submissions.data', 1)->where('submissions.data.0.id', $archived->id)->where('stageCounts', []));
+        $this->get($path($archived))->assertInertia(fn (AssertInertia $page) => $page->where('submission.status', 'shortlisted')
+            ->where('submission.internal_notes', 'Retain this history'));
+        $dashboard = $this->get('/portal/accommodation/dashboard')->assertOk()->inertiaProps();
+        $this->assertSame(['total' => 3, 'new' => 0, 'hot' => 1, 'cold' => 2], $dashboard['applicationStats']);
+        $this->assertEqualsCanonicalizing([$kept->id, $welcomed->id, $registration->id], array_column($dashboard['recentApplications'], 'id'));
+        $this->patch($path($archived).'/restore')->assertSessionHas('success');
+        $this->assertNull($archived->fresh()->archived_at);
+        $this->get($list)->assertInertia(fn (AssertInertia $page) => $page->where('stageCounts.all', 4)->where('stageCounts.shortlisted', 2));
+    }
+
+    public function test_linked_agreements_can_be_archived_but_cannot_be_deleted_from_onboarding(): void
+    {
+        $source = $this->submission(['status' => 'agreement_signed']);
+        $agreement = AccommodationAgreement::create([
+            'eoi_submission_id' => $source->id, 'agreement_type' => 'standard_flatmate', 'status' => 'signed',
+            'signing_token' => \Illuminate\Support\Str::random(48), 'data' => [],
+        ]);
+        $path = '/portal/accommodation/applications/'.$source->id;
+        $this->actingAs($this->user())->from($path)->delete($path, ['test_record' => true])->assertSessionHas('error');
+        $this->assertNotNull($source->fresh());
+        $this->patch($path.'/archive')->assertSessionHas('success');
+        $this->assertSame($source->id, $agreement->fresh()->eoiSubmission->id);
+        $this->assertNotNull($source->fresh()->archived_at);
+        $this->actingAs(User::factory()->create(['role' => 'education', 'portal_access' => ['accommodation']]))
+            ->patch($path.'/restore')->assertForbidden();
+    }
+
     // ---- Data / filters ---------------------------------------------------
 
     public function test_lead_temperature_denormalized(): void // 18
