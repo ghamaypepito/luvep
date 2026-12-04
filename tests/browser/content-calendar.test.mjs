@@ -45,19 +45,20 @@ const article = {
 };
 const articlesPath = '/admin/content-calendar/articles';
 
-async function withCalendar(run, { canPublish = false, topics = [article], ghlPosts = [], socialPosts = [] } = {}) {
+async function withCalendar(run, { canPublish = false, topics = [article], ghlPosts = [], socialPosts = [], query = '', openedArticle = article } = {}) {
     const channel = process.env.PLAYWRIGHT_CHANNEL;
     const browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
     try {
         const page = await browser.newPage();
         page.setDefaultTimeout(4000);
-        await page.route('http://calendar.test/admin/content-calendar', route => route.fulfill({
+        const url = 'http://calendar.test/admin/content-calendar' + query;
+        await page.route(requestUrl => requestUrl.href === url, route => route.fulfill({
             contentType: 'text/html',
             body: '<div id="root"></div>',
         }));
-        await page.route('http://calendar.test' + articlesPath + '/1', route => route.fulfill({ json: article }));
+        await page.route('http://calendar.test' + articlesPath + '/1', route => route.fulfill({ json: openedArticle }));
         await page.route('http://calendar.test/social/ghl/posts?*', route => route.fulfill({ json: { posts: ghlPosts, page: 1, has_more: false, synced_at: '2026-11-19T02:00:00Z' } }));
-        await page.goto('http://calendar.test/admin/content-calendar');
+        await page.goto(url);
         await page.addScriptTag({ content: bundle.outputFiles[0].text });
         await page.addStyleTag({ content: calendarCss });
         await page.evaluate(props => window.renderCalendar(props), {
@@ -166,7 +167,31 @@ test('review uses the saved revision and hides approval from a staff editor', as
         await dialog.getByText('In review', { exact: true }).waitFor();
         assert.equal(await dialog.getByRole('button', { name: 'Approve' }).count(), 0);
         assert.equal(await dialog.getByRole('button', { name: 'Publish' }).count(), 0);
+        await dialog.getByText(/A Super Admin needs to approve this revision/).waitFor();
+        assert.equal(await dialog.getByRole('link', { name: 'article review link' }).getAttribute('href'), '/admin/content-calendar?article=1&month=2026-11');
     });
+});
+
+test('a shared article review link opens the saved revision for approval and confirmed publication', async () => {
+    let publications = 0;
+    await withCalendar(async page => {
+        await page.route('http://calendar.test' + articlesPath + '/1/approve', async route => {
+            assert.deepEqual(route.request().postDataJSON(), { revision: 1 });
+            await route.fulfill({ json: { ...article, status: 'approved' } });
+        });
+        await page.route('http://calendar.test' + articlesPath + '/1/publish', async route => {
+            assert.deepEqual(route.request().postDataJSON(), { revision: 1 });
+            publications++;
+            await route.fulfill({ json: { ...article, status: 'published', published_slug: article.slug } });
+        });
+        const dialog = page.getByRole('dialog', { name: 'Edit article' });
+        await dialog.getByRole('button', { name: 'Approve', exact: true }).click();
+        await dialog.getByRole('button', { name: 'Publish', exact: true }).click();
+        assert.equal(publications, 0);
+        await dialog.getByRole('button', { name: 'Confirm publish', exact: true }).click();
+        await dialog.getByRole('link', { name: 'View live article' }).waitFor();
+        assert.equal(publications, 1);
+    }, { canPublish: true, query: '?article=1&month=2026-11', openedArticle: { ...article, status: 'in_review' } });
 });
 
 
