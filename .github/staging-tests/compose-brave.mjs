@@ -38,6 +38,21 @@ try {
         const subject = page.getByPlaceholder('Subject', { exact: true });
         await newEmail.click();
         await expect(to).toBeFocused();
+        const layout = await newEmail.evaluate(button => {
+            const sent = button.closest('aside');
+            const wrapper = sent.parentElement;
+            const composer = wrapper.querySelector(':scope > main');
+            const input = composer.querySelector('input[aria-label="Search accommodation contacts"]');
+            const el = node => {
+                const box = node.getBoundingClientRect();
+                const css = getComputedStyle(node);
+                return { x: Math.round(box.x), y: Math.round(box.y), width: Math.round(box.width),
+                    height: Math.round(box.height), flexDirection: css.flexDirection, overflowX: css.overflowX };
+            };
+            return { wrapper: el(wrapper), sent: el(sent), composer: el(composer), to: el(input) };
+        });
+        console.log('Browser layout after New email at ' + width + '×' + height + ' (' +
+            (originalEmpty ? 'unfiltered empty Sent' : 'filtered empty Sent') + '): ' + JSON.stringify(layout));
         await expect(to).toBeInViewport({ ratio: 0.95 });
         await expect(subject).toBeVisible();
         await expect(heading).toBeInViewport();
