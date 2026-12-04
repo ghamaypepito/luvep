@@ -2420,6 +2420,14 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/properties', [PropertyController::class, 'store'])->name('properties.store');
             Route::get('/properties/{property}', [PropertyController::class, 'show'])->name('properties.show');
             Route::post('/properties/{property}/room-occupancy', [\App\Http\Controllers\Portal\RoomInventoryController::class, 'store'])->name('properties.room-occupancy');
+            $propertyRecords = \App\Http\Controllers\Portal\Accommodation\PropertyRecordsController::class;
+            Route::prefix('/properties/{property}/details')->name('properties.details.')->group(function () use ($propertyRecords) {
+                Route::get('/', [$propertyRecords, 'index'])->name('index');
+                Route::post('/documents', [$propertyRecords, 'storeDocument'])->name('documents.store');
+                Route::get('/documents/{document}', [$propertyRecords, 'viewDocument'])->whereNumber('document')->name('documents.view');
+                Route::post('/safety', [$propertyRecords, 'storeSafetyRecord'])->name('safety.store');
+                Route::post('/reviews', [$propertyRecords, 'storeReview'])->name('reviews.store');
+            });
             Route::get('/properties/{property}/edit', [PropertyController::class, 'edit'])->name('properties.edit');
             Route::match(['POST', 'PUT'], '/properties/{property}', [PropertyController::class, 'update'])->name('properties.update');
             Route::patch('/properties/{property}/archive', [PropertyController::class, 'archive'])->name('properties.archive');
