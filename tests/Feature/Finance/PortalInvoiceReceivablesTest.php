@@ -146,12 +146,17 @@ class PortalInvoiceReceivablesTest extends TestCase
     {
         Storage::fake('local');
         Mail::fake();
-        $lead = Lead::create(['first_name' => 'Example', 'last_name' => 'Client', 'is_immigration_case' => true]);
-        $this->actingAs(User::factory()->create(['role' => 'admin']))
-            ->post("/admin/leads/{$lead->id}/invoice/generate", [
+        $lead = Lead::create(['first_name' => 'Example', 'last_name' => 'Client', 'email' => 'invoice@example.test', 'is_immigration_case' => true]);
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $base = "/admin/leads/{$lead->id}/invoice";
+        $draft = $this->postJson($base.'/generate', [
                 'invoice_number' => 'INV-101', 'invoice_date' => '2026-11-06', 'due_date' => '2026-11-13',
                 'items' => [['description' => 'Service', 'quantity' => 1, 'unit_price' => 500]],
-            ])->assertRedirect()->assertSessionHasNoErrors();
+        ])->assertOk()->json();
+        $draftUrl = $base.'/drafts/'.$draft['draft_key'];
+        $this->assertDatabaseCount('finance_receivables', 0);
+        $review = $this->getJson($draftUrl.'/review?revision='.$draft['revision'])->assertOk()->json();
+        $this->postJson($draftUrl.'/send', ['review' => $review['review']])->assertOk();
 
         $doc = LeadDocument::where('invoice_number', 'INV-101')->sole();
         $entry = FinanceReceivable::sole();

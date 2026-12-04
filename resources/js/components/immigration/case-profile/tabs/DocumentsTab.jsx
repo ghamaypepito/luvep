@@ -1,6 +1,7 @@
 import MediaAttachButton from '@/components/media/MediaAttachButton';
 import RecentVisaDialog from "./RecentVisaDialog";
 import OtherDocumentsUpload from "./OtherDocumentsUpload";
+import smcIntakeDocuments from "@/data/smcIntakeDocuments.json";
 import AddRecentVisaCategory from "./AddRecentVisaCategory";
 import ProofReviewModal from '@/components/payments/ProofReviewModal';
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
@@ -261,11 +262,14 @@ export default function DocumentsTab({
         const isInz = variant.startsWith("inz:");
         const isDecline = variant === "decline";
         const isGenerated = d.source === "generated";
+        const smcCategory = Object.hasOwn(smcIntakeDocuments, d.checklist_key) ? smcIntakeDocuments[d.checklist_key] : null;
         return {
             kind:     "orphan",
             key:      `orphan-${d.id}`,
             label:    d.original_name,
-            category: variant === "medical"
+            category: smcCategory
+                ? `SMC supporting documents — ${smcCategory.group}`
+                : variant === "medical"
                 ? "Request for Medical"
                 : isDecline
                 ? "Visa outcome"

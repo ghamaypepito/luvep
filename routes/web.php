@@ -1231,8 +1231,14 @@ Route::middleware(['auth'])->group(function () {
         // Tax invoice — live preview, generate, and per-case delete.
         Route::get('/admin/leads/{id}/invoice/preview', [LeadDocumentController::class, 'previewInvoice'])
             ->name('admin.leads.invoice.preview');
-        Route::post('/admin/leads/{id}/invoice/generate', [LeadDocumentController::class, 'generateInvoice'])
+        Route::post('/admin/leads/{id}/invoice/generate', [LeadDocumentController::class, 'saveInvoiceDraft'])
             ->name('admin.leads.invoice.generate');
+        Route::get('/admin/leads/{id}/invoice/drafts/{key}/review', [LeadDocumentController::class, 'reviewInvoiceDraft'])
+            ->whereUuid('key')->name('admin.leads.invoice.draft.review');
+        Route::get('/admin/leads/{id}/invoice/drafts/{key}/pdf', [LeadDocumentController::class, 'previewInvoiceDraft'])
+            ->whereUuid('key')->name('admin.leads.invoice.draft.pdf');
+        Route::post('/admin/leads/{id}/invoice/drafts/{key}/send', [LeadDocumentController::class, 'sendInvoiceDraft'])
+            ->whereUuid('key')->name('admin.leads.invoice.draft.send');
         Route::delete('/admin/leads/{id}/invoice/documents', [LeadDocumentController::class, 'destroyInvoices'])
             ->name('admin.leads.invoice.destroy');
         // Live HTML preview of the same Blade template — feeds the iframe
@@ -1877,6 +1883,7 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/schools', [\App\Http\Controllers\SchoolController::class, 'index'])->name('schools');
             Route::get('/schools/{id}/profile', [\App\Http\Controllers\SchoolController::class, 'show'])->name('schools.show');
             Route::get('/schools/{id}/management', [\App\Http\Controllers\SchoolWorkspaceController::class, 'show']);
+            Route::post('/schools/{id}/management-email', [\App\Http\Controllers\SchoolWorkspaceController::class, 'sendEmail'])->middleware('throttle:15,1');
             Route::post('/schools/{id}/management/{kind}/{recordId?}', [\App\Http\Controllers\SchoolWorkspaceController::class, 'save']);
             Route::get('/schools/{id}/management-records/{recordId}/files/{fileId}', [\App\Http\Controllers\SchoolWorkspaceController::class, 'download']);
             Route::get('/documents', [EducationController::class, 'documents'])->name('documents');
@@ -2022,6 +2029,8 @@ Route::middleware(['auth'])->group(function () {
             // Declared before /leads/{id} so the two static segments win.
             Route::post('/leads/bulk-agent', [SalesController::class, 'bulkAssignAgent'])->name('leads.bulk-agent');
             Route::post('/leads/bulk-delete', [SalesController::class, 'bulkDelete'])->name('leads.bulk-delete');
+            Route::post('/leads/{id}/follow-up', [\App\Http\Controllers\Immigration\LeadFollowUpController::class, 'store'])
+                ->whereNumber('id')->name('leads.follow-up.store');
             Route::post('/leads/{id}/notes', [\App\Http\Controllers\LeadNoteController::class, 'store'])->name('leads.notes.store');
             Route::post('/leads/{id}', [ImmigrationController::class, 'updateLead'])->name('leads.update');
             Route::post('/leads/{id}/visa', [LeadController::class, 'updateLeadVisa'])->name('leads.visa');
