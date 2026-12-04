@@ -303,6 +303,9 @@ class PropertyController extends Controller
             if ($property->hasWeeklyFinanceHistory()) {
                 return redirect()->back()->with('error', Property::WEEKLY_FINANCE_DELETE_ERROR);
             }
+            if ($property->hasComplianceRecords()) {
+                return redirect()->back()->with('error', Property::COMPLIANCE_RECORDS_DELETE_ERROR);
+            }
             throw $e;
         }
 
