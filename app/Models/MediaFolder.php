@@ -58,4 +58,9 @@ class MediaFolder extends Model
     {
         return self::where(fn ($q) => $q->whereKey($this->id)->orWhere('ancestry', 'like', $this->ancestry.$this->id.'/%'));
     }
+
+    public function ancestorIds(): array
+    {
+        return array_map('intval', array_filter(explode('/', $this->ancestry)));
+    }
 }

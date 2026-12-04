@@ -26,11 +26,12 @@ class Sharing
 
     public function create(User $user, MediaFolder $folder, array $data): MediaShare
     {
-        $this->access->assertFolder($user, $folder);
+        $root = $this->access->assertFolder($user, $folder);
         abort_unless($this->access->canShare($user), 403);
         $this->assertSharePermission($folder, $data);
 
-        return DB::transaction(function () use ($user, $folder, $data) {
+        return DB::transaction(function () use ($user, $folder, $data, $root) {
+            MediaFolder::whereKey($root->id)->lockForUpdate()->firstOrFail();
             $token = Str::random(64);
             $share = MediaShare::create(['folder_id' => $folder->id, 'email' => mb_strtolower(trim($data['email'])), 'permission' => $data['permission'], 'expires_at' => now()->addDays($data['expires_in_days']), 'created_by' => $user->id, 'token' => $token, 'token_hash' => hash('sha256', $token)]);
             $this->library->event($folder, 'sharing_created', $user->id, $share->id, null, ['permission' => $share->permission]);
@@ -41,13 +42,14 @@ class Sharing
 
     public function update(User $user, MediaShare $share, ?array $data): MediaShare
     {
-        $this->access->assertFolder($user, $share->folder);
+        $root = $this->access->assertFolder($user, $share->folder);
         abort_unless($this->access->canShare($user), 403);
         if ($data !== null) {
             $this->assertSharePermission($share->folder, $data);
         }
 
-        return DB::transaction(function () use ($user, $share, $data) {
+        return DB::transaction(function () use ($user, $share, $data, $root) {
+            MediaFolder::whereKey($root->id)->lockForUpdate()->firstOrFail();
             $locked = MediaShare::whereKey($share->id)->lockForUpdate()->firstOrFail();
             if (! $data && $locked->revoked_at) {
                 return $locked;
