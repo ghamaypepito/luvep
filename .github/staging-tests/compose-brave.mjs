@@ -42,7 +42,16 @@ try {
         await expect(subject).toBeVisible();
         await expect(heading).toBeInViewport();
         await expect(subject).toHaveValue('');
-        if (width === 1000) await page.screenshot({ path: 'proof/TKT-YYW7IE-PR237-staging-Brave.png' });
+        if (width === 1000) {
+            const titleBox = await heading.boundingBox();
+            const inputBox = await to.boundingBox();
+            const left = Math.max(0, Math.min(titleBox.x, inputBox.x) - 12);
+            const top = Math.max(0, titleBox.y - 8);
+            const right = Math.min(width, inputBox.x + inputBox.width + 10);
+            const bottom = Math.min(height, inputBox.y + inputBox.height + 2);
+            await page.screenshot({ path: 'proof/TKT-YYW7IE-PR237-staging-Brave.png',
+                clip: { x: left, y: top, width: right - left, height: bottom - top } });
+        }
         await to.fill('compose-qa@example.test');
         await to.press('Enter');
         await expect(page.getByText('compose-qa@example.test', { exact: true })).toBeVisible();
