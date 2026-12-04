@@ -20,8 +20,8 @@ class CaseArchiveController extends Controller
         $this->authorizeAdmin($request);
         $search = trim($request->validate(['search' => 'nullable|string|max:120'])['search'] ?? '');
 
-        $cases = Lead::onlyTrashed()->immigrationCase()
-            ->when($search !== '', function ($query) use ($search) {
+        $archive = Lead::onlyTrashed()->immigrationCase();
+        $cases = (clone $archive)->when($search !== '', function ($query) use ($search) {
                 foreach (preg_split('/\s+/', $search) as $part) {
                     $query->where(fn ($match) => $match
                         ->whereLike('first_name', '%'.$part.'%')
@@ -34,7 +34,11 @@ class CaseArchiveController extends Controller
             ->paginate(25, ['id', 'lead_id', 'first_name', 'middle_name', 'last_name', 'suffix', 'immigration_stage', 'deleted_at'])
             ->withQueryString();
 
-        return inertia('portal/immigration/ArchivedCases', ['cases' => $cases, 'search' => $search]);
+        return inertia('portal/immigration/ArchivedCases', [
+            'cases' => $cases,
+            'search' => $search,
+            'archivedCaseCount' => $search === '' ? $cases->total() : $archive->count(),
+        ]);
     }
 
     public function archive(Request $request, int $id)
