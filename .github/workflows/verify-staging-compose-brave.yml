@@ -1,0 +1,64 @@
+name: Verify Accommodation New email in Brave on staging
+on:
+  push:
+    branches: [codex/verify-staging-pr237-compose-brave]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      COMPOSE_QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Verify reviewed staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 47241604792 --exit-status --interval 10
+      - name: Install Brave and browser test runner
+        run: |
+          sudo curl -fsSLo /usr/share/keyrings/brave-browser-archive-keyring.gpg https://brave-browser-apt-release.s3.brave.com/brave-browser-archive-keyring.gpg
+          sudo curl -fsSLo /etc/apt/sources.list.d/brave-browser-release.sources https://brave-browser-apt-release.s3.brave.com/brave-browser.sources
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq brave-browser
+          brave-browser --version
+          mkdir -p /tmp/compose-brave-browser
+          cd /tmp/compose-brave-browser
+          npm install --no-save --package-lock=false @playwright/test@1.59.1
+          ln -s /tmp/compose-brave-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify the New email button in staging admin view
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          source_hash=$(sha256sum resources/js/components/email/ComposeView.jsx | cut -d ' ' -f 1)
+          run_fixture() {
+            ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 \
+              "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+              "cd /var/www/epathways-staging && COMPOSE_QA_MODE=$1 COMPOSE_QA_RUN=$COMPOSE_QA_RUN COMPOSE_QA_EXPECTED_HASH=$source_hash php" \
+              < .github/staging-tests/compose-brave.php
+          }
+          cleanup() {
+            status=$?
+            rm -f -- "$fixture"
+            run_fixture cleanup || status=1
+            exit "$status"
+          }
+          trap cleanup EXIT
+          run_fixture setup > "$fixture"
+          node .github/staging-tests/compose-brave.mjs "$fixture"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compose-brave-staging-proof
+          path: proof/*.png
+          if-no-files-found: error
