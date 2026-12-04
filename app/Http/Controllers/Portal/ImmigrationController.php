@@ -17,6 +17,7 @@ use App\Services\Reports\ImmigrationLeadFollowUps;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Reports\ReportWeek;
 use App\Support\CaseRecordAccess;
+use App\Support\SmcIntakeDocuments;
 use App\Traits\BuildsLeadRow;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -3574,6 +3575,9 @@ class ImmigrationController extends Controller
             'english_test' => 'English Proficiency Test Result', 'ird_earnings' => 'IRD Earnings Summary',
         ];
         $documents = [];
+        if ($type === 'resident') {
+            $docLabels += SmcIntakeDocuments::labels();
+        }
         foreach ($docFiles as $key => $entry) {
             $paths = array_values(is_array($entry) ? $entry : [$entry]);
             $label = $docLabels[$key] ?? ucwords(str_replace('_', ' ', (string) $key));
@@ -4307,6 +4311,9 @@ class ImmigrationController extends Controller
             'english_test' => 'English Proficiency Test Result', 'ird_earnings' => 'IRD Earnings Summary',
         ];
         $present = [];
+        if ($type === 'resident') {
+            $labels += SmcIntakeDocuments::labels();
+        }
         foreach (array_keys($files) as $k) {
             if ($k === 'other') {
                 continue;
@@ -4319,7 +4326,8 @@ class ImmigrationController extends Controller
             'ticked' => $intake->documents ?? (object) [],
             'files' => $files,
             'other_label' => 'Other supporting documents',
-            'base' => "/admin/immigration/intakes/{$type}/{$intake->id}/documents",
+            'base' => $type === 'resident' ? "/admin/immigration/resident-intakes/{$intake->id}/documents"
+                : "/admin/immigration/intakes/{$type}/{$intake->id}/documents",
         ];
     }
 

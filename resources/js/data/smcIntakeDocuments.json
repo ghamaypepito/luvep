@@ -1,0 +1,18 @@
+{
+    "smc_resident_declaration": { "label": "Resident Visa Declaration (INZ 1242)", "group": "Applicant" },
+    "smc_applicant_photo": { "label": "Applicant photo", "group": "Applicant", "photo": true },
+    "smc_applicant_birth_certificate": { "label": "Applicant birth certificate", "group": "Applicant" },
+    "smc_applicant_medical": { "label": "Applicant medical or chest X-ray certificate", "group": "Applicant" },
+    "smc_applicant_police": { "label": "Applicant police certificates", "group": "Applicant" },
+    "smc_applicant_english": { "label": "Applicant English language evidence", "group": "Applicant" },
+    "smc_employment_agreement": { "label": "Signed New Zealand employment agreement or contract", "group": "Applicant" },
+    "smc_job_description": { "label": "New Zealand job description", "group": "Applicant" },
+    "smc_qualification_evidence": { "label": "Qualification evidence", "group": "Applicant" },
+    "smc_partner_photo": { "label": "Partner photo", "group": "Partner", "photo": true },
+    "smc_partner_passport": { "label": "Partner passport or certificate of identity", "group": "Partner" },
+    "smc_partner_birth_certificate": { "label": "Partner birth certificate", "group": "Partner" },
+    "smc_partnership_evidence": { "label": "Evidence of living together in a genuine and stable partnership", "group": "Partner" },
+    "smc_partner_medical": { "label": "Partner medical or chest X-ray certificate", "group": "Partner" },
+    "smc_partner_police": { "label": "Partner police certificates", "group": "Partner" },
+    "smc_partner_english": { "label": "Partner English language evidence", "group": "Partner" }
+}
