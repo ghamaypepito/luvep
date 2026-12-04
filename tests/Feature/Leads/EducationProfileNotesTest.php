@@ -87,6 +87,10 @@ class EducationProfileNotesTest extends TestCase
             'body' => $body, 'programs' => [$program->title], 'kind' => 'pre_screen',
             'pre_screen_mode' => 'call', 'education_report_activity' => 'follow_up', 'parent_id' => $legacy->id,
         ])->assertSessionHasNoErrors();
+        $followUp = $lead->notes()->create([
+            'user_id' => $emma->id, 'kind' => 'client_contact', 'body' => 'Phone follow-up',
+            'follow_up_channel' => 'phone',
+        ]);
         MessageLog::create(['recipient_type' => 'lead', 'recipient_id' => $lead->id, 'channel' => 'email',
             'recipient_address' => 'synthetic@example.test', 'subject' => 'Email about next steps', 'body' => 'Private message body',
             'status' => 'sent', 'triggered_by_user_id' => $emma->id]);
@@ -99,11 +103,13 @@ class EducationProfileNotesTest extends TestCase
         foreach ($states as [$viewer, $path]) {
             $props = $this->actingAs($viewer)->get($path)->assertOk()->inertiaProps();
             $this->assertTrue($props['showRecentActivity']);
-            $this->assertCount(2, $props['notes']);
+            $this->assertCount(3, $props['notes']);
             $note = collect($props['notes'])->firstWhere('body', $body);
             $this->assertSame('Synthetic Emma', $note['author_name']);
             $this->assertSame('education', $note['author_role']);
             $this->assertSame('pre_screen', $note['kind']);
+            $this->assertSame('call', $note['pre_screen_mode']);
+            $this->assertSame('phone', collect($props['notes'])->firstWhere('id', $followUp->id)['follow_up_channel']);
             $this->assertSame([$program->title], $note['programs']);
             $this->assertEquals($legacy->id, $note['parent_id']);
             $this->assertNotEmpty($note['created_at']);

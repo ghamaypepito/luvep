@@ -238,7 +238,8 @@ export function LeadActivityTimeline({ activity = [], pending = [], notes, rende
         ].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0)
             || (b.note?.id ?? 0) - (a.note?.id ?? 0));
     }, [activity, notes]);
-    const matches = entries.filter(row => (type === 'All' || row.type === type || (type === 'Calls' && row.note?.kind === 'client_contact'))
+    const matches = entries.filter(row => (type === 'All' || row.type === type
+        || (type === 'Calls' && (row.note?.pre_screen_mode === 'call' || row.note?.follow_up_channel === 'phone')))
         && (!query || row.text.some(value => String(value ?? '').toLowerCase().includes(query))));
     const shown = isRecent ? matches.slice(0, limit) : matches;
     const pendingRows = type === 'All' && !query && shown.length === matches.length ? pending : [];
