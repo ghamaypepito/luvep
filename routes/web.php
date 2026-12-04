@@ -954,6 +954,19 @@ Route::middleware(['auth'])->group(function () {
             ->name('admin.portal-invitation.reset-password');
     });
 
+    $employerPortal = \App\Http\Controllers\Immigration\EmployerPortalController::class;
+    Route::middleware('module:employer_portal_invitation')->group(function () use ($employerPortal) {
+        Route::get('/admin/portal-invitations/employers', [$employerPortal, 'invitations'])->name('admin.employer-portal-invitations');
+        Route::post('/admin/portal-invitations/employers/{employer}/generate', [$employerPortal, 'generate'])->whereNumber('employer');
+    });
+    Route::get('/portal/employer/dashboard', [$employerPortal, 'dashboard'])->name('employer-portal.dashboard');
+    Route::get('/portal/employer/track/{employer}', [$employerPortal, 'track'])->whereNumber('employer')->name('employer-portal.track');
+    Route::post('/portal/employer/password', [$employerPortal, 'changePassword'])->name('employer-portal.password');
+    Route::get('/portal/employer/engagements/{pack}/{document}', [$employerPortal, 'engagementPdf'])
+        ->whereNumber('pack')->whereIn('document', ['agreement', 'invoice', 'signed'])->name('employer-portal.engagement.pdf');
+    Route::post('/portal/employer/engagements/{pack}/sign', [$employerPortal, 'signEngagement'])
+        ->whereNumber('pack')->name('employer-portal.engagement.sign');
+
     // Consultation bookings — admin + education (education triages/converts
     // booking requests; the page has All / Education / Immigration tabs).
     Route::middleware('portal:admin,education')->group(function () {
@@ -2118,6 +2131,35 @@ Route::middleware(['auth'])->group(function () {
                 ->where(['type' => 'resident|work|student|visitor|family|free', 'id' => '[0-9]+'])
                 ->name('assessments.notes.store');
             Route::get('/cases', [ImmigrationController::class, 'cases'])->name('cases');
+            $employerCases = \App\Http\Controllers\Portal\ImmigrationEmployerController::class;
+            Route::get('/employers', [$employerCases, 'directory'])->name('employers.index');
+            Route::get('/employers/{employer}', [$employerCases, 'directory'])->whereNumber('employer')->name('employers.show');
+            Route::patch('/employers/{employer}/referral', [$employerCases, 'assignEmployer'])->whereNumber('employer')->name('employers.referral');
+            Route::patch('/employers/{employer}/archive', [$employerCases, 'setEmployerArchive'])->whereNumber('employer')->name('employers.archive');
+            Route::post('/employers/{employer}/request-access', [\App\Http\Controllers\Immigration\EmployerPortalController::class, 'requestAccess'])
+                ->whereNumber('employer')->name('employers.request-access');
+            Route::get('/employers/job-checks', [$employerCases, 'index'])->name('employers.job-checks');
+            Route::get('/employers/job-checks/{jobCheck}', [$employerCases, 'index'])
+                ->whereNumber('jobCheck')->name('employers.job-checks.show');
+            Route::get('/employers/documents/{section}', [$employerCases, 'documentIndex'])
+                ->whereIn('section', array_keys(\App\Models\ImmigrationEmployerDocument::SECTIONS))->name('employers.documents.index');
+            Route::get('/employers/files/{document}', [$employerCases, 'downloadDocument'])->whereNumber('document')->name('employers.documents.download');
+            Route::post('/employers/{employer}/documents', [$employerCases, 'storeEmployerDocument'])->whereNumber('employer')->name('employers.documents.store');
+            Route::get('/employer-job-checks', [$employerCases, 'index'])->name('employer-job-checks.index');
+            Route::get('/employer-job-checks/{jobCheck}', [$employerCases, 'index'])->whereNumber('jobCheck')->name('employer-job-checks.show');
+            Route::post('/employer-job-checks/employers', [$employerCases, 'storeEmployer'])->name('employer-job-checks.employers.store');
+            Route::patch('/employer-job-checks/employers/{employer}', [$employerCases, 'updateEmployer'])->whereNumber('employer')->name('employer-job-checks.employers.update');
+            Route::post('/employer-job-checks', [$employerCases, 'storeCase'])->name('employer-job-checks.store');
+            Route::post('/employer-job-checks/{jobCheck}/documents', [$employerCases, 'storeCaseDocument'])->whereNumber('jobCheck')->name('employer-job-checks.documents.store');
+            Route::patch('/employer-job-checks/{jobCheck}', [$employerCases, 'updateCase'])->whereNumber('jobCheck')->name('employer-job-checks.update');
+            Route::patch('/employer-job-checks/{jobCheck}/engagement-pricing', [$employerCases, 'saveEngagementPricing'])
+                ->whereNumber('jobCheck')->name('employer-job-checks.engagement-pricing.update');
+            Route::get('/employer-job-checks/{jobCheck}/engagement/preview/{document}', [$employerCases, 'previewEngagement'])
+                ->whereNumber('jobCheck')->whereIn('document', ['agreement', 'invoice'])->name('employer-job-checks.engagement.preview');
+            Route::post('/employer-job-checks/{jobCheck}/engagement', [$employerCases, 'issueEngagement'])
+                ->whereNumber('jobCheck')->name('employer-job-checks.engagement.issue');
+            Route::post('/employer-job-checks/{jobCheck}/engagement/email', [$employerCases, 'emailEngagement'])
+                ->whereNumber('jobCheck')->name('employer-job-checks.engagement.email');
             $archive = \App\Http\Controllers\Immigration\CaseArchiveController::class;
             Route::get('/cases/archived', [$archive, 'index'])->name('cases.archived');
             Route::post('/cases/{id}/archive', [$archive, 'archive'])->whereNumber('id')->name('cases.archive');
