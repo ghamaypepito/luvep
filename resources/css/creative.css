@@ -21,6 +21,8 @@
 .cw-request-list{padding:22px 24px 12px}
 .cw-list-heading,.cw-request-row{display:grid;grid-template-columns:minmax(0,1fr) 105px 96px;gap:16px;align-items:center}
 .cw-list-heading{font-size:12px;color:var(--cw-muted);padding-bottom:15px}
+.cw-request-list .cw-request-month{padding:16px 0 4px;border-top:1px solid var(--cw-line);font-size:18px}
+.cw-request-week{margin:0;padding:8px 0;color:var(--cw-muted);font-size:13px;font-weight:600}
 .cw-request-row{border-top:1px solid var(--cw-line);padding:22px 0}
 .cw-project-link{display:flex;align-items:center;gap:7px;font-size:16px;font-weight:650;margin:3px 0 5px;color:var(--cw-ink);overflow-wrap:anywhere}
 .cw-project-link:hover{text-decoration:underline}
