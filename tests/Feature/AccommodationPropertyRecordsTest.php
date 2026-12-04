@@ -5,8 +5,10 @@ namespace Tests\Feature;
 use App\Models\Property;
 use App\Models\PropertyHealthyHomesDocument;
 use App\Models\User;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
 use Tests\TestCase;
@@ -105,6 +107,43 @@ class AccommodationPropertyRecordsTest extends TestCase
             ->assertJsonPath('reviews.1.follow_up', 'Obtain the signed compliance statement.');
         $this->getJson($this->detailsUrl($other))->assertJsonCount(0, 'safety')->assertJsonCount(0, 'reviews');
         $this->assertSame(3, $property->fresh()->total_rooms);
+    }
+
+    public function test_compliance_records_survive_property_archive_and_prevent_permanent_deletion(): void
+    {
+        $disk = Storage::fake(PropertyHealthyHomesDocument::DISK);
+        $this->actingAs(User::factory()->create(['role' => 'accommodation']));
+        $records = [
+            'documents' => [
+                'category' => 'assessment_report',
+                'file' => UploadedFile::fake()->createWithContent('report.pdf', "%PDF-1.4\n% synthetic\n"),
+            ],
+            'safety' => [
+                'category' => 'inspection', 'recorded_on' => now('Pacific/Auckland')->toDateString(),
+                'title' => 'Inspection', 'details' => 'Synthetic record.',
+            ],
+            'reviews' => ['review_id' => null, 'status' => 'awaiting_documents'],
+        ];
+
+        foreach ($records as $section => $data) {
+            $property = $this->property($section);
+            $base = "/portal/accommodation/properties/{$property->id}";
+            $this->postJson($this->detailsUrl($property)."/{$section}", $data)->assertCreated();
+            $this->delete($base)->assertSessionHas('error', 'This property has compliance records. Archive it to preserve those records.');
+
+            try {
+                DB::transaction(fn () => Property::whereKey($property->id)->delete());
+                $this->fail("A direct delete must preserve {$section} records.");
+            } catch (QueryException $e) {
+                $this->assertSame('23000', $e->errorInfo[0]);
+            }
+
+            $this->patch($base.'/archive')->assertSessionHas('success', 'Property archived.');
+            $this->assertFalse($property->fresh()->is_active);
+            $this->getJson($this->detailsUrl($property))->assertOk()->assertJsonCount(1, $section);
+        }
+
+        $disk->assertExists(PropertyHealthyHomesDocument::sole()->path);
     }
 
     private function property(string $name): Property
