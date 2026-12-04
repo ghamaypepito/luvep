@@ -549,7 +549,7 @@ function ProgramReviewModal({ program, leadId, writeBase, onClose }) {
 const WriteBaseContext = React.createContext('/admin');
 const useWriteBase = () => useContext(WriteBaseContext);
 
-export default function LeadDetails({ lead: backendLead, proposal = null, activity = [], stageTimeline = [], checklistFiles = {}, documentThreads = [], programOptions = [], documentOrphans = [], statuses = [], stageLists = {}, notes = [], tags = [], allTags = [], tasks = [], staffOptions = [], eventRegistration = null, currentUser = null, portalBase = '/admin', writeBase = '/admin', overview = null, ageReferenceDate = null }) {
+export default function LeadDetails({ lead: backendLead, proposal = null, activity = [], showRecentActivity = false, canAddRecentNote = false, recentCommunications = [], stageTimeline = [], checklistFiles = {}, documentThreads = [], programOptions = [], documentOrphans = [], statuses = [], stageLists = {}, notes = [], tags = [], allTags = [], tasks = [], staffOptions = [], eventRegistration = null, currentUser = null, portalBase = '/admin', writeBase = '/admin', overview = null, ageReferenceDate = null }) {
     // Derive the "Back to Leads" URL from the current path so sales users
     // return to /portal/sales/leads, education users to /portal/education/leads,
     // and admins to /admin/leads — never a 403.
@@ -581,6 +581,11 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
     })();
 
     const [activeTab, setActiveTab] = useState(initialTab);
+    const notePanelProps = {
+        leadId: backendLead.id, notes, currentUser, staffOptions, programOptions,
+        educationReport: portalBase === '/portal/education' || (portalBase === '/admin' && currentUser?.role === 'education'),
+    };
+    const pendingActivity = overview?.steps?.filter((step) => step.state === 'todo') || [];
     const [showSendUpdate, setShowSendUpdate] = useState(false);
     const [composeOpen, setComposeOpen] = useState(false);
     const [bookingOpen, setBookingOpen] = useState(false);
@@ -1095,7 +1100,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
 
                     <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
                         <div className="lg:col-span-2">
-                            <NotesPanel leadId={backendLead.id} notes={notes} currentUser={currentUser} staffOptions={staffOptions} programOptions={programOptions} educationReport={portalBase === '/portal/education' || (portalBase === '/admin' && currentUser?.role === 'education')} />
+                            <NotesPanel {...notePanelProps} />
                         </div>
                         <JourneyPanel
                             lead={backendLead}
@@ -1134,15 +1139,18 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
 
             {/* ── Lead Stats tab — dashboard-style quick stats + AI hero ── */}
             <div className={activeTab === 'stats' ? 'space-y-5' : 'hidden'}>
-                {/* Where this lead is — the six-step rail, with what is holding
-                    it up called out beside the heading. */}
+                {showRecentActivity && <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                    <NotesPanel key={backendLead.id} {...notePanelProps} activity={[...activity, ...recentCommunications]}
+                        pending={pendingActivity} canAddNote={canAddRecentNote} />
+                    <TasksPanel leadId={backendLead.id} tasks={tasks} staffOptions={staffOptions} currentUser={currentUser} />
+                </div>}
+
                 <LeadProgressStrip overview={overview} />
 
-                {/* Notes and tasks side by side — the two things staff act on. */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-                    <NotesPanel leadId={backendLead.id} notes={notes} currentUser={currentUser} staffOptions={staffOptions} programOptions={programOptions} educationReport={portalBase === '/portal/education' || (portalBase === '/admin' && currentUser?.role === 'education')} />
+                {!showRecentActivity && <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                    <NotesPanel {...notePanelProps} />
                     <TasksPanel leadId={backendLead.id} tasks={tasks} staffOptions={staffOptions} currentUser={currentUser} />
-                </div>
+                </div>}
 
                 <ProposedProgramsCard proposal={proposal} leadId={backendLead.id} programOptions={programOptions} onViewProgram={setViewProgramId} />
                 {immigrationFollowUp && <ImmigrationLeadFollowUpForm key={backendLead.id} leadId={backendLead.id} options={immigrationFollowUp} />}
@@ -1150,12 +1158,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                 <AICapabilityHero lead={backendLead} />
                 <TagsPanel leadId={backendLead.id} tags={tags} allTags={allTags} />
 
-                <LeadActivityTimeline
-                    activity={activity}
-                    pending={overview?.steps?.filter((x) => x.state === 'todo').map((x) => ({
-                        key: x.key, label: x.label, caption: x.caption,
-                    })) || []}
-                />
+                {!showRecentActivity && <LeadActivityTimeline activity={activity} pending={pendingActivity} />}
             </div>
 
             {/* ── Personal Info tab — full profile sections below ── */}
@@ -5383,7 +5386,7 @@ const GOAL_STATUS_OPTS = ['Consultation Done', 'For Proposal', 'Proposal Sent', 
 // dropdown filtered to roles that legitimately pre-screen leads.
 const PRESCREEN_ROLES = ['sales', 'education', 'admin'];
 
-function NotesPanel({ leadId, notes, currentUser, staffOptions = [], programOptions = [], educationReport = false }) {
+function NotesPanel({ leadId, notes, currentUser, staffOptions = [], programOptions = [], educationReport = false, activity, pending, canAddNote }) {
     const [reportActivity, setReportActivity] = useState('update');
     const [notePrograms, setNotePrograms] = useState([]);
     const writeBase = useWriteBase();
@@ -5401,6 +5404,8 @@ function NotesPanel({ leadId, notes, currentUser, staffOptions = [], programOpti
     const [submitting, setSubmitting] = useState(false);
     const [editingId, setEditingId] = useState(null);
     const [editBody, setEditBody] = useState('');
+    const [composerOpen, setComposerOpen] = useState(false);
+    const [postedNotes, setPostedNotes] = useState(0);
 
     // Auto-grow the compose + edit textareas so long notes expand the box
     // instead of showing an inner scrollbar. Runs after every keystroke
@@ -5412,7 +5417,10 @@ function NotesPanel({ leadId, notes, currentUser, staffOptions = [], programOpti
         el.style.height = 'auto';
         el.style.height = `${el.scrollHeight}px`;
     };
-    useEffect(() => { grow(composeRef.current); }, [body]);
+    useEffect(() => {
+        grow(composeRef.current);
+    }, [body, composerOpen]);
+    useEffect(() => { if (composerOpen) composeRef.current?.focus(); }, [composerOpen]);
     useEffect(() => { grow(editRef.current); }, [editBody, editingId]);
 
     const reset = () => {
@@ -5441,7 +5449,11 @@ function NotesPanel({ leadId, notes, currentUser, staffOptions = [], programOpti
         router.post(`${reporting.base}/leads/${leadId}/notes`, { ...payload, ...reporting.fields }, {
             preserveScroll: true,
             preserveState: true,
-            onSuccess: reset,
+            onSuccess: () => {
+                reset();
+                setComposerOpen(false);
+                if (activity) setPostedNotes((count) => count + 1);
+            },
             onError: errors=>setNoteError(Object.values(errors).flat()[0]||'Could not save the note. Please retry.'),
             onFinish: () => setSubmitting(false),
         });
@@ -5468,6 +5480,279 @@ function NotesPanel({ leadId, notes, currentUser, staffOptions = [], programOpti
         ? new Date(iso).toLocaleString("en-NZ", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" })
         : '';
 
+    const composer = (
+        <form onSubmit={submit} className="rounded-xl border border-gray-200 bg-gray-50/40 p-2.5 space-y-2.5">
+            {educationReport && <EducationNoteReportControl value={reportActivity} onChange={setReportActivity} disabled={submitting} />}
+            {/* Kind selector */}
+            <div className="flex items-center gap-1.5 flex-wrap">
+                {Object.entries(NOTE_KIND_META).map(([k, meta]) => (
+                    <button
+                        key={k}
+                        type="button"
+                        onClick={() => setKind(k)}
+                        className={`inline-flex items-center px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider border transition-all ${
+                            kind === k ? meta.chip : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50'
+                        }`}
+                    >
+                        {meta.label}
+                    </button>
+                ))}
+            </div>
+
+            {/* Kind-specific fields */}
+            {kind === 'pre_screen' && (
+                <div className="space-y-3.5">
+                    <div>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-gray-500 mb-1.5">Pre-screened by</p>
+                        {(() => {
+                            const prescreeners = staffOptions.filter((u) => PRESCREEN_ROLES.includes(u.role));
+                            if (prescreeners.length === 0) {
+                                return (
+                                    <p className="text-[11px] text-gray-400 italic">
+                                        No sales / education staff on file. Set a user&apos;s role to <span className="font-mono">sales</span>, <span className="font-mono">education</span>, or <span className="font-mono">admin</span> in Admin → Users.
+                                    </p>
+                                );
+                            }
+                            return (
+                                <select
+                                    value={preScreenedBy}
+                                    onChange={(e) => setPreScreenedBy(e.target.value)}
+                                    className="w-full px-3 py-1.5 border border-gray-200 rounded-md text-xs bg-white outline-none focus:border-gray-900"
+                                >
+                                    <option value="">— Select staff —</option>
+                                    {prescreeners.map((u) => (
+                                        <option key={u.id} value={u.name}>{u.name} · {u.role}</option>
+                                    ))}
+                                </select>
+                            );
+                        })()}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                        {/* Mode — Google Meet vs phone call. */}
+                        <div>
+                            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-gray-500 mb-1.5">Mode</p>
+                            <div className="flex gap-1.5">
+                                {[
+                                    { k: 'gmeet', label: 'Google Meet' },
+                                    { k: 'call',  label: 'Phone Call' },
+                                ].map((m) => {
+                                    const active = preScreenMode === m.k;
+                                    return (
+                                        <button
+                                            key={m.k}
+                                            type="button"
+                                            onClick={() => setPreScreenMode(active ? '' : m.k)}
+                                            className={`flex-1 px-3 py-1.5 rounded-md text-[11px] font-bold border transition-all ${
+                                                active ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                                            }`}
+                                        >
+                                            {m.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        </div>
+
+                        {/* Date the pre-screen happened. */}
+                        <div>
+                            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-gray-500 mb-1.5">Date</p>
+                            <input
+                                type="date"
+                                value={preScreenDate}
+                                onChange={(e) => setPreScreenDate(e.target.value)}
+                                className="w-full px-3 py-1.5 border border-gray-200 rounded-md text-xs bg-white outline-none focus:border-gray-900"
+                            />
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {kind === 'goal_setting' && (
+                <div className="space-y-3.5">
+                    <div>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-gray-500 mb-1.5">Goal-setting status</p>
+                        <div className="flex flex-wrap gap-1.5">
+                            {GOAL_STATUS_OPTS.map((s) => {
+                                const active = goalStatus === s;
+                                return (
+                                    <button
+                                        key={s}
+                                        type="button"
+                                        onClick={() => setGoalStatus(active ? '' : s)}
+                                        className={`inline-flex items-center px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider border transition-all ${
+                                            active ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
+                                        }`}
+                                    >
+                                        {s}
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                    <div>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-gray-500 mb-1.5">Goal-setting by</p>
+                        <select
+                            value={goalBy}
+                            onChange={(e) => setGoalBy(e.target.value)}
+                            className="w-full px-3 py-1.5 border border-gray-200 rounded-md text-xs bg-white outline-none focus:border-gray-900"
+                        >
+                            <option value="">— Select staff —</option>
+                            {staffOptions.map((u) => (
+                                <option key={u.id} value={u.name}>{u.name}</option>
+                            ))}
+                        </select>
+                    </div>
+                </div>
+            )}
+
+            <NoteProgramPicker options={programOptions} value={notePrograms} onChange={setNotePrograms} />
+            <textarea
+                ref={composeRef}
+                aria-label="Internal note"
+                value={body}
+                onChange={(e) => setBody(e.target.value)}
+                placeholder="Type here"
+                rows={2}
+                className="w-full text-[13px] bg-transparent outline-none resize-none overflow-hidden placeholder-gray-400"
+                style={{ minHeight: '2.5rem' }}
+            />
+            {noteError&&<p role="alert" className="text-xs text-red-700">{noteError}</p>}
+            {mediaFiles.length>0&&<div className="mdrive md-selection">{mediaFiles.map(file=><span key={file.id}><Paperclip size={12}/>{file.name}<button type="button" aria-label={`Remove ${file.name}`} onClick={()=>setMediaFiles(old=>old.filter(f=>f.id!==file.id))}><X size={12}/></button></span>)}</div>}
+            {mediaOpen&&<MediaPicker clientId={leadId} noteOnly maxFiles={6} onClose={()=>setMediaOpen(false)} onSelect={files=>{setMediaFiles(files);setMediaOpen(false);}}/>}
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-100">
+                <button
+                    type="button"
+                    onClick={() => setPinned((v) => !v)}
+                    title="Pin to top"
+                    className={`inline-flex items-center justify-center w-7 h-7 rounded-full transition-colors ${pinned ? 'text-amber-600 bg-amber-50' : 'text-gray-400 hover:bg-gray-200 hover:text-gray-700'}`}
+                >
+                    <Pin size={13} />
+                </button>
+                <button type="button" className="mdrive md-secondary md-attach-button" disabled={submitting} onClick={()=>setMediaOpen(true)}><Paperclip size={12}/>Media Drive / Upload</button>
+                <button
+                    type="submit"
+                    disabled={submitting || !body.trim()}
+                    className="px-3.5 py-1.5 rounded-lg bg-gray-900 text-white text-[12px] font-semibold hover:bg-gray-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                    {submitting ? 'Posting…' : 'Post'}
+                </button>
+            </div>
+        </form>
+    );
+
+    const renderNote = (n) => {
+        const canEdit = currentUser && (currentUser.is_admin || currentUser.id === n.user_id);
+        const isEditing = editingId === n.id;
+        const kind = NOTE_KIND_META[n.kind];
+        const label = kind?.label || ({ risk: 'Risk', client_contact: 'Client contact' })[n.kind] || 'Internal note';
+        return (
+            <li key={`note-${n.id}`} className={`rounded-xl border p-3 ${activity ? 'mx-5 my-3' : ''} ${n.kind === 'risk' ? 'border-red-100 bg-red-50/40' : n.pinned ? 'border-teal-100 bg-teal-50/40' : 'border-gray-100 bg-white'}`}>
+                {n.attachments?.length>0&&<div className="mb-2 flex flex-wrap gap-2">{n.attachments.map((a,i)=><a key={i} href={`${writeBase}/leads/${leadId}/notes/${n.id}/attachments/${i}`} className="inline-flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-emerald-800"><Paperclip size={12}/>{a.name||'Attachment'}</a>)}</div>}
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                        <div className="w-6 h-6 rounded-full bg-gray-900 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">
+                            {(n.author_name || 'S').slice(0, 1).toUpperCase()}
+                        </div>
+                        <span className="text-xs font-semibold text-gray-900 break-words">{n.author_name}</span>
+                        <span className="text-[10px] text-gray-500 uppercase tracking-widest font-bold">· {n.author_role}</span>
+                        {(activity || (kind && n.kind !== 'general')) && (
+                            <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border ${kind?.chip || NOTE_KIND_META.general.chip}`}>
+                                {label}
+                            </span>
+                        )}
+                        {activity && n.parent_id && <span className="text-[10px] text-gray-500">Reply</span>}
+                        {n.pinned && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-100 text-amber-700 border border-amber-200">
+                                Pinned
+                            </span>
+                        )}
+                    </div>
+                    <span className="text-[10px] text-gray-400 whitespace-nowrap">{fmt(n.created_at)}</span>
+                </div>
+
+                <NotePrograms programs={n.programs} />
+                {/* Kind-specific meta — pre-screener name,
+                    mode, date, goal status + assigned staff,
+                    rendered as small chips above the body. */}
+                {(n.pre_screened_by || n.pre_screen_mode || n.pre_screen_date || n.goal_setting_status || n.goal_setting_by) && (
+                    <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                        {n.pre_screened_by && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
+                                By {n.pre_screened_by}
+                            </span>
+                        )}
+                        {n.pre_screen_mode && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
+                                {n.pre_screen_mode === 'gmeet' ? 'Google Meet' : 'Phone Call'}
+                            </span>
+                        )}
+                        {n.pre_screen_date && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold tracking-wide bg-amber-50/60 text-amber-700 border border-amber-200 tabular-nums">
+                                {new Date(String(n.pre_screen_date).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-NZ', { day: '2-digit', month: 'short', year: 'numeric' })}
+                            </span>
+                        )}
+                        {n.goal_setting_status && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-purple-50 text-purple-700 border border-purple-200">
+                                {n.goal_setting_status}
+                            </span>
+                        )}
+                        {n.goal_setting_by && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold tracking-wide bg-gray-50 text-gray-600 border border-gray-200">
+                                with {n.goal_setting_by}
+                            </span>
+                        )}
+                    </div>
+                )}
+
+                {isEditing ? (
+                    <div>
+                        <textarea
+                            ref={editRef}
+                            value={editBody}
+                            onChange={(e) => setEditBody(e.target.value)}
+                            rows={2}
+                            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white outline-none focus:border-gray-900 resize-none overflow-hidden"
+                            style={{ minHeight: '3rem' }}
+                            autoFocus
+                        />
+                        <div className="flex items-center justify-end gap-2 mt-2">
+                            <button type="button" onClick={() => setEditingId(null)} className="text-[10px] uppercase tracking-widest font-bold text-gray-500 px-2 py-1">Cancel</button>
+                            <button type="button" onClick={() => saveEdit(n)} className="text-[10px] uppercase tracking-widest font-bold text-white bg-gray-900 hover:bg-gray-800 px-3 py-1.5 rounded-md">Save</button>
+                        </div>
+                    </div>
+                ) : (
+                    <>
+                        <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap break-words">{n.body}</p>
+                        {(!activity || canAddNote) && <div className="flex items-center gap-3 mt-2 text-[10px] uppercase tracking-widest font-bold">
+                            <button type="button" onClick={() => togglePin(n)} className="text-gray-400 hover:text-amber-600 transition-colors">
+                                {n.pinned ? 'Unpin' : 'Pin'}
+                            </button>
+                            {canEdit && (
+                                <>
+                                    <button type="button" onClick={() => { setEditingId(n.id); setEditBody(n.body); }} className="text-gray-400 hover:text-gray-900 transition-colors">Edit</button>
+                                    <button type="button" onClick={() => remove(n)} className="text-gray-400 hover:text-red-600 transition-colors">Delete</button>
+                                </>
+                            )}
+                        </div>}
+                    </>
+                )}
+            </li>
+        );
+    };
+
+    if (activity) {
+        return <LeadActivityTimeline key={postedNotes} activity={activity} pending={pending} notes={notes} renderNote={renderNote}>
+            {canAddNote && <>
+                <button type="button" aria-expanded={composerOpen} onClick={() => { setComposerOpen(!composerOpen); setMediaOpen(false); }}
+                    className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-xs font-bold text-green-900">
+                    {composerOpen ? 'Hide note form' : 'Add note'}
+                </button>
+                {composerOpen && composer}
+            </>}
+        </LeadActivityTimeline>;
+    }
+
     return (
         <section className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
             <div className="flex items-center justify-between gap-2 mb-3">
@@ -5476,272 +5761,12 @@ function NotesPanel({ leadId, notes, currentUser, staffOptions = [], programOpti
                     <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 ml-1.5">Team only</span>
                 </h2>
                 <span className="text-[11px] font-normal text-gray-400 shrink-0">
-                    {notes.length} note{notes.length === 1 ? "" : "s"}
+                    {notes.length} note{notes.length === 1 ? '' : 's'}
                 </span>
             </div>
-
-            {/* Compose — one bordered block, controls on the footer row. */}
-            <form onSubmit={submit} className="rounded-xl border border-gray-200 bg-gray-50/40 p-2.5 space-y-2.5">
-                {educationReport && <EducationNoteReportControl value={reportActivity} onChange={setReportActivity} disabled={submitting} />}
-                {/* Kind selector */}
-                <div className="flex items-center gap-1.5 flex-wrap">
-                    {Object.entries(NOTE_KIND_META).map(([k, meta]) => (
-                        <button
-                            key={k}
-                            type="button"
-                            onClick={() => setKind(k)}
-                            className={`inline-flex items-center px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider border transition-all ${
-                                kind === k ? meta.chip : 'bg-white text-gray-500 border-gray-200 hover:bg-gray-50'
-                            }`}
-                        >
-                            {meta.label}
-                        </button>
-                    ))}
-                </div>
-
-                {/* Kind-specific fields */}
-                {kind === 'pre_screen' && (
-                    <div className="space-y-3.5">
-                        <div>
-                            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-gray-500 mb-1.5">Pre-screened by</p>
-                            {(() => {
-                                const prescreeners = staffOptions.filter((u) => PRESCREEN_ROLES.includes(u.role));
-                                if (prescreeners.length === 0) {
-                                    return (
-                                        <p className="text-[11px] text-gray-400 italic">
-                                            No sales / education staff on file. Set a user&apos;s role to <span className="font-mono">sales</span>, <span className="font-mono">education</span>, or <span className="font-mono">admin</span> in Admin → Users.
-                                        </p>
-                                    );
-                                }
-                                return (
-                                    <select
-                                        value={preScreenedBy}
-                                        onChange={(e) => setPreScreenedBy(e.target.value)}
-                                        className="w-full px-3 py-1.5 border border-gray-200 rounded-md text-xs bg-white outline-none focus:border-gray-900"
-                                    >
-                                        <option value="">— Select staff —</option>
-                                        {prescreeners.map((u) => (
-                                            <option key={u.id} value={u.name}>{u.name} · {u.role}</option>
-                                        ))}
-                                    </select>
-                                );
-                            })()}
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                            {/* Mode — Google Meet vs phone call. */}
-                            <div>
-                                <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-gray-500 mb-1.5">Mode</p>
-                                <div className="flex gap-1.5">
-                                    {[
-                                        { k: 'gmeet', label: 'Google Meet' },
-                                        { k: 'call',  label: 'Phone Call' },
-                                    ].map((m) => {
-                                        const active = preScreenMode === m.k;
-                                        return (
-                                            <button
-                                                key={m.k}
-                                                type="button"
-                                                onClick={() => setPreScreenMode(active ? '' : m.k)}
-                                                className={`flex-1 px-3 py-1.5 rounded-md text-[11px] font-bold border transition-all ${
-                                                    active ? 'bg-amber-600 text-white border-amber-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                                                }`}
-                                            >
-                                                {m.label}
-                                            </button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-
-                            {/* Date the pre-screen happened. */}
-                            <div>
-                                <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-gray-500 mb-1.5">Date</p>
-                                <input
-                                    type="date"
-                                    value={preScreenDate}
-                                    onChange={(e) => setPreScreenDate(e.target.value)}
-                                    className="w-full px-3 py-1.5 border border-gray-200 rounded-md text-xs bg-white outline-none focus:border-gray-900"
-                                />
-                            </div>
-                        </div>
-                    </div>
-                )}
-
-                {kind === 'goal_setting' && (
-                    <div className="space-y-3.5">
-                        <div>
-                            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-gray-500 mb-1.5">Goal-setting status</p>
-                            <div className="flex flex-wrap gap-1.5">
-                                {GOAL_STATUS_OPTS.map((s) => {
-                                    const active = goalStatus === s;
-                                    return (
-                                        <button
-                                            key={s}
-                                            type="button"
-                                            onClick={() => setGoalStatus(active ? '' : s)}
-                                            className={`inline-flex items-center px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wider border transition-all ${
-                                                active ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-gray-600 border-gray-200 hover:bg-gray-50'
-                                            }`}
-                                        >
-                                            {s}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                        <div>
-                            <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-gray-500 mb-1.5">Goal-setting by</p>
-                            <select
-                                value={goalBy}
-                                onChange={(e) => setGoalBy(e.target.value)}
-                                className="w-full px-3 py-1.5 border border-gray-200 rounded-md text-xs bg-white outline-none focus:border-gray-900"
-                            >
-                                <option value="">— Select staff —</option>
-                                {staffOptions.map((u) => (
-                                    <option key={u.id} value={u.name}>{u.name}</option>
-                                ))}
-                            </select>
-                        </div>
-                    </div>
-                )}
-
-                <NoteProgramPicker options={programOptions} value={notePrograms} onChange={setNotePrograms} />
-                <textarea
-                    ref={composeRef}
-                    value={body}
-                    onChange={(e) => setBody(e.target.value)}
-                    placeholder="Type here"
-                    rows={2}
-                    className="w-full text-[13px] bg-transparent outline-none resize-none overflow-hidden placeholder-gray-400"
-                    style={{ minHeight: '2.5rem' }}
-                />
-                {noteError&&<p role="alert" className="text-xs text-red-700">{noteError}</p>}
-                {mediaFiles.length>0&&<div className="mdrive md-selection">{mediaFiles.map(file=><span key={file.id}><Paperclip size={12}/>{file.name}<button type="button" aria-label={`Remove ${file.name}`} onClick={()=>setMediaFiles(old=>old.filter(f=>f.id!==file.id))}><X size={12}/></button></span>)}</div>}
-                {mediaOpen&&<MediaPicker clientId={leadId} noteOnly maxFiles={6} onClose={()=>setMediaOpen(false)} onSelect={files=>{setMediaFiles(files);setMediaOpen(false);}}/>}
-                <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-gray-100">
-                    <button
-                        type="button"
-                        onClick={() => setPinned((v) => !v)}
-                        title="Pin to top"
-                        className={`inline-flex items-center justify-center w-7 h-7 rounded-full transition-colors ${pinned ? 'text-amber-600 bg-amber-50' : 'text-gray-400 hover:bg-gray-200 hover:text-gray-700'}`}
-                    >
-                        <Pin size={13} />
-                    </button>
-                    <button type="button" className="mdrive md-secondary md-attach-button" disabled={submitting} onClick={()=>setMediaOpen(true)}><Paperclip size={12}/>Media Drive / Upload</button>
-                    <button
-                        type="submit"
-                        disabled={submitting || !body.trim()}
-                        className="px-3.5 py-1.5 rounded-lg bg-gray-900 text-white text-[12px] font-semibold hover:bg-gray-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-                    >
-                        {submitting ? 'Posting…' : 'Post'}
-                    </button>
-                </div>
-            </form>
-
-            {/* List */}
-            {notes.length === 0 ? (
-                <p className="text-[12px] text-gray-400 mt-3">No notes yet.</p>
-            ) : (
-                <ul className="mt-4 space-y-3">
-                    {notes.map((n) => {
-                        const canEdit = currentUser && (currentUser.is_admin || currentUser.id === n.user_id);
-                        const isEditing = editingId === n.id;
-                        return (
-                            <li key={n.id} className={`rounded-xl border p-3 ${n.kind === 'risk' ? 'border-red-100 bg-red-50/40' : n.pinned ? 'border-teal-100 bg-teal-50/40' : 'border-gray-100 bg-white'}`}>
-                                {n.attachments?.length>0&&<div className="mb-2 flex flex-wrap gap-2">{n.attachments.map((a,i)=><a key={i} href={`${writeBase}/leads/${leadId}/notes/${n.id}/attachments/${i}`} className="inline-flex items-center gap-1 rounded border border-gray-200 px-2 py-1 text-xs text-emerald-800"><Paperclip size={12}/>{a.name||'Attachment'}</a>)}</div>}
-                                <div className="flex items-center justify-between gap-3 mb-2">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                        <div className="w-6 h-6 rounded-full bg-gray-900 text-white text-[10px] font-bold flex items-center justify-center flex-shrink-0">
-                                            {(n.author_name || 'S').slice(0, 1).toUpperCase()}
-                                        </div>
-                                        <span className="text-xs font-semibold text-gray-900 truncate">{n.author_name}</span>
-                                        <span className="text-[10px] text-gray-400 uppercase tracking-widest font-bold truncate">· {n.author_role}</span>
-                                        {n.kind && n.kind !== 'general' && NOTE_KIND_META[n.kind] && (
-                                            <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider border ${NOTE_KIND_META[n.kind].chip}`}>
-                                                {NOTE_KIND_META[n.kind].label}
-                                            </span>
-                                        )}
-                                        {n.pinned && (
-                                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-100 text-amber-700 border border-amber-200">
-                                                Pinned
-                                            </span>
-                                        )}
-                                    </div>
-                                    <span className="text-[10px] text-gray-400 whitespace-nowrap">{fmt(n.created_at)}</span>
-                                </div>
-
-                                <NotePrograms programs={n.programs} />
-                                {/* Kind-specific meta — pre-screener name,
-                                    mode, date, goal status + assigned staff,
-                                    rendered as small chips above the body. */}
-                                {(n.pre_screened_by || n.pre_screen_mode || n.pre_screen_date || n.goal_setting_status || n.goal_setting_by) && (
-                                    <div className="flex flex-wrap items-center gap-1.5 mb-2">
-                                        {n.pre_screened_by && (
-                                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
-                                                By {n.pre_screened_by}
-                                            </span>
-                                        )}
-                                        {n.pre_screen_mode && (
-                                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-amber-50 text-amber-700 border border-amber-200">
-                                                {n.pre_screen_mode === 'gmeet' ? 'Google Meet' : 'Phone Call'}
-                                            </span>
-                                        )}
-                                        {n.pre_screen_date && (
-                                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold tracking-wide bg-amber-50/60 text-amber-700 border border-amber-200 tabular-nums">
-                                                {new Date(String(n.pre_screen_date).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-NZ', { day: '2-digit', month: 'short', year: 'numeric' })}
-                                            </span>
-                                        )}
-                                        {n.goal_setting_status && (
-                                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase tracking-wider bg-purple-50 text-purple-700 border border-purple-200">
-                                                {n.goal_setting_status}
-                                            </span>
-                                        )}
-                                        {n.goal_setting_by && (
-                                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-semibold tracking-wide bg-gray-50 text-gray-600 border border-gray-200">
-                                                with {n.goal_setting_by}
-                                            </span>
-                                        )}
-                                    </div>
-                                )}
-
-                                {isEditing ? (
-                                    <div>
-                                        <textarea
-                                            ref={editRef}
-                                            value={editBody}
-                                            onChange={(e) => setEditBody(e.target.value)}
-                                            rows={2}
-                                            className="w-full px-3 py-2 border border-gray-200 rounded-lg text-sm bg-white outline-none focus:border-gray-900 resize-none overflow-hidden"
-                                            style={{ minHeight: '3rem' }}
-                                            autoFocus
-                                        />
-                                        <div className="flex items-center justify-end gap-2 mt-2">
-                                            <button type="button" onClick={() => setEditingId(null)} className="text-[10px] uppercase tracking-widest font-bold text-gray-500 px-2 py-1">Cancel</button>
-                                            <button type="button" onClick={() => saveEdit(n)} className="text-[10px] uppercase tracking-widest font-bold text-white bg-gray-900 hover:bg-gray-800 px-3 py-1.5 rounded-md">Save</button>
-                                        </div>
-                                    </div>
-                                ) : (
-                                    <>
-                                        <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap">{n.body}</p>
-                                        <div className="flex items-center gap-3 mt-2 text-[10px] uppercase tracking-widest font-bold">
-                                            <button type="button" onClick={() => togglePin(n)} className="text-gray-400 hover:text-amber-600 transition-colors">
-                                                {n.pinned ? 'Unpin' : 'Pin'}
-                                            </button>
-                                            {canEdit && (
-                                                <>
-                                                    <button type="button" onClick={() => { setEditingId(n.id); setEditBody(n.body); }} className="text-gray-400 hover:text-gray-900 transition-colors">Edit</button>
-                                                    <button type="button" onClick={() => remove(n)} className="text-gray-400 hover:text-red-600 transition-colors">Delete</button>
-                                                </>
-                                            )}
-                                        </div>
-                                    </>
-                                )}
-                            </li>
-                        );
-                    })}
-                </ul>
-            )}
+            {composer}
+            {notes.length ? <ul className="mt-4 space-y-3">{notes.map(renderNote)}</ul>
+                : <p className="text-[12px] text-gray-400 mt-3">No notes yet.</p>}
         </section>
     );
 }
