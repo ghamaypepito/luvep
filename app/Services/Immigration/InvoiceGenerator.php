@@ -2,6 +2,7 @@
 
 namespace App\Services\Immigration;
 
+use App\Models\CaseInvoiceDraft;
 use App\Models\Lead;
 use App\Models\LeadDocument;
 use App\Services\Finance\PortalInvoiceReceivables;
@@ -52,11 +53,15 @@ class InvoiceGenerator
      * Next sequential invoice number, e.g. "INV-0117". Derived from the
      * highest number already issued so it never collides.
      */
-    public function nextInvoiceNumber(): string
+    public function nextInvoiceNumber(bool $includeDrafts = false): string
     {
-        $highest = LeadDocument::whereNotNull('invoice_number')->pluck('invoice_number')
-            ->concat(\App\Models\InvoiceReplacement::pluck('previous_number'))
-            ->map(fn ($number) => (int) preg_replace('/\D/', '', (string) $number))
+        $numbers = LeadDocument::whereNotNull('invoice_number')->pluck('invoice_number')
+            ->concat(\App\Models\InvoiceReplacement::pluck('previous_number'));
+        if ($includeDrafts) {
+            $numbers = $numbers->concat(CaseInvoiceDraft::whereNull('sent_at')->pluck('number_key'));
+        }
+
+        $highest = $numbers->map(fn ($number) => (int) preg_replace('/\D/', '', (string) $number))
             ->max();
 
         $next = max((int) $highest + 1, self::FIRST_NUMBER);
@@ -289,24 +294,46 @@ class InvoiceGenerator
     /** Render to raw PDF bytes (no persistence). */
     public function pdfBinary(Lead $lead, array $o = []): string
     {
-        return Pdf::loadView(self::VIEW, $this->payload($lead, $o))->setPaper('a4')->output();
+        return $this->renderPdf($this->payload($lead, $o));
+    }
+
+    public function renderPdf(array $payload): string
+    {
+        return Pdf::loadView(self::VIEW, $payload)->setPaper('a4')->output();
     }
 
     /** Render to a PDF and store it against the case. */
     public function generate(Lead $lead, array $o = []): LeadDocument
     {
         $payload = $this->payload($lead, $o);
+        $doc = $this->storePdf($lead, $payload, $this->renderPdf($payload), (bool) ($o['silent'] ?? false));
+
+        if (! ($o['silent'] ?? false)) {
+            app(PortalInvoiceReceivables::class)->post($doc);
+            app(\App\Services\EmailAutomationService::class)->fire('immigration.invoice.sent', $lead, [
+                'invoice_number' => $doc->invoice_number,
+                'invoice_total' => $payload['total'] ?? null,
+            ]);
+        }
+
+        return $doc;
+    }
+
+    /** Store the reviewed PDF without sending notifications. */
+    public function storePdf(Lead $lead, array $payload, string $binary, bool $draft = false): LeadDocument
+    {
         $number = $payload['invoice']['number'];
         \App\Models\InvoiceReplacement::assertNumberIsNotSuperseded($number);
-        $binary = Pdf::loadView(self::VIEW, $payload)->setPaper('a4')->output();
 
         $safeName = preg_replace('/[^A-Za-z0-9]/', '', trim("{$lead->first_name} {$lead->last_name}")) ?: 'Client';
         $filename = "Invoice-{$number}-{$safeName}.pdf";
         $path = "lead-documents/{$lead->id}/".Str::random(12)."-{$filename}";
 
-        Storage::disk(self::DISK)->put($path, $binary);
+        if (! Storage::disk(self::DISK)->put($path, $binary)) {
+            throw new \RuntimeException('Could not store the invoice PDF.');
+        }
 
-        $doc = LeadDocument::create([
+        return LeadDocument::create([
             'lead_id' => $lead->id,
             'request_id' => null,
             'checklist_key' => 'invoice',
@@ -321,21 +348,10 @@ class InvoiceGenerator
             'invoice_total' => $payload['total'] ?? null,
             'notes' => [
                 'engagement_currency' => $payload['currency'],
-                'invoice_finance' => PortalInvoiceReceivables::snapshot($payload['invoice'], (bool) ($o['silent'] ?? false)),
+                'invoice_finance' => PortalInvoiceReceivables::snapshot($payload['invoice'], $draft),
             ],
             'uploaded_by' => Auth::id(),
         ]);
-
-        // Email automation — invoice sent.
-        if (! ($o['silent'] ?? false)) {
-            app(PortalInvoiceReceivables::class)->post($doc);
-            app(\App\Services\EmailAutomationService::class)->fire('immigration.invoice.sent', $lead, [
-                'invoice_number' => $number,
-                'invoice_total' => $payload['total'] ?? null,
-            ]);
-        }
-
-        return $doc;
     }
 
     /** "30 Jun 2026" — matches the invoice format. */

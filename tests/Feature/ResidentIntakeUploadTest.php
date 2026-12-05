@@ -3,6 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\ResidentIntake;
+use App\Models\Lead;
+use App\Models\User;
+use App\Services\Immigration\IntakeDocumentMigrator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -185,6 +188,67 @@ class ResidentIntakeUploadTest extends TestCase
             Storage::disk('local')->assertExists($p);
         }
         Storage::disk('local')->assertExists($intake->document_files['other'][0]);
+    }
+
+    public function test_smc_designations_survive_submission_edit_download_and_case_import(): void
+    {
+        Storage::fake('local');
+        $declaration = UploadedFile::fake()->create('declaration.pdf', 100, 'application/pdf');
+        $photo = UploadedFile::fake()->create('partner.jpg', 100, 'image/jpeg');
+        $other = UploadedFile::fake()->create('reference.pdf', 100, 'application/pdf');
+        $this->post('/resident-interest', $this->payload(['document_files' => [
+            'smc_resident_declaration' => [$declaration],
+            'smc_partner_photo' => [$photo],
+            'other' => [$other],
+        ]]))->assertSessionHasNoErrors()->assertSessionHas('intake_submitted');
+
+        $intake = ResidentIntake::sole();
+        $firstFiles = $intake->document_files;
+        $this->assertCount(3, $firstFiles);
+        foreach ($firstFiles as [$path]) {
+            Storage::disk('local')->assertExists($path);
+        }
+
+        $intake->update(['edit_token' => 'smc-documents-edit-test']);
+        $this->post('/resident-interest/edit/smc-documents-edit-test', $this->payload(['document_files' => [
+            'smc_applicant_police' => [UploadedFile::fake()->create('police.pdf', 50, 'application/pdf')],
+        ]]))->assertSessionHasNoErrors()->assertSessionHas('edited', true);
+        $intake->refresh();
+        $this->assertSame($firstFiles, array_intersect_key($intake->document_files, $firstFiles));
+
+        $lead = Lead::create(['lead_id' => Lead::generateLeadId(), 'first_name' => 'Synthetic', 'last_name' => 'SMC case']);
+        $this->assertSame(4, IntakeDocumentMigrator::fromResidentIntake($intake, $lead));
+        $this->assertSame(0, IntakeDocumentMigrator::fromResidentIntake($intake, $lead));
+        $this->assertDatabaseHas('lead_documents', [
+            'lead_id' => $lead->id, 'checklist_key' => 'smc_partner_photo', 'original_name' => 'Partner photo.jpg',
+        ]);
+        $this->assertDatabaseHas('lead_documents', [
+            'lead_id' => $lead->id, 'checklist_key' => 'smc_applicant_police', 'original_name' => 'Applicant police certificates.pdf',
+        ]);
+
+        $path = "/admin/immigration/resident-intakes/{$intake->id}/documents/smc_partner_photo";
+        $this->get($path)->assertRedirect(route('login'));
+        $this->actingAs(User::factory()->create(['role' => 'admin']))->get($path)->assertOk()
+            ->assertHeader('Content-Type', 'image/jpeg');
+        $this->get($path.'?download=1')->assertDownload($intake->intake_id.' - Partner photo.jpg');
+        $this->withoutVite()->get("/admin/immigration/resident-intakes/{$intake->id}")
+            ->assertInertia(fn (\Inertia\Testing\AssertableInertia $page) => $page
+                ->where('documents.labels.smc_partner_photo', 'Partner photo')
+                ->where('documents.labels.smc_resident_declaration', 'Resident Visa Declaration (INZ 1242)')
+                ->where('documents.files.smc_partner_photo.0', $firstFiles['smc_partner_photo'][0]));
+    }
+
+    public function test_smc_photo_and_pdf_slots_validate_their_file_types(): void
+    {
+        Storage::fake('local');
+        $this->postJson('/resident-interest', $this->payload(['document_files' => [
+            'smc_applicant_photo' => [UploadedFile::fake()->create('photo.pdf', 50, 'application/pdf')],
+            'smc_applicant_birth_certificate' => [UploadedFile::fake()->create('certificate.jpg', 50, 'image/jpeg')],
+        ]]))->assertUnprocessable()->assertJsonValidationErrors([
+            'document_files.smc_applicant_photo.0', 'document_files.smc_applicant_birth_certificate.0',
+        ]);
+        $this->assertDatabaseCount('resident_intakes', 0);
+        $this->assertSame([], Storage::disk('local')->allFiles());
     }
 
     public function test_edit_link_token_lets_applicant_update_and_append_files(): void

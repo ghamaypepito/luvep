@@ -371,7 +371,14 @@ function ModalActions({ processing, onClose, label, danger = false }) {
 function TenantDocuments({ tenant, documents }) {
     const form = useForm({ category: "passport", file: null });
     const [fileKey, setFileKey] = useState(0);
-    const categories = { passport: "Passport / ID", tenancy_agreement: "Tenancy agreement", inspection_report: "Inspection report", other: "Other" };
+    const categories = {
+        passport: "Passport / ID",
+        visa: "Visa",
+        tenancy_agreement: "Tenancy agreement",
+        inspection_report: "Inspection report",
+        move_in_condition_report: "Move-In Condition Report",
+        other: "Other",
+    };
     const upload = (event) => {
         event.preventDefault();
         form.post(`/portal/accommodation/tenants/${tenant.id}/documents`, {

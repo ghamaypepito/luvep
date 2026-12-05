@@ -97,7 +97,7 @@ class MediaShareController extends Controller
         $this->sharing->assertGrant($r, $share);
         $data = $r->validate(['folder_id' => 'nullable|integer', 'search' => 'nullable|string|max:120']);
         $folder = $this->sharing->assertSubtree($share, $data['folder_id'] ?? $share->folder_id);
-        $files = MediaFile::where('folder_id', $folder->id)->with('documents:id,media_file_id,status')->when(! empty($data['search']), fn ($q) => $q->where('original_name', 'like', '%'.$data['search'].'%'))->latest('id')->paginate(30)->through(fn ($f) => $this->library->fileData($f, $token));
+        $files = MediaFile::where('folder_id', $folder->id)->with('documents:id,media_file_id,status')->when(! empty($data['search']), fn ($q) => $q->matchingName($data['search']))->latest('id')->paginate(30)->through(fn ($f) => $this->library->fileData($f, $token));
         $this->library->event($folder, 'folder_opened', null, $share->id);
         $crumbIds = array_filter(explode('/', $folder->ancestry));
 

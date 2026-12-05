@@ -181,7 +181,7 @@ class AccommodationAgreementController extends Controller
                 throw new \RuntimeException('Agreement PDF could not be stored.');
             }
 
-            $agreement = AccommodationAgreement::create([
+            $attributes = [
                 'agreement_type' => $v['agreement_type'],
                 'pre_tenancy_form_id' => $ctx['pre_tenancy_form_id'],
                 'eoi_submission_id' => $ctx['eoi_submission_id'],
@@ -194,7 +194,15 @@ class AccommodationAgreementController extends Controller
                 'signing_token' => Str::random(48),
                 'sent_at' => now(),
                 'created_by' => $request->user()->id,
-            ]);
+            ];
+            $agreement = DB::transaction(function () use ($attributes) {
+                if ($attributes['eoi_submission_id']) {
+                    // Serialize with removal so an agreement cannot attach to a deleted source.
+                    EoiSubmission::lockForUpdate()->findOrFail($attributes['eoi_submission_id']);
+                }
+
+                return AccommodationAgreement::create($attributes);
+            }, 3);
 
             // Email the client the signing link.
             $emailed = app(AgreementEmail::class)->signingLink($agreement, $ctx['email']);

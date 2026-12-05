@@ -69,10 +69,12 @@ const chooseFiles = async files => {
         email_body: "<p>Start here</p>",
     };
     await act(async () => root.render(React.createElement(Compose, {
-        basePath: "/portal/education/compose", templates: [template],
+        basePath: "/portal/education/compose", templates: [template], canCc: true,
     })));
     await change(document.querySelector('input[placeholder*="Type a name"]'), "synthetic@example.test");
     await click(button("Add synthetic@example.test"));
+    const cc = document.getElementById("compose-cc");
+    await change(cc, " first-copy@example.test, ; second-copy@example.test ");
     await change(select("Choose an email template"), "12");
     assert.equal(document.querySelector('input[placeholder="Subject"]').value, template.email_subject);
     await chooseFiles([new dom.window.File(["first"], "first.pdf", { type: "application/pdf" })]);
@@ -88,14 +90,17 @@ const chooseFiles = async files => {
     await click(button("Send"));
     assert.equal(posts[0].url, "/portal/education/compose/send");
     assert.deepEqual(posts[0].data.getAll("attachments[]").map(file => file.name), ["second.txt", "first.pdf"]);
-    assert.deepEqual(Object.fromEntries([...posts[0].data].filter(([key]) => key !== "attachments[]")), {
+    assert.deepEqual(posts[0].data.getAll("cc[]"), ["first-copy@example.test", "second-copy@example.test"]);
+    assert.deepEqual(Object.fromEntries([...posts[0].data].filter(([key]) => key !== "attachments[]" && key !== "cc[]")), {
         "emails[]": "synthetic@example.test", subject: template.email_subject, body: template.email_body,
     });
     await act(async () => {
-        posts[0].options.onError({ "attachments.1": "The attachment is too large." });
+        posts[0].options.onError({ "attachments.1": "The attachment is too large.", "cc.0": "Enter a valid email address." });
         posts[0].options.onFinish();
     });
-    assert.match(document.querySelector('[role="alert"]').textContent, /attachment is too large/);
+    assert.match(document.getElementById("compose-cc-error").textContent, /valid email/);
+    assert.equal(cc.value, " first-copy@example.test, ; second-copy@example.test ");
+    assert.match(document.querySelector('section[aria-label="Attachments"] [role="alert"]').textContent, /attachment is too large/);
     assert.match(document.body.textContent, /first.pdf/);
     assert.match(document.body.textContent, /second.txt/);
     assert.equal(document.querySelector('input[placeholder="Subject"]').value, template.email_subject);
@@ -105,6 +110,7 @@ const chooseFiles = async files => {
         posts[1].options.onFinish();
     });
     assert.equal(document.querySelector('[aria-label="Selected attachments"]').children.length, 0);
+    assert.equal(cc.value, "");
     assert.equal(document.querySelector('[role="alert"]'), null);
 
     await act(async () => root.render(React.createElement(BulkEmail, {

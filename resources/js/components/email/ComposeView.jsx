@@ -23,10 +23,11 @@ const isFullHtml = (html) => /^\s*<(!doctype|html)\b/i.test(html || "");
  * drag-and-drop builder, attachments).
  */
 export default function ComposeView({ basePath = "/admin/email/compose", sent = [], templates = [], partnerRecipient = null,
-    accommodation = false, sentSearch = "", sentPages = {}, onboardingDraft = null }) {
+    accommodation = false, sentSearch = "", sentPages = {}, onboardingDraft = null, canCc = false }) {
     const [leads, setLeads] = useState([]);      // [{id,name,email}]
     const [emails, setEmails] = useState(() => [partnerRecipient?.email ?? onboardingDraft?.email].filter(Boolean).map((email) => email.toLowerCase()));
     const [subject, setSubject] = useState("");
+    const [cc, setCc] = useState("");
     const [exaltTemplate, setExaltTemplate] = useState(() => templates.find((template) => template.id === onboardingDraft?.template_id) ?? null);
     const [body, setBody] = useState("");
     const [designJson, setDesignJson] = useState(null);
@@ -43,7 +44,16 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
     const selected = accommodation && selection ? sent.find((message) => message.id === selection.id) || selection : selection;
     const [sending, setSending] = useState(false);
     const [sendErrors, setSendErrors] = useState({});
+    const [newDraftRequest, setNewDraftRequest] = useState(0);
     const fileRef = useRef(null);
+    const recipientRef = useRef(null);
+
+    useEffect(() => {
+        if (!newDraftRequest) return;
+        const recipient = recipientRef.current;
+        recipient?.scrollIntoView({ block: "nearest", inline: "nearest" });
+        recipient?.focus({ preventScroll: true });
+    }, [newDraftRequest]);
 
     const dateLabel = accommodation ? fmtAccommodationDate : fmtDate;
     const loadHistory = (url, params = {}) => router.get(url, params, {
@@ -122,9 +132,20 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
     const resetForm = () => {
         setLeads([]); setEmails(partnerRecipient ? [partnerRecipient.email.toLowerCase()] : []); setSubject(""); setBody(""); setDesignJson(null);
         setAttachments([]); setQuery(""); setSuggestions([]);
+        setCc("");
         setExaltTemplate(null);
         setContactPickerOpen(false);
         setSendErrors({});
+    };
+
+    const startNew = () => {
+        setSelected(null);
+        resetForm();
+        if (accommodation) {
+            setBuilderOpen(false);
+            setPreviewOpen(false);
+            setNewDraftRequest((request) => request + 1);
+        }
     };
 
     const canSend = !exaltTemplate && (leads.length > 0 || emails.length > 0) && (subject.trim() || body.trim()) && !sending;
@@ -150,6 +171,10 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
             if (accommodation) fd.append(`contact_addresses[${l.id}]`, l.email);
         });
         emails.forEach((e) => fd.append("emails[]", e));
+        if (canCc) {
+            cc.split(/[,;]/).map((address) => address.trim()).filter(Boolean)
+                .forEach((address) => fd.append("cc[]", address));
+        }
         fd.append("subject", subject);
         fd.append("body", body);
         attachments.forEach((f) => fd.append("attachments[]", f));
@@ -162,18 +187,22 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
         });
     };
 
+    const ccErrors = Object.entries(sendErrors).filter(([field]) => field === "cc" || field.startsWith("cc."));
     const inp = "w-full px-3 py-2 rounded-lg border border-gray-200 text-sm outline-none focus:ring-2 focus:ring-gray-300";
     const bodyDoc = (html) => isFullHtml(html) ? html : `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#f3f4f6;font-family:'Segoe UI',Arial,sans-serif;color:#333;} .em{max-width:600px;margin:16px auto;background:#fff;padding:24px 28px;font-size:14px;line-height:1.6;} img{max-width:100%;}</style></head><body><div class="em">${html || ""}</div></body></html>`;
 
     return (
-        <div className={`flex gap-4 max-w-[1400px] mx-auto ${accommodation ? "flex-col lg:h-[calc(100vh-120px)] lg:flex-row" : "h-[calc(100vh-120px)]"}`}>
+        <div className={`gap-4 max-w-[1400px] mx-auto ${accommodation ? "grid lg:h-[calc(100vh-120px)] lg:grid-cols-[18rem_minmax(0,1fr)]" : "flex h-[calc(100vh-120px)]"}`}>
             <Head title="Compose email" />
 
             {/* Left — sent history */}
-            <aside className={`shrink-0 flex flex-col bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden ${accommodation ? "w-full max-h-72 lg:max-h-none lg:w-72" : "w-72"}`}>
+            <aside className={`shrink-0 flex flex-col bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden ${accommodation ? "min-w-0 max-h-72 lg:max-h-none" : "w-72"}`}>
                 <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
                     <span className="text-sm font-bold text-gray-900 flex items-center gap-2"><Mail size={16} /> Sent</span>
-                    <button type="button" onClick={() => { setSelected(null); resetForm(); }} className="text-[11px] font-semibold text-[#436235] hover:text-[#375029] inline-flex items-center gap-1"><PenSquare size={12} /> New</button>
+                    <button type="button" onClick={startNew} disabled={accommodation && sending}
+                        className="text-[11px] font-semibold text-[#436235] hover:text-[#375029] inline-flex items-center gap-1 disabled:opacity-40">
+                        <PenSquare size={12} /> {accommodation ? "New email" : "New"}
+                    </button>
                 </div>
                 {accommodation && <div className="flex items-center gap-2 border-b border-gray-100 p-3">
                     <input type="search" aria-label="Search sent emails by recipient or subject" placeholder="Recipient or subject"
@@ -246,13 +275,15 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
                                     {emails.map((e) => (
                                         <span key={`e${e}`} className="inline-flex items-center gap-1 bg-gray-100 text-gray-700 text-xs font-semibold rounded-full pl-2 pr-1 py-0.5">{e} <button type="button" disabled={!!partnerRecipient} onClick={() => removeEmail(e)} className="hover:text-gray-900"><X size={12} /></button></span>
                                     ))}
-                                    <input disabled={!!partnerRecipient} value={query} aria-label={accommodation ? "Search accommodation contacts" : undefined}
+                                    <input ref={recipientRef} disabled={!!partnerRecipient} value={query} aria-label={accommodation ? "Search accommodation contacts" : undefined}
+                                        aria-describedby={accommodation ? "accommodation-recipient-help" : undefined}
                                         onFocus={() => { if (accommodation) setContactPickerOpen(true); }}
                                         onChange={(e) => { setQuery(e.target.value); if (accommodation) setContactPickerOpen(true); }}
                                         maxLength={accommodation ? 150 : undefined} onKeyDown={onRecipientKey}
                                         placeholder={accommodation ? "Search by name or email…" : (leads.length || emails.length ? "" : "Type a name to find a lead, or an email address…")}
                                         className="flex-1 min-w-[160px] outline-none text-sm py-1" />
                                 </div>
+                                {accommodation && <p id="accommodation-recipient-help" className="mt-1 text-xs text-gray-600">Type an email address and press Enter to add it.</p>}
                                 {accommodation && <div aria-label="Contact type" className="mt-2 flex flex-wrap gap-2">
                                     {Object.entries(contactTypes).map(([type, label]) => <button key={type} type="button" aria-pressed={contactType === type}
                                         onClick={() => { setContactType(type); setContactPickerOpen(true); }}
@@ -278,6 +309,17 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
                                     </div>
                                 )}
                             </div>
+
+                            {canCc && <div>
+                                <label htmlFor="compose-cc" className="block text-xs font-semibold text-gray-600 mb-1">CC (optional)</label>
+                                <input id="compose-cc" value={cc} onChange={(event) => setCc(event.target.value)}
+                                    className={inp} maxLength={2550} placeholder="Separate email addresses with commas"
+                                    aria-invalid={ccErrors.length > 0} aria-describedby={ccErrors.length ? "compose-cc-help compose-cc-error" : "compose-cc-help"} />
+                                <p id="compose-cc-help" className="mt-1 text-xs text-gray-500">
+                                    Up to 10 addresses. CC recipients receive a copy of each To recipient’s email.
+                                </p>
+                                {ccErrors.length > 0 && <p id="compose-cc-error" role="alert" className="mt-1 text-xs text-rose-700">{ccErrors[0][1]}</p>}
+                            </div>}
 
                             {templates.length > 0 && (
                                 <label className="block">
@@ -336,8 +378,10 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
                                     <span key={i} className="inline-flex max-w-full items-center gap-1 bg-gray-100 text-gray-700 text-xs rounded-lg px-2 py-1"><Paperclip size={11} className="shrink-0" /><span className="break-all">{f.name}</span><button type="button" aria-label={`Remove ${f.name}`} disabled={sending} onClick={() => removeFile(i)} className="shrink-0 hover:text-rose-600 disabled:opacity-40"><X size={12} /></button></span>
                                 ))}
                             </div>
-                            {Object.keys(sendErrors).length > 0 && (
-                                <div role="alert" className="mt-2 text-xs text-rose-700">{Object.values(sendErrors).join(" ")}</div>
+                            {Object.keys(sendErrors).length > (canCc ? ccErrors.length : 0) && (
+                                <div role="alert" className="mt-2 text-xs text-rose-700">{Object.entries(sendErrors)
+                                    .filter(([field]) => !canCc || (field !== "cc" && !field.startsWith("cc.")))
+                                    .map(([, message]) => message).join(" ")}</div>
                             )}
                         </section>
                     </div>

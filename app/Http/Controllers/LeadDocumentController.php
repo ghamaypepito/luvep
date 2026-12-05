@@ -2,22 +2,32 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\CaseInvoiceDraft;
+use App\Models\InvoiceReplacement;
 use App\Models\Lead;
 use App\Models\LeadDocument;
 use App\Models\LeadDocumentRequest;
+use App\Models\MessageLog;
+use App\Models\MessageTemplate;
 use App\Services\AgreementGenerator;
+use App\Services\CommunicationService;
+use App\Services\Finance\PortalInvoiceReceivables;
+use App\Services\Immigration\InvoiceGenerator;
 use App\Services\Immigration\CaseChecklistService;
 use App\Services\Immigration\EngagementDocumentGenerator;
 use App\Support\UploadValidation;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Document workflow shared by staff (admin/sales) and the lead's own portal.
@@ -1244,61 +1254,200 @@ class LeadDocumentController extends Controller
             ->header('Content-Type', 'text/html; charset=utf-8');
     }
 
-    /** Generate + store the tax invoice for a case. */
-    public function generateInvoice(Request $request, \App\Services\Immigration\InvoiceGenerator $generator, $leadId)
+    /** Persist a private, editable draft and the exact PDF for review. */
+    public function saveInvoiceDraft(Request $request, InvoiceGenerator $generator, $leadId)
     {
-        $lead = Lead::findOrFail($leadId);
-
-        $request->validate([
-            'invoice_number' => 'nullable|string|max:40',
-            'invoice_date' => 'nullable|date',
-            'due_date' => 'nullable|date',
-            'service_fee' => 'nullable|numeric|min:0',
-            'inz_fee' => 'nullable|numeric|min:0',
+        $input = $request->validate([
+            'draft_key' => 'nullable|uuid',
+            'revision' => 'nullable|uuid',
+            'invoice_number' => ['nullable', 'string', 'max:40', 'regex:/^[A-Za-z0-9 _-]+$/D'],
+            'invoice_date' => 'nullable|date_format:Y-m-d',
+            'due_date' => 'nullable|date_format:Y-m-d',
             'items' => 'nullable|array|max:30',
             'items.*.description' => 'nullable|string|max:600',
             'items.*.quantity' => 'nullable|numeric|min:0',
             'items.*.unit_price' => 'nullable|numeric|min:0',
         ]);
 
+        $draft = DB::transaction(function () use ($request, $generator, $leadId, $input) {
+            $lead = Lead::immigrationCase()->lockForUpdate()->findOrFail($leadId);
+            $key = $input['draft_key'] ?? (string) Str::uuid();
+            $draft = CaseInvoiceDraft::where('lead_id', $lead->id)->where('draft_key', $key)->lockForUpdate()->first();
+            if (($draft && ($draft->sent_at || $draft->revision !== ($input['revision'] ?? null)))
+                || (! $draft && ! empty($input['revision']))) {
+                throw ValidationException::withMessages(['draft' => 'This draft changed. Reopen it from the invoice list.']);
+            }
+
+            $options = $this->invoiceOverridesFrom($request);
+            $options['invoice_number'] ??= $generator->nextInvoiceNumber(includeDrafts: true);
+            $options['invoice_date'] ??= now()->toDateString();
+            $options['due_date'] ??= now()->addDays(7)->toDateString();
+            $payload = $generator->payload($lead, $options);
+            $number = $payload['invoice']['number'];
+            $numberKey = PortalInvoiceReceivables::reference($number);
+            $this->assertInvoiceNumberAvailable($number, $draft);
+            if ($payload['total'] <= 0) {
+                throw ValidationException::withMessages(['items' => 'The invoice total must be greater than zero.']);
+            }
+
+            $draft ??= new CaseInvoiceDraft(['lead_id' => $lead->id, 'draft_key' => $key]);
+            $draft->fill([
+                'revision' => (string) Str::uuid(),
+                'number_key' => $numberKey,
+                'options' => $options,
+                'invoice' => $payload['invoice'],
+                'total' => $payload['total'],
+                'client_name' => $payload['client']['name'],
+                'pdf' => base64_encode($generator->renderPdf($payload)),
+            ]);
+
+            try {
+                $draft->save();
+            } catch (\Illuminate\Database\UniqueConstraintViolationException) {
+                throw ValidationException::withMessages(['invoice_number' => 'This draft or invoice number was just saved. Refresh the list and check the invoice number.']);
+            } catch (\Illuminate\Database\QueryException $e) {
+                // The query includes PDF bytes. Log the SQL state without its bindings.
+                Log::error('Could not save case invoice draft', ['lead_id' => $lead->id, 'sql_state' => $e->getCode()]);
+                throw new \RuntimeException('Could not save the invoice draft.');
+            }
+
+            return $draft;
+        });
+
+        return $request->expectsJson()
+            ? response()->json($draft->only(['draft_key', 'revision', 'options']))
+            : back()->with('success', 'Invoice saved as draft. No email was sent.');
+    }
+
+    public function reviewInvoiceDraft(Request $request, $leadId, string $key)
+    {
+        $lead = Lead::immigrationCase()->findOrFail($leadId);
+        $draft = $this->invoiceDraft($lead, $key);
+        if ($draft->sent_at || $draft->revision !== $request->query('revision')) {
+            throw ValidationException::withMessages(['draft' => 'This draft changed. Reopen it from the invoice list.']);
+        }
+
+        $recipient = strtolower(trim((string) $lead->email));
+        if (! filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
+            throw ValidationException::withMessages(['email' => 'Add a valid email address to the case before sending this invoice.']);
+        }
+
+        $token = Crypt::encryptString(json_encode([
+            'key' => $draft->draft_key,
+            'revision' => $draft->revision,
+            'recipient' => $recipient,
+            'user' => $request->user()->id,
+            'expires' => now()->addMinutes(20)->timestamp,
+        ], JSON_THROW_ON_ERROR));
+
+        return response()->json([
+            'recipient' => $recipient,
+            'number' => $draft->invoice['number'],
+            'pdf_url' => route('admin.leads.invoice.draft.pdf', [$lead->id, $key, 'review' => $token]),
+            'review' => $token,
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function previewInvoiceDraft(Request $request, $leadId, string $key)
+    {
+        $lead = Lead::immigrationCase()->findOrFail($leadId);
+        $draft = $this->invoiceDraft($lead, $key);
+        $this->assertInvoiceReviewed($request, $lead, $draft);
+
+        return response(base64_decode($draft->pdf, true), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="Invoice.pdf"',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    public function sendInvoiceDraft(Request $request, InvoiceGenerator $generator, $leadId, string $key)
+    {
+        $path = null;
         try {
-            $doc = $generator->generate($lead, $this->invoiceOverridesFrom($request));
+            DB::transaction(function () use ($request, $generator, $leadId, $key, &$path) {
+                $lead = Lead::immigrationCase()->lockForUpdate()->findOrFail($leadId);
+                $draft = $this->invoiceDraft($lead, $key, true);
+                if ($draft->sent_at) {
+                    throw ValidationException::withMessages(['draft' => 'This invoice has already been emailed.']);
+                }
 
-            $this->emailInvoice($lead, $doc);
+                $this->assertInvoiceReviewed($request, $lead, $draft);
+                $number = $draft->invoice['number'];
+                $this->assertInvoiceNumberAvailable($number, $draft);
+                $pdf = base64_decode($draft->pdf, true);
+                if ($pdf === false || $pdf === '') {
+                    throw ValidationException::withMessages(['draft' => 'The saved PDF is unavailable. Generate and save the draft again.']);
+                }
 
-            return back()->with('success', "Invoice {$doc->invoice_number} generated for {$lead->first_name} {$lead->last_name}.");
+                $doc = $generator->storePdf($lead, [
+                    'invoice' => $draft->invoice,
+                    'total' => $draft->total,
+                    'currency' => 'NZD',
+                ], $pdf);
+                $path = $doc->file_path;
+                app(PortalInvoiceReceivables::class)->post($doc);
+                $draft->update(['sent_at' => now(), 'pdf' => null]);
+
+                $template = MessageTemplate::active()->where('key', 'send_invoice')
+                    ->orderByRaw("CASE WHEN department = '' THEN 0 ELSE 1 END")
+                    ->first() ?? new MessageTemplate([
+                        'key' => 'send_invoice',
+                        'email_subject' => 'Your invoice '.$number,
+                        'email_body' => 'Kia ora {{first_name}}, please find your invoice attached.',
+                    ]);
+
+                // This confirmation covers one email to the reviewed client.
+                $template->forceFill(['channels' => ['email'], 'to_extra' => null, 'cc' => null, 'bcc' => null]);
+                $result = app(CommunicationService::class)->sendTemplate($template, $lead, [], [
+                    ['pdf_bytes' => base64_encode($pdf), 'name' => 'Invoice '.$number.'.pdf'],
+                ]);
+                if (! $result['email'] || $result['email']->status === MessageLog::STATUS_FAILED) {
+                    throw ValidationException::withMessages(['email' => 'The email could not be queued. Your invoice is still a draft.']);
+                }
+            });
         } catch (\Throwable $e) {
-            Log::error('Invoice generation failed', ['lead_id' => $leadId, 'error' => $e->getMessage()]);
+            if ($path) {
+                \App\Support\DocumentFiles::delete($path, 'local');
+            }
+            throw $e;
+        }
 
-            return back()->withErrors(['error' => 'Could not generate the invoice: '.$e->getMessage()]);
+        return response()->json(['message' => 'Invoice email queued.']);
+    }
+
+    private function invoiceDraft(Lead $lead, string $key, bool $lock = false): CaseInvoiceDraft
+    {
+        return CaseInvoiceDraft::where('lead_id', $lead->id)->where('draft_key', $key)
+            ->when($lock, fn ($query) => $query->lockForUpdate())->firstOrFail();
+    }
+
+    private function assertInvoiceReviewed(Request $request, Lead $lead, CaseInvoiceDraft $draft): void
+    {
+        $token = $request->validate(['review' => 'required|string|max:2048'])['review'];
+        try {
+            $review = json_decode(Crypt::decryptString($token), true) ?? [];
+        } catch (DecryptException) {
+            $review = [];
+        }
+
+        if ($draft->sent_at || ($review['key'] ?? null) !== $draft->draft_key
+            || ($review['revision'] ?? null) !== $draft->revision
+            || ($review['user'] ?? null) !== $request->user()->id
+            || ($review['recipient'] ?? null) !== strtolower(trim((string) $lead->email))
+            || ($review['expires'] ?? 0) < now()->timestamp) {
+            throw ValidationException::withMessages(['review' => 'The draft or recipient changed, or your review expired. Open Verify & Email again.']);
         }
     }
 
-    /**
-     * Email the client their invoice on generation (key: send_invoice), with the
-     * invoice PDF attached. Best-effort — a mail failure must never fail the
-     * generate, and it no-ops if the template is missing or there's no email.
-     */
-    private function emailInvoice(Lead $lead, LeadDocument $doc): void
+    private function assertInvoiceNumberAvailable(string $number, ?CaseInvoiceDraft $draft): void
     {
-        try {
-            if (empty($lead->email)) {
-                return;
-            }
-
-            $template = \App\Models\MessageTemplate::active()
-                ->where('key', 'send_invoice')
-                ->orderByRaw("CASE WHEN department = '' THEN 0 ELSE 1 END")
-                ->first();
-            if (! $template) {
-                return;
-            }
-
-            app(\App\Services\CommunicationService::class)->sendTemplate($template, $lead, [], [
-                ['path' => $doc->file_path, 'name' => 'Invoice '.$doc->invoice_number.'.pdf'],
-            ]);
-        } catch (\Throwable $e) {
-            Log::warning('send_invoice email failed', ['lead_id' => $lead->id, 'error' => $e->getMessage()]);
+        InvoiceReplacement::assertNumberIsNotSuperseded($number);
+        $key = PortalInvoiceReceivables::reference($number);
+        if (CaseInvoiceDraft::where('number_key', $key)->when($draft, fn ($query) => $query->whereKeyNot($draft->id))->exists()
+            || LeadDocument::whereNotNull('invoice_number')->pluck('invoice_number')
+                ->contains(fn ($issuedNumber) => PortalInvoiceReceivables::reference($issuedNumber) === $key)) {
+            throw ValidationException::withMessages(['invoice_number' => 'This invoice number is already in use. Choose another invoice number.']);
         }
     }
 

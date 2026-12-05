@@ -19,6 +19,8 @@ class Property extends Model
 
     public const WEEKLY_FINANCE_DELETE_ERROR = 'This property has weekly finance history. Archive it to preserve those records.';
 
+    public const COMPLIANCE_RECORDS_DELETE_ERROR = 'This property has compliance records. Archive it to preserve those records.';
+
     protected $table = 'accommodation_properties';
 
     public function scopeInPortfolioOrder(Builder $query): Builder
@@ -138,6 +140,9 @@ class Property extends Model
             if ($property->hasWeeklyFinanceHistory()) {
                 throw new \DomainException(self::WEEKLY_FINANCE_DELETE_ERROR);
             }
+            if ($property->hasComplianceRecords()) {
+                throw new \DomainException(self::COMPLIANCE_RECORDS_DELETE_ERROR);
+            }
 
             // Only historical (vacated / soft-deleted) tenant rows remain at
             // this point. Hard-remove them so the restrict FK doesn't block the
@@ -152,6 +157,28 @@ class Property extends Model
             $paths = $property->images->pluck('path')->filter()->all();
             DB::afterCommit(fn () => Storage::disk('public')->delete($paths));
         });
+    }
+
+    public function healthyHomesDocuments(): HasMany
+    {
+        return $this->hasMany(PropertyHealthyHomesDocument::class);
+    }
+
+    public function safetyRecords(): HasMany
+    {
+        return $this->hasMany(PropertySafetyRecord::class);
+    }
+
+    public function documentReviews(): HasMany
+    {
+        return $this->hasMany(PropertyDocumentReview::class);
+    }
+
+    public function hasComplianceRecords(): bool
+    {
+        return (Schema::hasTable('property_healthy_homes_documents') && $this->healthyHomesDocuments()->exists())
+            || (Schema::hasTable('property_safety_records') && $this->safetyRecords()->exists())
+            || (Schema::hasTable('property_document_reviews') && $this->documentReviews()->exists());
     }
 
     protected static function generateUniqueSlug(string $name, $ignoreId = null): string

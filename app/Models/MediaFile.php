@@ -12,6 +12,17 @@ class MediaFile extends Model
 
     protected $casts = ['size' => 'integer'];
 
+    public function displayName(): string
+    {
+        return $this->display_name ?? $this->original_name;
+    }
+
+    public function scopeMatchingName($query, string $search)
+    {
+        return $query->where(fn ($names) => $names->where('display_name', 'like', "%{$search}%")
+            ->orWhere('original_name', 'like', "%{$search}%"));
+    }
+
     public function folder()
     {
         return $this->belongsTo(MediaFolder::class);

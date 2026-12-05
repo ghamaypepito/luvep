@@ -1,7 +1,8 @@
 import React, { useState } from "react";
-import { router } from "@inertiajs/react";
+import { router, useForm } from "@inertiajs/react";
 import { immBase } from "@/lib/caseRoutes";
 import { ChevronDown, MapPin } from "lucide-react";
+import VisaEffectiveDateField from "@/components/immigration/VisaEffectiveDateField";
 
 // The five INZ activity statuses → pill styling. One control per row (a small
 // coloured dropdown that both shows and sets the status).
@@ -89,6 +90,35 @@ function SubStatusTracker({ leadId, visaProgress }) {
     );
 }
 
+function StatusDateForm({ leadId, entry, onDone }) {
+    const initial = entry
+        ? { stage_event_index: entry.history_index, effective_on: entry.effective_on || "" }
+        : { application_status: "", effective_on: "" };
+    const form = useForm(initial);
+
+    return (
+        <form className="mt-2 flex flex-wrap items-end gap-3" onSubmit={event => {
+            event.preventDefault();
+            form.post(`${immBase()}/cases/${leadId}/visa-progress/status`, { preserveScroll: true, onSuccess: onDone });
+        }}>
+            {!entry && (
+                <label className="text-xs font-semibold text-gray-700">
+                    INZ status
+                    <input required maxLength={120} value={form.data.application_status} placeholder="e.g. Under Processing"
+                        onChange={event => form.setData("application_status", event.target.value)}
+                        className="mt-1 block rounded-md border border-gray-200 px-3 py-2 text-sm font-normal" />
+                </label>
+            )}
+            <VisaEffectiveDateField required value={form.data.effective_on} onChange={value => form.setData("effective_on", value)} />
+            <button type="submit" disabled={form.processing} className="rounded-md bg-teal-800 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                Save status date
+            </button>
+            <button type="button" onClick={onDone} className="px-2 py-2 text-xs font-semibold text-gray-600">Cancel</button>
+            {Object.keys(form.errors).length > 0 && <p role="alert" className="basis-full text-xs text-red-700">{Object.values(form.errors)[0]}</p>}
+        </form>
+    );
+}
+
 /**
  * Stages tab — dated timeline of every immigration stage, with the CURRENT
  * stage expanding into the compact INZ sub-status tracker (Visa Lodged → outcome).
@@ -96,12 +126,31 @@ function SubStatusTracker({ leadId, visaProgress }) {
 export default function StagesTab({ lead = {}, visaProgress = { tracked: false, activities: [] }, stageTimeline = [] }) {
     const entries = [...(stageTimeline ?? [])].reverse(); // newest first; [0] is current
     const currentStage = visaProgress.stage ?? lead.immigration_stage;
+    const [editing, setEditing] = useState(null);
+    const statusHistory = [...(visaProgress.application_status_history ?? [])].reverse();
 
     return (
         <div className="bg-white rounded-xl border border-gray-200 p-4">
             <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2 mb-3">
                 <MapPin size={14} className="text-[#009688]" /> Case stages
             </h3>
+
+            <section className="mb-4 rounded-lg border border-gray-100 p-3">
+                <button type="button" onClick={() => setEditing("inz")} className="text-xs font-semibold text-teal-800 hover:underline">
+                    Record another INZ status
+                </button>
+                {editing === "inz" && <>
+                    <p className="mt-1 text-xs text-gray-600">For a case stage already listed below, set its effective date on the timeline.</p>
+                    <StatusDateForm key={lead.id} leadId={lead.id} onDone={() => setEditing(null)} />
+                </>}
+                {statusHistory.length > 0 && (
+                    <ul className="mt-2 space-y-1 text-xs text-gray-600">
+                        {statusHistory.map((entry, index) => (
+                            <li key={index}>{entry.status} · Effective {entry.effective_on} NZ · Recorded {fmt(entry.at)}{entry.by_name ? ` by ${entry.by_name}` : ""}</li>
+                        ))}
+                    </ul>
+                )}
+            </section>
 
             {entries.length === 0 && !visaProgress.tracked && (
                 <p className="text-sm text-gray-400">No stage changes recorded yet.</p>
@@ -117,7 +166,15 @@ export default function StagesTab({ lead = {}, visaProgress = { tracked: false, 
                                 <p className={`text-[13px] font-semibold ${isCurrent ? "text-[#009688]" : "text-gray-900"}`}>{e.stage ?? "—"}</p>
                                 {isCurrent && <span className="text-[9px] font-bold uppercase tracking-wide text-[#009688] bg-[#009688]/10 px-1.5 py-0.5 rounded-full">Current</span>}
                             </div>
-                            <p className="text-[10px] text-gray-400 mt-0.5">{fmt(e.at)}{e.by_name ? ` · ${e.by_name}` : ""}</p>
+                            {e.effective_on && <p className="text-xs text-gray-700">Effective {e.effective_on} NZ</p>}
+                            <p className="text-[10px] text-gray-500 mt-0.5">Recorded {fmt(e.at)}{e.by_name ? ` · ${e.by_name}` : ""}</p>
+                            {!e.pathway_intake && visaProgress.visa_stages?.includes(e.stage) && (
+                                editing === e.history_index
+                                    ? <StatusDateForm key={`${lead.id}-${e.history_index}`} leadId={lead.id} entry={e} onDone={() => setEditing(null)} />
+                                    : <button type="button" onClick={() => setEditing(e.history_index)} className="text-xs font-semibold text-teal-800 hover:underline">
+                                        {e.effective_on ? "Correct effective date" : "Set effective date"}
+                                    </button>
+                            )}
 
                             {isCurrent && visaProgress.tracked && (
                                 <SubStatusTracker leadId={lead.id} visaProgress={visaProgress} />

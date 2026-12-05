@@ -42,6 +42,7 @@ jobs:
           node tests/Frontend/accommodation-welcome-packages.cjs
           node tests/Frontend/accommodation-move-in.cjs
           node tests/Frontend/accommodation-room-inventory.cjs
+          node tests/Frontend/accommodation-property-records.cjs
           node tests/Frontend/accommodation-weekly-property-summary.cjs
           node tests/Frontend/accommodation-insights.cjs
           node tests/Frontend/accommodation-shared-dtr.cjs
@@ -63,6 +64,7 @@ jobs:
           node tests/Frontend/workspace-install.cjs
           node tests/Frontend/assigned-task-focus.cjs
           node tests/Frontend/assigned-case-helper.cjs
+          node tests/Frontend/immigration-case-list-order.cjs
           node tests/Frontend/client-pathway-menu.cjs
           node tests/Frontend/user-view.cjs
           node tests/Frontend/proposal-approval-confirmation.cjs
@@ -75,8 +77,10 @@ jobs:
           node tests/Frontend/partner-activity-tracker.cjs
           node tests/Frontend/affiliate-performance.cjs
           node tests/Frontend/education-lead-filter-headings.cjs
+          node tests/Frontend/education-parallel-stages.cjs
           node tests/Frontend/affiliate-onboarding.cjs
           node tests/Frontend/engagement-email-review.cjs
+          node tests/Frontend/case-invoice-draft.cjs
           node tests/Frontend/staff-engagement-signature.cjs
           node tests/Frontend/engagement-search.cjs
           node tests/Frontend/engagement-delete.cjs

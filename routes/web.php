@@ -1231,8 +1231,14 @@ Route::middleware(['auth'])->group(function () {
         // Tax invoice — live preview, generate, and per-case delete.
         Route::get('/admin/leads/{id}/invoice/preview', [LeadDocumentController::class, 'previewInvoice'])
             ->name('admin.leads.invoice.preview');
-        Route::post('/admin/leads/{id}/invoice/generate', [LeadDocumentController::class, 'generateInvoice'])
+        Route::post('/admin/leads/{id}/invoice/generate', [LeadDocumentController::class, 'saveInvoiceDraft'])
             ->name('admin.leads.invoice.generate');
+        Route::get('/admin/leads/{id}/invoice/drafts/{key}/review', [LeadDocumentController::class, 'reviewInvoiceDraft'])
+            ->whereUuid('key')->name('admin.leads.invoice.draft.review');
+        Route::get('/admin/leads/{id}/invoice/drafts/{key}/pdf', [LeadDocumentController::class, 'previewInvoiceDraft'])
+            ->whereUuid('key')->name('admin.leads.invoice.draft.pdf');
+        Route::post('/admin/leads/{id}/invoice/drafts/{key}/send', [LeadDocumentController::class, 'sendInvoiceDraft'])
+            ->whereUuid('key')->name('admin.leads.invoice.draft.send');
         Route::delete('/admin/leads/{id}/invoice/documents', [LeadDocumentController::class, 'destroyInvoices'])
             ->name('admin.leads.invoice.destroy');
         // Live HTML preview of the same Blade template — feeds the iframe
@@ -1743,7 +1749,7 @@ Route::middleware(['auth'])->group(function () {
             // Installment payment plan (pay-later) — set terms + mark a payment paid.
             Route::post('/cases/{lead}/installment-plan', [$cp, 'setInstallmentPlan']);
             Route::post('/cases/{lead}/installments/{installment}/pay', [$cp, 'payInstallment']);
-            // Multi-visa — start the client's next visa application after a decision.
+            // Multi-visa — start a linked application from the case workspace.
             Route::post('/cases/{lead}/next-visa', [$cp, 'startNextVisa'])->name('cases.next-visa');
             Route::post('/cases/{lead}/inz-forms/{code}/generate', [$cp, 'generateInzForm'])->where('code', 'INZ[0-9]+');
             Route::post('/cases/{lead}/inz-forms/{code}/assign', [$cp, 'assignInzForm'])->where('code', 'INZ[0-9]+');
@@ -1877,6 +1883,8 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/schools', [\App\Http\Controllers\SchoolController::class, 'index'])->name('schools');
             Route::get('/schools/{id}/profile', [\App\Http\Controllers\SchoolController::class, 'show'])->name('schools.show');
             Route::get('/schools/{id}/management', [\App\Http\Controllers\SchoolWorkspaceController::class, 'show']);
+            Route::post('/schools/{id}/management-notes', [\App\Http\Controllers\SchoolWorkspaceController::class, 'storeNote'])->whereNumber('id');
+            Route::post('/schools/{id}/management-email', [\App\Http\Controllers\SchoolWorkspaceController::class, 'sendEmail'])->middleware('throttle:15,1');
             Route::post('/schools/{id}/management/{kind}/{recordId?}', [\App\Http\Controllers\SchoolWorkspaceController::class, 'save']);
             Route::get('/schools/{id}/management-records/{recordId}/files/{fileId}', [\App\Http\Controllers\SchoolWorkspaceController::class, 'download']);
             Route::get('/documents', [EducationController::class, 'documents'])->name('documents');
@@ -2022,6 +2030,8 @@ Route::middleware(['auth'])->group(function () {
             // Declared before /leads/{id} so the two static segments win.
             Route::post('/leads/bulk-agent', [SalesController::class, 'bulkAssignAgent'])->name('leads.bulk-agent');
             Route::post('/leads/bulk-delete', [SalesController::class, 'bulkDelete'])->name('leads.bulk-delete');
+            Route::post('/leads/{id}/follow-up', [\App\Http\Controllers\Immigration\LeadFollowUpController::class, 'store'])
+                ->whereNumber('id')->name('leads.follow-up.store');
             Route::post('/leads/{id}/notes', [\App\Http\Controllers\LeadNoteController::class, 'store'])->name('leads.notes.store');
             Route::post('/leads/{id}', [ImmigrationController::class, 'updateLead'])->name('leads.update');
             Route::post('/leads/{id}/visa', [LeadController::class, 'updateLeadVisa'])->name('leads.visa');
@@ -2411,6 +2421,14 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/properties', [PropertyController::class, 'store'])->name('properties.store');
             Route::get('/properties/{property}', [PropertyController::class, 'show'])->name('properties.show');
             Route::post('/properties/{property}/room-occupancy', [\App\Http\Controllers\Portal\RoomInventoryController::class, 'store'])->name('properties.room-occupancy');
+            $propertyRecords = \App\Http\Controllers\Portal\Accommodation\PropertyRecordsController::class;
+            Route::prefix('/properties/{property}/details')->name('properties.details.')->group(function () use ($propertyRecords) {
+                Route::get('/', [$propertyRecords, 'index'])->name('index');
+                Route::post('/documents', [$propertyRecords, 'storeDocument'])->name('documents.store');
+                Route::get('/documents/{document}', [$propertyRecords, 'viewDocument'])->whereNumber('document')->name('documents.view');
+                Route::post('/safety', [$propertyRecords, 'storeSafetyRecord'])->name('safety.store');
+                Route::post('/reviews', [$propertyRecords, 'storeReview'])->name('reviews.store');
+            });
             Route::get('/properties/{property}/edit', [PropertyController::class, 'edit'])->name('properties.edit');
             Route::match(['POST', 'PUT'], '/properties/{property}', [PropertyController::class, 'update'])->name('properties.update');
             Route::patch('/properties/{property}/archive', [PropertyController::class, 'archive'])->name('properties.archive');
@@ -2458,6 +2476,8 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/applications/{submission}/convert', [EoiSubmissionController::class, 'convertToTenant'])->name('applications.convert');
             // Stream a tenant-uploaded pre-tenancy document (Valid ID / Visa).
             Route::get('/applications/{submission}/pre-tenancy/{kind}/download', [\App\Http\Controllers\PreTenancyFormController::class, 'download'])->name('applications.pre-tenancy.download');
+            Route::patch('/applications/{submission}/archive', [EoiSubmissionController::class, 'archive'])->name('applications.archive');
+            Route::patch('/applications/{submission}/restore', [EoiSubmissionController::class, 'restore'])->name('applications.restore');
             Route::delete('/applications/{submission}', [EoiSubmissionController::class, 'destroy'])->name('applications.destroy');
 
             // My Profile — staff account + e-signature (used as the Exalt admin

@@ -26,16 +26,21 @@ class AccommodationOnboardingStages
 
     public static function label(EoiSubmission $submission): string
     {
-        if ($submission->welcome_email_sent_at) {
-            return self::STAGES['welcome_sent'][0];
+        return self::STAGES[self::key($submission->status, (bool) $submission->welcome_email_sent_at)][0] ?? 'Not Proceeding';
+    }
+
+    public static function key(string $status, bool $welcomeSent): ?string
+    {
+        if ($welcomeSent) {
+            return 'welcome_sent';
         }
 
-        foreach (self::STAGES as [$label, $statuses]) {
-            if (in_array($submission->status, $statuses, true)) {
-                return $label;
+        foreach (self::STAGES as $key => [, $statuses]) {
+            if (in_array($status, $statuses, true)) {
+                return $key;
             }
         }
 
-        return 'Not Proceeding';
+        return null;
     }
 }

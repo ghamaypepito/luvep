@@ -184,6 +184,45 @@ class LibraryTest extends TestCase
         $this->getJson('/media-drive/api/folders?folder_id='.$root.'&review=1')->assertOk()->assertJsonCount(0, 'files.data');
     }
 
+    public function test_organizing_a_tenant_subfolder_preserves_the_uploaded_document_and_attachment(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'accommodation']));
+        $property = Property::create(['name' => 'Synthetic house', 'rent_single' => 100, 'status' => 'available']);
+        $tenant = Tenant::create(['property_id' => $property->id, 'first_name' => 'Family', 'family_name' => 'Sample', 'contract_type' => 'fixed_term']);
+        $root = $this->postJson('/media-drive/api/folders', ['client_type' => 'tenant', 'client_id' => $tenant->id, 'name' => 'Family documents'])->assertCreated()->json('folder.id');
+        $sub = $this->postJson('/media-drive/api/folders', ['parent_id' => $root, 'name' => 'Passports'])->assertCreated()->json('folder.id');
+        $upload = fn ($folder, $name, $key) => $this->postJson("/media-drive/api/folders/{$folder}/files", [
+            'upload_key' => $key, 'file' => UploadedFile::fake()->create($name, 5, 'application/pdf'),
+        ]);
+        $key = (string) Str::uuid();
+        $first = $upload($root, 'passport.pdf', $key)->assertCreated()->json('file.id');
+        $second = $upload($root, 'passport.pdf', (string) Str::uuid())->assertCreated()->json('file.id');
+        foreach ([3, 4] as $index) {
+            $upload($sub, "Family member {$index}.pdf", (string) Str::uuid())->assertCreated();
+        }
+        $this->postJson('/media-drive/api/attach', ['client_type' => 'tenant', 'client_id' => $tenant->id,
+            'file_ids' => [$first], 'category' => 'passport'])->assertOk();
+        $original = MediaFile::findOrFail($first);
+        $attachment = $tenant->documents()->sole()->getAttributes();
+
+        $this->patchJson("/media-drive/api/files/{$first}", ['name' => 'Family member 1.exe'])->assertUnprocessable();
+        $this->patchJson("/media-drive/api/files/{$first}", ['name' => 'Family member 1.pdf'])->assertOk()
+            ->assertJsonPath('file.name', 'Family member 1.pdf');
+        $upload($root, 'passport.pdf', $key)->assertOk()->assertJsonPath('file.id', $first);
+        $this->getJson("/media-drive/api/folders/{$root}/destinations")->assertOk()->assertJsonPath('folders.1.path', 'Family documents / Passports');
+        $payload = ['file_ids' => [$first, $second]];
+        $this->patchJson("/media-drive/api/folders/{$sub}/files/move", $payload)->assertOk()->assertJsonPath('moved', 2);
+        $this->patchJson("/media-drive/api/folders/{$sub}/files/move", $payload)->assertOk()->assertJsonPath('moved', 0);
+        $this->getJson("/media-drive/api/folders?folder_id={$root}")->assertOk()->assertJsonCount(0, 'files.data')->assertJsonPath('folders.0.file_count', 4);
+        $this->getJson("/media-drive/api/folders?folder_id={$sub}")->assertOk()->assertJsonCount(4, 'files.data');
+        $this->getJson("/media-drive/api/folders?folder_id={$root}&search=Family%20member%201")->assertOk()->assertJsonPath('files.data.0.id', $first);
+        $this->get("/media-drive/api/files/{$first}/download")->assertDownload('Family member 1.pdf');
+        $this->assertSame($original->file_path, $original->fresh()->file_path);
+        $this->assertSame($original->original_name, $original->fresh()->original_name);
+        $this->assertSame($attachment, $tenant->documents()->sole()->getAttributes());
+        $this->assertCount(4, Storage::disk('local')->allFiles());
+    }
+
     public function test_explicit_finance_portal_grant_can_use_its_finance_workflow_clients(): void
     {
         $lead = $this->client(['is_immigration_case' => true]);
