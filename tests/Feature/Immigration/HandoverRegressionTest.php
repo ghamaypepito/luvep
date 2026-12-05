@@ -42,7 +42,7 @@ class HandoverRegressionTest extends TestCase
         $this->assertDatabaseCount('visa_applications', 2);
     }
 
-    public function test_staff_can_start_a_linked_application_after_a_decline_and_keep_the_first_case_open(): void
+    public function test_staff_can_start_a_linked_application_after_a_decline(): void
     {
         $lead = $this->lead();
         $lead->update(['immigration_stage' => 'Decline Visa']);
@@ -55,12 +55,12 @@ class HandoverRegressionTest extends TestCase
 
         $this->assertSame('Decline Visa', $lead->fresh()->immigration_stage);
         $this->assertDatabaseHas('visa_applications', [
-            'lead_id' => $lead->id, 'status' => 'active', 'closed_at' => null,
+            'lead_id' => $lead->id, 'status' => 'closed', 'outcome' => 'Decline Visa', 'closed_by' => $staff->id,
         ]);
         $this->assertDatabaseHas('visa_applications', [
             'root_lead_id' => $lead->id, 'previous_lead_id' => $lead->id, 'sequence' => 2, 'status' => 'active',
         ]);
-        $this->assertTrue($visas->chainData($lead->fresh())['can_start_next']);
+        $this->assertFalse($visas->chainData($lead->fresh())['can_start_next']);
         $this->post($url, ['visa_label' => 'Work Visa'])->assertUnprocessable();
         $this->assertDatabaseCount('visa_applications', 2);
     }
@@ -132,6 +132,7 @@ class HandoverRegressionTest extends TestCase
     public function test_stale_request_cannot_duplicate_a_visa_and_a_fresh_request_can_append_from_an_earlier_case(): void
     {
         $lead = $this->lead();
+        $lead->update(['immigration_stage' => 'Visa Lodged']);
         $staff = User::factory()->create(['role' => 'immigration']);
         $url = "/portal/immigration/cases/{$lead->id}/next-visa";
         $payload = ['visa_label' => 'Work Visa', 'expected_latest_sequence' => 1];

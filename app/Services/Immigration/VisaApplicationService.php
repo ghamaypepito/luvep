@@ -144,6 +144,15 @@ class VisaApplicationService
                 'opened_at' => Carbon::now(),
             ]);
 
+            if (in_array($from->immigration_stage, ['Approved Visa', 'Decline Visa'], true)) {
+                $current->update([
+                    'status' => VisaApplication::STATUS_CLOSED,
+                    'outcome' => $from->immigration_stage,
+                    'closed_at' => now(),
+                    'closed_by' => $by?->id,
+                ]);
+            }
+
             return $new;
         });
     }

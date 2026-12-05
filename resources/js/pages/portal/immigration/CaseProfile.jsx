@@ -90,7 +90,7 @@ function VisaChainBar({ visaChain, leadId, visaTypes }) {
                 )}
             </div>
             {can_start_next && open && (
-                <p className="mt-2 text-[11px] text-gray-600">The new application starts at For Assessment. Existing applications keep their current stages.</p>
+                <p className="mt-2 text-[11px] text-gray-600">The new application starts at For Assessment. Pending applications stay open. An approved or declined source application closes with its recorded outcome.</p>
             )}
             {open && error && <p role="alert" className="mt-2 text-sm text-red-700">{error}</p>}
         </div>
