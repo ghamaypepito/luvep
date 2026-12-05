@@ -272,6 +272,25 @@ class AccommodationAgreementEnhancementTest extends TestCase
             ->assertDontSee('NZ$460.00')->assertDontSee('Total Weekly Rent + Utilities');
     }
 
+    public function test_revised_agreements_reject_invalid_utility_choices_and_require_a_whole_property_choice(): void
+    {
+        [, , , $source, $data] = $this->setupAgreement();
+        $data['tenancy']['utility_option'] = ['1'];
+        $this->postJson('/portal/accommodation/forms/agreements/preview', [
+            'agreement_type' => 'standard_flatmate', 'data' => $data,
+        ])->assertUnprocessable()->assertJsonValidationErrors('data.tenancy.utility_option');
+
+        unset($data['tenancy']['utility_option']);
+        $this->postJson('/portal/accommodation/forms/agreements/preview', [
+            'agreement_type' => 'whole_property', 'data' => $data,
+        ])->assertOk();
+        $this->postJson('/portal/accommodation/forms/agreements/generate', [
+            'source' => 'general', 'source_id' => $source->id, 'agreement_type' => 'whole_property', 'data' => $data,
+        ])->assertUnprocessable()->assertJsonValidationErrors('data.tenancy.utility_option');
+        $this->assertSame(0, AccommodationAgreement::count());
+        Mail::assertNothingOutgoing();
+    }
+
     public function test_preview_generate_and_signed_copy_share_canonical_terms(): void
     {
         [$staff, $alane, $property, $source, $data] = $this->setupAgreement();

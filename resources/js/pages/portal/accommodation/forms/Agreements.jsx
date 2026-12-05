@@ -36,9 +36,10 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
     const shortTerm = agreementType === "transient_flatmate";
     const wholeProperty = agreementType === "whole_property";
     const utilityOption = String(fields?.tenancy?.utility_option ?? "");
-    const standardPaymentIncomplete = standard && (!utilityOption
-        || (utilityOption === "1" && !String(fields?.tenancy?.utility_amount ?? "").trim())
+    const utilityChoiceMissing = (standard || wholeProperty) && !utilityOption;
+    const standardPaymentIncomplete = standard && ((utilityOption === "1" && !String(fields?.tenancy?.utility_amount ?? "").trim())
         || (utilityOption === "2" && !fields?.tenancy?.bill_coordinator?.trim()));
+    const paymentIncomplete = utilityChoiceMissing || standardPaymentIncomplete;
 
     const copyLink = (a) => {
         if (!a.signing_url) return;
@@ -130,7 +131,7 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
     };
 
     const generate = () => {
-        if (!selected || !fields || !computed || !signatoryReady || hasUnnamedSubtenant || standardPaymentIncomplete) return;
+        if (!selected || !fields || !computed || !signatoryReady || hasUnnamedSubtenant || paymentIncomplete) return;
         setGenerating(true);
         router.post("/portal/accommodation/forms/agreements/generate", {
             agreement_type: agreementType,
@@ -242,7 +243,7 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
                             <button onClick={refreshPreview} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50">
                                 <RefreshCw size={13} className={previewLoading ? "animate-spin" : ""} /> Preview
                             </button>
-                            <button onClick={generate} disabled={generating || !computed || !signatoryReady || previewLoading || hasUnnamedSubtenant || standardPaymentIncomplete} title="Generate the PDF and email the client a signing link" className="inline-flex items-center gap-1.5 rounded-full bg-[#1F5A8B] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#184A73] disabled:opacity-60">
+                            <button onClick={generate} disabled={generating || !computed || !signatoryReady || previewLoading || hasUnnamedSubtenant || paymentIncomplete} title="Generate the PDF and email the client a signing link" className="inline-flex items-center gap-1.5 rounded-full bg-[#1F5A8B] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#184A73] disabled:opacity-60">
                                 {generating ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />} Generate &amp; send
                             </button>
                         </div>
@@ -335,7 +336,8 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
                                     </>}
                                     {standard && utilityOption === "1" && <Mini label="Utilities per person per week" type="number" step="0.01" prefix="NZ$" value={fields.tenancy?.utility_amount} onChange={(v) => setF(["tenancy", "utility_amount"], v)} />}
                                     {standard && utilityOption === "2" && <Mini label="Designated bill coordinator" value={fields.tenancy?.bill_coordinator} onChange={(v) => setF(["tenancy", "bill_coordinator"], v)} />}
-                                    {standardPaymentIncomplete && <p className="col-span-2 text-xs text-gray-600">Select a utility option and enter its rate or coordinator before issuing.</p>}
+                                    {utilityChoiceMissing && <p className="col-span-2 text-xs text-gray-600">Select a utility option before issuing.</p>}
+                                    {standardPaymentIncomplete && <p className="col-span-2 text-xs text-gray-600">Enter the utility rate or coordinator for the selected option before issuing.</p>}
                                 </div>
                             </div>
 

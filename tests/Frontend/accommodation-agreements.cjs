@@ -87,6 +87,9 @@ const settle=async()=>{await act(async()=>new Promise(resolve=>setTimeout(resolv
   await click(button('Whole Property'));
   assert.equal(field('Weekly rent').value,'');
   assert.equal(field('Utility option').value,'');
+  await input(field('Weekly rent'),'390');
+  await settle();
+  assert.equal(button('Generate & send').disabled,true,'The Whole Property arrangement must be chosen before issuance');
   await input(field('Utility option'),'1');
   assert.equal(field('Utilities per person per week'),undefined);
   assert.equal(field('Advance weeks').readOnly,false);

@@ -30,6 +30,7 @@ class AgreementTerms
     {
         $standard = $agreementType === 'standard_flatmate';
         $shortTerm = $agreementType === 'transient_flatmate';
+        $wholeProperty = $agreementType === 'whole_property';
         $data = Arr::only($data, ['property_id', 'notes', 'subtenants', 'tenancy', 'costs', 'bank']);
         if (is_array($data['tenancy'] ?? null)) {
             $data['tenancy'] = Arr::only($data['tenancy'], ['commence_date', 'move_in_date', 'duration', 'duration_unit', 'weekly_rent', 'utility_amount', 'utility_option', 'bill_coordinator', 'move_in_time', 'move_out_time', 'room_shared', 'room_shared_max', 'room_type', 'rent_day']);
@@ -42,7 +43,10 @@ class AgreementTerms
         }
         $required = $issuing ? 'required' : 'nullable';
         $money = ['nullable', 'numeric', 'min:0', 'max:9999999.99', 'regex:/^\d+(?:\.\d{1,2})?$/'];
-        $option = (string) data_get($data, 'tenancy.utility_option', '');
+        $option = data_get($data, 'tenancy.utility_option');
+        if (is_int($option)) {
+            $data['tenancy']['utility_option'] = $option = (string) $option;
+        }
         $includesUtilities = $standard && $option === '1';
         $hasCoordinator = $standard && $option === '2';
         Validator::make(['data' => $data], [
@@ -67,7 +71,7 @@ class AgreementTerms
             'data.tenancy.duration_unit' => [$required, 'in:days,weeks,months'],
             'data.tenancy.weekly_rent' => [$required, ...array_slice($money, 1)],
             'data.tenancy.utility_amount' => [$issuing && $includesUtilities ? 'required' : 'nullable', ...array_slice($money, 1)],
-            'data.tenancy.utility_option' => [$issuing && $standard ? 'required' : 'nullable', 'in:1,2'],
+            'data.tenancy.utility_option' => [$issuing && ($standard || $wholeProperty) ? 'required' : 'nullable', 'string', 'in:1,2'],
             'data.tenancy.bill_coordinator' => [$issuing && $hasCoordinator ? 'required' : 'nullable', 'string', 'max:200'],
             'data.tenancy.move_in_time' => 'nullable|date_format:H:i',
             'data.tenancy.move_out_time' => 'nullable|date_format:H:i',
