@@ -72,6 +72,44 @@ class FinanceAnalyticsTest extends TestCase
             ->assertInertia(fn (Assert $page) => $page->where('data.total', 970)->has('data.rows', 10));
     }
 
+    public function test_payables_keeps_drafts_visible_without_aging_them_or_counting_their_balance(): void
+    {
+        $bill = fn (string $number, array $attributes = []) => FinancePayable::create(array_replace([
+            'bill_no' => $number,
+            'vendor_name' => 'Test Supplier',
+            'currency' => 'NZD',
+            'amount' => 100,
+            'status' => 'approved',
+            'issue_date' => today()->subDays(40),
+            'due_date' => today()->subDays(35),
+        ], $attributes));
+
+        $overdue = $bill('APPROVED-OVERDUE');
+        $overdue->payments()->create(['paid_on' => today(), 'amount' => 25]);
+        $bill('APPROVED-CURRENT', ['due_date' => today()->addDay()]);
+        $bill('VOID', ['status' => 'void']);
+        $bill('OTHER-CURRENCY', ['currency' => 'USD']);
+        $draft = $bill('DRAFT', ['status' => 'draft', 'amount' => 128.59]);
+
+        $this->get('/portal/finance/payables')
+            ->assertInertia(fn (Assert $page) => $page->has('rows', 5)
+                ->where('rows.0.id', $draft->id)->where('rows.0.payment_status', 'draft')
+                ->where('rows.0.days_past_due', 0)->where('rows.0.amount', 128.59)
+                ->where('summary.outstanding', 175)->where('summary.overdue', 75)
+                ->where('summary.paid', 25)->where('summary.buckets.31-60', 75));
+
+        $this->get('/portal/finance/payables?status=overdue&q=Test')
+            ->assertInertia(fn (Assert $page) => $page->has('rows', 2)
+                ->where('rows.1.id', $overdue->id)->where('summary.outstanding', 75));
+
+        $this->get('/portal/finance/reports?report=payables_aging&currency=NZD')
+            ->assertInertia(fn (Assert $page) => $page->has('data.rows', 2)
+                ->where('data.total', 175)->where('data.buckets.31-60', 75));
+
+        $this->get('/portal/finance/dashboard')
+            ->assertInertia(fn (Assert $page) => $page->where('metrics.ap_outstanding', 175));
+    }
+
     public function test_empty_period_retains_zero_weeks_and_week_presets_and_currency_switches_work(): void
     {
         $this->get('/portal/finance/reports?start=2026-11-01&end=2026-11-30')
