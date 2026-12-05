@@ -36,6 +36,24 @@ class SchoolWorkspaceController extends Controller
         return inertia('portal/education/SchoolWorkspace', SchoolWorkspaceData::forSchool($request, $school));
     }
 
+    public function storeNote(Request $request, $id)
+    {
+        $this->authorizeStaff($request);
+        $school = School::findOrFail($id);
+        $validated = $request->validate(['body' => 'required|string|max:5000']);
+        $author = $request->user();
+
+        SchoolWorkspaceRecord::create([
+            'school_id' => $school->id,
+            'kind' => SchoolWorkspaceRecord::KIND_NOTE,
+            'data' => ['body' => $validated['body'], 'author' => $author->name],
+            'created_by' => $author->id,
+            'updated_by' => $author->id,
+        ]);
+
+        return back();
+    }
+
     public function sendEmail(Request $request, $id, CommunicationService $comms)
     {
         $this->authorizeStaff($request);

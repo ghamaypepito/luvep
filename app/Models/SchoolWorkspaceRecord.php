@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class SchoolWorkspaceRecord extends Model
 {
+    public const KIND_NOTE = 'note';
+
     public const STATUSES = [
         'enrolment' => ['Enrolled', 'Currently Studying', 'Completed', 'Deferred', 'Withdrawn'],
         'communication' => ['Pending', 'Completed', 'Awaiting Response'],

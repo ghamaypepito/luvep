@@ -17,7 +17,9 @@ class SchoolWorkspaceData
     public static function forSchool(Request $request, School $school): array
     {
         $id = $school->id;
-        $records = SchoolWorkspaceRecord::where('school_id', $id)->with('files')->orderByDesc('id')->get();
+        [$notes, $records] = SchoolWorkspaceRecord::where('school_id', $id)->with('files')->orderByDesc('id')->get()
+            ->partition(fn (SchoolWorkspaceRecord $record) => $record->kind === SchoolWorkspaceRecord::KIND_NOTE);
+        $records = $records->values();
         $programs = Program::where('school_id', $id)->orderBy('title')->get([
             'id', 'title', 'slug', 'level', 'duration_months', 'tuition_fee', 'tuition_fee_notes', 'tuition_fees',
             'insurance_fee', 'visa_processing_fee', 'price_text', 'english_requirements', 'entry_requirements', 'location', 'status', 'intake_months',
@@ -31,6 +33,13 @@ class SchoolWorkspaceData
 
         return [
             'school' => $school->only(['id', 'name']),
+            'schoolNotes' => $notes->sortBy([['created_at', 'desc'], ['id', 'desc']])->values()
+                ->map(fn (SchoolWorkspaceRecord $note) => [
+                    'id' => $note->id,
+                    'body' => $note->data['body'],
+                    'author' => $note->data['author'],
+                    'createdAt' => $note->created_at->toIso8601String(),
+                ]),
             'records' => $records->map(fn ($record) => $record->only(['id', 'kind', 'program_id', 'lead_id', 'data', 'version', 'updated_at']) + [
                 'files' => $record->files->map(fn ($file) => ['id' => $file->id, 'name' => $file->name])->all(),
                 'delivery' => $messages->get($record->data['message_log_id'] ?? null)?->only(['status', 'sent_at']),
