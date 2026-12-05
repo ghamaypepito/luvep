@@ -11,19 +11,17 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
- * Multi-visa: a client applies for one visa after another, each its own case
- * Lead. This service links those cases into a sequence (Visa 1, 2, …), and
- * starts the next application — copying the client's details + the documents
- * that the new visa's checklist also asks for, then closing (locking) the
- * previous application. Procedural case handling — not immigration advice.
+ * Links a client's visa cases in one application history. Each application
+ * has its own case, stage, and documents.
  */
 class VisaApplicationService
 {
     /** Personal fields carried from one visa application to the next. */
     private const COPY_FIELDS = [
-        'first_name', 'last_name', 'email', 'phone', 'dob', 'gender',
+        'first_name', 'middle_name', 'last_name', 'suffix', 'email', 'phone', 'dob', 'gender',
         'marital_status', 'citizenship', 'nationality', 'country_of_birth',
         'place_of_birth', 'passport_number', 'passport_expiry',
         'agent_id', 'assigned_to', 'immigration_assignee',
@@ -62,7 +60,7 @@ class VisaApplicationService
 
         $chain = VisaApplication::where('root_lead_id', $current->root_lead_id)
             ->orderBy('sequence')
-            ->with('lead:id,lead_id,first_name,last_name,inz_visa_type,immigration_stage')
+            ->with('lead:id,inz_visa_type,immigration_stage')
             ->get()
             ->map(fn (VisaApplication $v) => [
                 'lead_id' => $v->lead_id,
@@ -75,34 +73,44 @@ class VisaApplicationService
 
         return [
             'sequence' => $current->sequence,
+            'latest_sequence' => (int) collect($chain)->max('sequence'),
             'total' => count($chain),
             'closed' => $current->isClosed(),
-            'can_start_next' => $this->canStartNext($lead, $current, (int) collect($chain)->max('sequence')),
+            'can_start_next' => $this->canStartNext($lead, $current),
             'chain' => $chain,
         ];
     }
 
-    private function canStartNext(Lead $lead, VisaApplication $current, int $latestSequence): bool
+    private function canStartNext(Lead $lead, VisaApplication $current): bool
     {
-        return $lead->is_immigration_case
-            && in_array($lead->immigration_stage, ['Approved Visa', 'Decline Visa'], true)
-            && ! $current->isClosed()
-            && $current->sequence === $latestSequence;
+        return $lead->is_immigration_case && ! $current->isClosed();
     }
 
     /**
-     * Start the client's NEXT visa application: a fresh case Lead carrying their
-     * details + the documents the new visa also needs, linked after the current
-     * one, with the current application closed (locked). Returns the new case.
+     * Append an application to the client's history using the selected case
+     * as the source for personal details and matching checklist documents.
      */
-    public function startNextVisa(Lead $from, string $newVisaLabel, ?int $newVisaTypeId, ?User $by): Lead
+    public function startNextVisa(Lead $from, string $newVisaLabel, ?int $newVisaTypeId, ?User $by, ?int $expectedLatestSequence = null): Lead
     {
-        return DB::transaction(function () use ($from, $newVisaLabel, $newVisaTypeId, $by) {
+        return DB::transaction(function () use ($from, $newVisaLabel, $newVisaTypeId, $by, $expectedLatestSequence) {
             $from = Lead::whereKey($from->id)->lockForUpdate()->firstOrFail();
             $current = $this->ensureFor($from);
-            $latest = VisaApplication::where('root_lead_id', $current->root_lead_id)->max('sequence');
-            abort_unless($this->canStartNext($from, $current, (int) $latest), 422,
-                'Only the latest open application with an approved or declined outcome can start another visa.');
+            abort_unless($this->canStartNext($from, $current), 422, 'Choose an open visa application to start another visa.');
+
+            // Requests from different visa cases must lock the same row before
+            // assigning the next sequence. Use a surviving row if Visa 1 was removed.
+            $chain = VisaApplication::where('root_lead_id', $current->root_lead_id);
+            (clone $chain)->orderBy('sequence')->orderBy('id')->lockForUpdate()->firstOrFail();
+            $latest = $chain->orderByDesc('sequence')->orderByDesc('id')->lockForUpdate()->firstOrFail();
+
+            // Pre-update clients can still append from the latest application.
+            if ($expectedLatestSequence === null) {
+                abort_unless($current->sequence === $latest->sequence, 422, 'Open the latest visa application and try again.');
+            } elseif ($expectedLatestSequence !== $latest->sequence) {
+                throw ValidationException::withMessages([
+                    'expected_latest_sequence' => 'The visa list has changed. Review the applications and try again.',
+                ]);
+            }
 
             // 1. New case Lead — copy the client's personal details.
             $attrs = ['lead_id' => Lead::generateLeadId()];
@@ -125,23 +133,25 @@ class VisaApplicationService
             // 2. Carry over the documents the new visa's checklist also asks for.
             $this->copyMatchingDocuments($from, $new, $newVisaLabel, $newVisaTypeId);
 
-            // 3. Register the new application after the current one.
+            // 3. Append to the history, even when staff start from an earlier case.
             VisaApplication::create([
                 'lead_id' => $new->id,
                 'root_lead_id' => $current->root_lead_id,
-                'previous_lead_id' => $from->id,
-                'sequence' => $current->sequence + 1,
+                'previous_lead_id' => $latest->lead_id,
+                'sequence' => $latest->sequence + 1,
                 'visa_type' => $newVisaLabel,
                 'status' => VisaApplication::STATUS_ACTIVE,
                 'opened_at' => Carbon::now(),
             ]);
 
-            // 4. Close (lock) the previous application.
-            $current->status = VisaApplication::STATUS_CLOSED;
-            $current->outcome = $from->immigration_stage;
-            $current->closed_at = Carbon::now();
-            $current->closed_by = $by?->id;
-            $current->save();
+            if (in_array($from->immigration_stage, ['Approved Visa', 'Decline Visa'], true)) {
+                $current->update([
+                    'status' => VisaApplication::STATUS_CLOSED,
+                    'outcome' => $from->immigration_stage,
+                    'closed_at' => now(),
+                    'closed_by' => $by?->id,
+                ]);
+            }
 
             return $new;
         });
@@ -184,7 +194,7 @@ class VisaApplicationService
                 'size' => $d->size,
                 'status' => LeadDocument::STATUS_SUBMITTED,
                 'source' => LeadDocument::SOURCE_UPLOAD,
-                'note' => 'Carried over from the previous visa application',
+                'note' => 'Carried over from another visa application',
             ]);
         }
     }
