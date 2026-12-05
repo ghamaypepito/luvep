@@ -38,7 +38,7 @@ class FinanceController extends Controller
             if (in_array($r->payment_status, ['open', 'partial', 'overdue'], true)) {
                 $inProgress++;
             }
-            if (in_array($r->payment_status, ['paid', 'void'], true) || $r->balance <= 0.005) {
+            if (! $r->isOutstanding()) {
                 continue;
             }
             $arOutstanding += $r->balance;

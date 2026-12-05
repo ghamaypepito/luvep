@@ -122,6 +122,41 @@ class FinanceAnalyticsTest extends TestCase
         $this->get('/portal/finance/reports?currency=BAD')->assertInertia(fn (Assert $page) => $page->where('currency', 'NZD'));
     }
 
+    public function test_manually_saved_receivable_drafts_do_not_age_or_count_as_outstanding(): void
+    {
+        $issued = $this->receivable(['amount' => 100, 'due_date' => today()->subDays(35)]);
+        $issued->payments()->create(['paid_on' => today(), 'amount' => 25]);
+
+        $this->post('/portal/finance/receivables', [
+            'invoice_no' => 'MANUAL-DRAFT',
+            'client_name' => 'Synthetic Client',
+            'currency' => 'NZD',
+            'amount' => 128.59,
+            'issue_date' => today()->subDays(40)->toDateString(),
+            'due_date' => today()->subDays(35)->toDateString(),
+            'status' => 'draft',
+        ])->assertRedirect();
+
+        $this->get('/portal/finance/receivables')
+            ->assertInertia(fn (Assert $page) => $page->has('rows', 2)
+                ->where('rows.0.invoice_no', 'MANUAL-DRAFT')->where('rows.0.payment_status', 'draft')
+                ->where('rows.0.days_past_due', 0)->where('rows.0.amount', 128.59)
+                ->where('summary.outstanding', 75)->where('summary.overdue', 75)
+                ->where('summary.collected', 25)->where('summary.buckets.31-60', 75));
+
+        $this->get('/portal/finance/receivables?status=draft')
+            ->assertInertia(fn (Assert $page) => $page->has('rows', 1)
+                ->where('rows.0.invoice_no', 'MANUAL-DRAFT')->where('summary.outstanding', 0));
+        $this->get('/portal/finance/receivables?status=overdue')
+            ->assertInertia(fn (Assert $page) => $page->has('rows', 1)->where('rows.0.id', $issued->id));
+        $this->get('/portal/finance/reports?report=receivables_aging&currency=NZD')
+            ->assertInertia(fn (Assert $page) => $page->has('data.rows', 1)
+                ->where('data.total', 75)->where('data.buckets.31-60', 75));
+        $this->get('/portal/finance/dashboard')
+            ->assertInertia(fn (Assert $page) => $page->where('metrics.ar_outstanding', 75)
+                ->where('metrics.ar_overdue', 75));
+    }
+
     public function test_date_validation_and_existing_finance_access_are_enforced(): void
     {
         foreach ([['start' => 'not-a-date'], ['start' => '2026-02-30'], ['start' => '2026-12-01', 'end' => '2026-11-01'], ['start' => '2000-01-01', 'end' => '2026-11-23']] as $query) {
