@@ -50,7 +50,7 @@ class FinanceController extends Controller
 
         $apOutstanding = 0;
         foreach ($ap as $r) {
-            if (in_array($r->payment_status, ['paid', 'void'], true) || $r->balance <= 0.005) {
+            if (! $r->isOutstanding()) {
                 continue;
             }
             $apOutstanding += $r->balance;
