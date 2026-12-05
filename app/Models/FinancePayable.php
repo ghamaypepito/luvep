@@ -11,10 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  */
 class FinancePayable extends Model
 {
-    use HasPaymentLedger {
-        getDaysPastDueAttribute as private ledgerDaysPastDue;
-        getPaymentStatusAttribute as private ledgerPaymentStatus;
-    }
+    use HasPaymentLedger;
 
     protected $fillable = [
         'bill_no', 'vendor_name', 'category', 'description', 'currency',
@@ -28,21 +25,6 @@ class FinancePayable extends Model
     ];
 
     protected $appends = ['amount_paid', 'balance', 'payment_status', 'days_past_due', 'aging_bucket'];
-
-    public function getPaymentStatusAttribute(): string
-    {
-        return $this->status === 'draft' ? 'draft' : $this->ledgerPaymentStatus();
-    }
-
-    public function getDaysPastDueAttribute(): int
-    {
-        return $this->status === 'draft' ? 0 : $this->ledgerDaysPastDue();
-    }
-
-    public function isOutstanding(): bool
-    {
-        return ! in_array($this->status, ['draft', 'void'], true) && $this->balance > 0.005;
-    }
 
     public function creator(): BelongsTo
     {
