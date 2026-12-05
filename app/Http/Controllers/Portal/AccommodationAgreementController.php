@@ -102,7 +102,7 @@ class AccommodationAgreementController extends Controller
             'source_id' => 'nullable|required_with:source|integer',
         ]);
 
-        $data = app(AgreementTerms::class)->calculate($v['data'] ?? []);
+        $data = app(AgreementTerms::class)->calculate($v['data'] ?? [], agreementType: $v['agreement_type']);
         $ctx = isset($v['source']) ? $this->builder->resolve($v['source'], (int) $v['source_id']) : null;
         abort_if(isset($v['source']) && $ctx === null, 404);
         $data = $this->withWelcomePackages($data, $ctx);
@@ -140,7 +140,7 @@ class AccommodationAgreementController extends Controller
         $ctx = $this->builder->resolve($v['source'], (int) $v['source_id']);
         abort_if($ctx === null, 404);
 
-        $data = app(AgreementTerms::class)->calculate($v['data'], issuing: true);
+        $data = app(AgreementTerms::class)->calculate($v['data'], issuing: true, agreementType: $v['agreement_type']);
         $data = $this->withWelcomePackages($data, $ctx);
         // Preserve the issued layout when the signing flow re-renders this agreement.
         $data['layout_version'] = AccommodationAgreement::LAYOUT_EXALT_2026_11;

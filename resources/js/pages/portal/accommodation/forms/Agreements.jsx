@@ -32,6 +32,13 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
     const currentKey = JSON.stringify({ agreement_type: agreementType, source: selected?.source, source_id: selected?.id, data: fields });
     const computed = previewKey === currentKey ? calculated : null;
     const hasUnnamedSubtenant = fields?.subtenants.some((tenant) => !tenant.first_name?.trim()) ?? false;
+    const standard = agreementType === "standard_flatmate";
+    const shortTerm = agreementType === "transient_flatmate";
+    const wholeProperty = agreementType === "whole_property";
+    const utilityOption = String(fields?.tenancy?.utility_option ?? "");
+    const standardPaymentIncomplete = standard && (!utilityOption
+        || (utilityOption === "1" && !String(fields?.tenancy?.utility_amount ?? "").trim())
+        || (utilityOption === "2" && !fields?.tenancy?.bill_coordinator?.trim()));
 
     const copyLink = (a) => {
         if (!a.signing_url) return;
@@ -123,7 +130,7 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
     };
 
     const generate = () => {
-        if (!selected || !fields || !computed || !signatoryReady || hasUnnamedSubtenant) return;
+        if (!selected || !fields || !computed || !signatoryReady || hasUnnamedSubtenant || standardPaymentIncomplete) return;
         setGenerating(true);
         router.post("/portal/accommodation/forms/agreements/generate", {
             agreement_type: agreementType,
@@ -139,6 +146,20 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
 
     // ---- field editing helpers ----
     const setF = (path, val) => setFields((f) => setDeep(f, path, val));
+    const changeAgreementType = (type) => {
+        if (type === agreementType) return;
+        setAgreementType(type);
+        setFields((current) => current && {
+            ...current,
+            tenancy: {
+                ...current.tenancy,
+                utility_option: "",
+                utility_amount: "",
+                bill_coordinator: "",
+                ...(shortTerm !== (type === "transient_flatmate") ? { weekly_rent: "" } : {}),
+            },
+        });
+    };
     const setSub = (i, key, val) => setFields((f) => ({ ...f, subtenants: f.subtenants.map((s, idx) => (idx === i ? { ...s, [key]: val } : s)) }));
     const addSub = () => setFields((f) => f.subtenants.length < maxSubtenants
         ? { ...f, subtenants: [...f.subtenants, emptySub()] }
@@ -211,7 +232,7 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
                     {selected && <div className="hidden h-7 w-px bg-gray-200 sm:block" />}
 
                     {selected && typeKeys.map((k) => (
-                        <button key={k} onClick={() => setAgreementType(k)} className={`rounded-full px-3 py-1.5 text-xs font-semibold ${agreementType === k ? "bg-[#1F5A8B] text-white" : "border border-gray-200 text-gray-600 hover:bg-gray-50"}`}>
+                        <button key={k} onClick={() => changeAgreementType(k)} className={`rounded-full px-3 py-1.5 text-xs font-semibold ${agreementType === k ? "bg-[#1F5A8B] text-white" : "border border-gray-200 text-gray-600 hover:bg-gray-50"}`}>
                             {types[k]}
                         </button>
                     ))}
@@ -221,7 +242,7 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
                             <button onClick={refreshPreview} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50">
                                 <RefreshCw size={13} className={previewLoading ? "animate-spin" : ""} /> Preview
                             </button>
-                            <button onClick={generate} disabled={generating || !computed || !signatoryReady || previewLoading || hasUnnamedSubtenant} title="Generate the PDF and email the client a signing link" className="inline-flex items-center gap-1.5 rounded-full bg-[#1F5A8B] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#184A73] disabled:opacity-60">
+                            <button onClick={generate} disabled={generating || !computed || !signatoryReady || previewLoading || hasUnnamedSubtenant || standardPaymentIncomplete} title="Generate the PDF and email the client a signing link" className="inline-flex items-center gap-1.5 rounded-full bg-[#1F5A8B] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#184A73] disabled:opacity-60">
                                 {generating ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />} Generate &amp; send
                             </button>
                         </div>
@@ -295,7 +316,7 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
                                     <Mini label="Duration" type="number" step="1" value={fields.tenancy?.duration} onChange={(v) => setF(["tenancy", "duration"], v)} />
                                     <Mini label="Duration unit" options={["days", "weeks", "months"]} value={fields.tenancy?.duration_unit} onChange={(v) => setF(["tenancy", "duration_unit"], v)} />
                                     <Mini label="End date (automatic)" type="date" readOnly value={computed?.tenancy?.end_date ?? ""} />
-                                    <Mini label="Weekly rent" type="number" step="0.01" prefix="NZ$" value={fields.tenancy?.weekly_rent} onChange={(v) => setF(["tenancy", "weekly_rent"], v)} />
+                                    <Mini label={shortTerm ? "Weekly rent including utilities" : "Weekly rent"} type="number" step="0.01" prefix="NZ$" value={fields.tenancy?.weekly_rent} onChange={(v) => setF(["tenancy", "weekly_rent"], v)} />
                                     <Mini label="Move-in date" type="date" value={fields.tenancy?.move_in_date} onChange={(v) => setF(["tenancy", "move_in_date"], v)} />
                                     <Mini label="Move-in time" type="time" value={fields.tenancy?.move_in_time} onChange={(v) => setF(["tenancy", "move_in_time"], v)} />
                                     <Mini label="Move-out date (automatic)" type="date" readOnly value={computed?.tenancy?.move_out_date ?? ""} />
@@ -304,21 +325,31 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
                                         <Mini label="Room occupancy" options={ROOM_OCCUPANCY} value={fields.tenancy?.room_shared == null ? "" : Number(fields.tenancy.room_shared).toString()} onChange={(value) => setF(["tenancy", "room_shared"], value)} />
                                         {String(fields.tenancy?.room_shared) === "1" && <Mini label="Maximum other occupants" type="number" step="1" value={fields.tenancy?.room_shared_max} onChange={(value) => setF(["tenancy", "room_shared_max"], value)} />}
                                     </>}
-                                    <Mini label="Rent day" options={WEEKDAYS} value={fields.tenancy?.rent_day} onChange={(v) => setF(["tenancy", "rent_day"], v)} />
-                                    <Mini label="Utility option" options={UTILITY_OPTIONS} value={fields.tenancy?.utility_option} onChange={(v) => setF(["tenancy", "utility_option"], v)} />
-                                    {fields.tenancy?.utility_option ? (
-                                        <Mini label="Utility amount / week" type="number" step="0.01" prefix="NZ$" value={fields.tenancy?.utility_amount} onChange={(v) => setF(["tenancy", "utility_amount"], v)} />
-                                    ) : null}
+                                    {!shortTerm && <>
+                                        <Mini label="Rent day" options={WEEKDAYS} value={fields.tenancy?.rent_day} onChange={(v) => setF(["tenancy", "rent_day"], v)} />
+                                        <Mini label="Utility option" options={standard ? STANDARD_UTILITY_OPTIONS : UTILITY_OPTIONS} value={utilityOption} onChange={(v) => {
+                                            setF(["tenancy", "utility_option"], v);
+                                            setF(["tenancy", "utility_amount"], "");
+                                            setF(["tenancy", "bill_coordinator"], "");
+                                        }} />
+                                    </>}
+                                    {standard && utilityOption === "1" && <Mini label="Utilities per person per week" type="number" step="0.01" prefix="NZ$" value={fields.tenancy?.utility_amount} onChange={(v) => setF(["tenancy", "utility_amount"], v)} />}
+                                    {standard && utilityOption === "2" && <Mini label="Designated bill coordinator" value={fields.tenancy?.bill_coordinator} onChange={(v) => setF(["tenancy", "bill_coordinator"], v)} />}
+                                    {standardPaymentIncomplete && <p className="col-span-2 text-xs text-gray-600">Select a utility option and enter its rate or coordinator before issuing.</p>}
                                 </div>
                             </div>
 
                             <div>
                                 <p className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-400">Move-in costs (NZ$)</p>
-                                <p className="mb-2 text-xs text-gray-500">Full weeks run Monday–Sunday. Midweek days are charged separately at the quoted weekly rent divided by 7. Coverage stops at the tenancy end. For short stays, enter the agreed inclusive weekly amount. Separately billed utilities are not added. End date is start plus duration minus one day; month-end dates are clamped before subtracting one day.</p>
+                                <p className="mb-2 text-xs text-gray-500">
+                                    {shortTerm ? "Advance rent covers the full confirmed stay. Any initial partial week is listed separately."
+                                        : standard ? "Move-in costs include one week of advance rent plus any initial partial week. Option 1 includes the weekly utility rate for each listed tenant."
+                                        : "Move-in costs use rent only. Utilities are billed separately."}
+                                </p>
                                 <div className="grid grid-cols-2 gap-2">
-                                    <Mini label="Advance weeks" type="number" step="1" value={fields.costs?.advance_weeks} onChange={(v) => setF(["costs", "advance_weeks"], v)} />
-                                    <Mini label="Bond" type="number" step="0.01" prefix="NZ$" value={fields.costs?.bond} onChange={(v) => setF(["costs", "bond"], v)} />
-                                    <Mini label="Deposit" type="number" step="0.01" prefix="NZ$" value={fields.costs?.deposit} onChange={(v) => setF(["costs", "deposit"], v)} />
+                                    {wholeProperty && <Mini label="Advance weeks" type="number" step="1" value={fields.costs?.advance_weeks} onChange={(v) => setF(["costs", "advance_weeks"], v)} />}
+                                    <Mini label="Bond" type="number" step="0.01" prefix="NZ$" readOnly={!wholeProperty} value={wholeProperty ? fields.costs?.bond : computed?.costs?.bond} onChange={(v) => setF(["costs", "bond"], v)} />
+                                    <Mini label="Deposit" type="number" step="0.01" prefix="NZ$" readOnly={!wholeProperty} value={wholeProperty ? fields.costs?.deposit : computed?.costs?.deposit} onChange={(v) => setF(["costs", "deposit"], v)} />
                                     <Mini label="Rent in advance (automatic)" type="number" readOnly value={computed?.costs?.rent_advance ?? ""} />
                                     <Mini label="Pro-rated days (automatic)" type="number" readOnly value={computed?.costs?.prorated_days ?? ""} />
                                     <Mini label="Pro-rated rent (automatic)" type="number" readOnly value={computed?.costs?.prorated_rent ?? ""} />
@@ -451,6 +482,7 @@ const ROOM_OCCUPANCY = [{ value: "0", label: "Room is not shared" }, { value: "1
 
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const UTILITY_OPTIONS = [{ value: "1", label: "1 — Exalt manages utilities" }, { value: "2", label: "2 — Tenant arranges directly" }];
+const STANDARD_UTILITY_OPTIONS = [{ value: "1", label: "1 — Rent + utilities" }, { value: "2", label: "2 — Tenant pays utilities separately through Exalt" }];
 
 function agreementViewClass(active) {
     return `rounded-lg px-3 py-1.5 text-sm font-semibold ${active ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`;

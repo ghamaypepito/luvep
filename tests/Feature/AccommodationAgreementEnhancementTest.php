@@ -46,7 +46,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $data = [
             'property_id' => $property->id, 'notes' => "Special <script>text</script>\nSecond line",
             'subtenants' => [['first_name' => 'Synthetic', 'last_name' => 'Tenant', 'email' => 'tenant@example.test']],
-            'tenancy' => ['commence_date' => '2026-11-18', 'move_in_date' => '2026-11-18', 'duration' => 1, 'duration_unit' => 'months', 'weekly_rent' => '700', 'utility_option' => '1', 'utility_amount' => '70'],
+            'tenancy' => ['commence_date' => '2026-11-18', 'move_in_date' => '2026-11-18', 'duration' => 1, 'duration_unit' => 'months', 'weekly_rent' => '700', 'utility_option' => '2', 'bill_coordinator' => 'Synthetic Tenant'],
             'costs' => ['bond' => '700', 'deposit' => '700', 'advance_weeks' => 1, 'total_move_in' => '1.00'],
         ];
         $this->actingAs($staff);
@@ -210,15 +210,78 @@ class AccommodationAgreementEnhancementTest extends TestCase
             ->assertSee('Grocery Package')->assertSee('Bedding Essentials Package')->assertDontSee('Kitchenware Package');
     }
 
+    public function test_revised_standard_uses_per_occupant_utilities_and_snapshots_the_amounts(): void
+    {
+        [, , , $source, $data] = $this->setupAgreement();
+        $data['tenancy']['weekly_rent'] = '350';
+        $data['tenancy']['utility_option'] = '1';
+        $data['tenancy']['utility_amount'] = '40';
+        $data['tenancy']['duration'] = 6;
+        $data['subtenants'][] = ['first_name' => 'Second', 'last_name' => 'Tenant'];
+        $data['costs']['advance_weeks'] = 2;
+        $preview = $this->postJson('/portal/accommodation/forms/agreements/preview', [
+            'agreement_type' => 'standard_flatmate', 'data' => $data,
+        ])->assertOk()->assertJsonPath('data.tenancy.weekly_utilities_total', '80.00')
+            ->assertJsonPath('data.costs.bond', '430.00')->assertJsonPath('data.costs.deposit', '430.00')
+            ->assertJsonPath('data.costs.rent_advance', '430.00')->assertJsonPath('data.costs.prorated_rent', '307.14')
+            ->assertJsonPath('data.costs.total_move_in', '1597.14');
+        $this->assertStringContainsString('Version 1 — Rent + Utilities', $preview->json('html'));
+        $agreement = $this->generate($source, $data);
+        $this->assertSame($preview->json('data.costs'), $agreement->data['costs']);
+        $this->get(route('agreement.sign.document', $agreement->signing_token))->assertOk()
+            ->assertSee('NZ$1,597.14')->assertSee('NZ$80.00')->assertDontSee('continued operation of the property');
+        \Illuminate\Support\Facades\DB::transaction(fn () => app(\App\Services\Accommodation\SignedAgreementTenant::class)->link($agreement));
+        $this->assertSame('430.00', Tenant::findOrFail($agreement->tenant_id)->weekly_total_due);
+    }
+
+    public function test_revised_standard_requires_and_prints_the_bill_coordinator_for_actual_utilities(): void
+    {
+        [, , , $source, $data] = $this->setupAgreement();
+        $data['tenancy']['utility_option'] = '2';
+        unset($data['tenancy']['bill_coordinator']);
+        $this->postJson('/portal/accommodation/forms/agreements/generate', [
+            'source' => 'general', 'source_id' => $source->id, 'agreement_type' => 'standard_flatmate', 'data' => $data,
+        ])->assertUnprocessable()->assertJsonValidationErrors('data.tenancy.bill_coordinator');
+        $data['tenancy']['bill_coordinator'] = 'Synthetic Coordinator';
+        $agreement = $this->generate($source, $data);
+        $this->assertNull($agreement->data['tenancy']['weekly_utilities_total']);
+        $this->assertSame('700.00', $agreement->data['costs']['rent_advance']);
+        $this->get(route('agreement.sign.document', $agreement->signing_token))->assertOk()
+            ->assertSee('Designated Bill Coordinator')->assertSee('Synthetic Coordinator')
+            ->assertSee('exact total amount payable')->assertDontSee('Tenant Arranges Utilities Directly');
+    }
+
+    public function test_revised_transient_charges_the_full_confirmed_stay_and_whole_property_quotes_rent_only(): void
+    {
+        [, , , $source, $data] = $this->setupAgreement();
+        $data['tenancy'] = array_merge($data['tenancy'], [
+            'commence_date' => '2026-11-16', 'move_in_date' => '2026-11-18',
+            'duration' => 10, 'duration_unit' => 'days', 'weekly_rent' => '390', 'utility_option' => '1', 'utility_amount' => '70',
+        ]);
+        $transient = $this->generate($source, $data, 'transient_flatmate');
+        $this->assertSame('2026-11-16', $transient->data['costs']['rent_advance_from']);
+        $this->assertSame('2026-11-25', $transient->data['costs']['rent_advance_to']);
+        $this->assertSame('557.14', $transient->data['costs']['rent_advance']);
+        $this->assertSame('1337.14', $transient->data['costs']['total_move_in']);
+        $this->get(route('agreement.sign.document', $transient->signing_token))->assertOk()
+            ->assertSee('confirmed accommodation period')->assertSee('25 November 2026')->assertSee('NZ$557.14');
+        $whole = $this->generate($source, $data, 'whole_property');
+        $this->assertSame('167.14', $whole->data['costs']['rent_advance']);
+        $this->get(route('agreement.sign.document', $whole->signing_token))->assertOk()
+            ->assertSee('Actual utility costs payable to Exalt separately')
+            ->assertDontSee('NZ$460.00')->assertDontSee('Total Weekly Rent + Utilities');
+    }
+
     public function test_preview_generate_and_signed_copy_share_canonical_terms(): void
     {
         [$staff, $alane, $property, $source, $data] = $this->setupAgreement();
         foreach (array_keys(AccommodationAgreement::TYPES) as $type) {
             $preview = $this->postJson('/portal/accommodation/forms/agreements/preview', ['agreement_type' => $type, 'data' => $data])->assertOk();
+            $shortTerm = $type === 'transient_flatmate';
             $preview->assertJsonPath('data.costs.rent_advance_from', '2026-11-23')
-                ->assertJsonPath('data.costs.rent_advance_to', '2026-11-29')
+                ->assertJsonPath('data.costs.rent_advance_to', $shortTerm ? '2026-12-17' : '2026-11-29')
                 ->assertJsonPath('data.costs.prorated_days', 5)->assertJsonPath('data.costs.prorated_rent', '500.00')
-                ->assertJsonPath('data.costs.total_move_in', '2600.00')->assertJsonPath('data.tenancy.end_date', '2026-12-17');
+                ->assertJsonPath('data.costs.total_move_in', $shortTerm ? '4400.00' : '2600.00')->assertJsonPath('data.tenancy.end_date', '2026-12-17');
             $preview->assertJsonPath('data.layout_version', AccommodationAgreement::LAYOUT_EXALT_2026_11);
             $this->assertStringNotContainsString('<script>text</script>', $preview->json('html'));
             $headings = ['>Terms &amp; Conditions</h2>', '>House Rules</h2>', '>Main Tenant [Exalt Property] Details</h3>',
@@ -572,6 +635,8 @@ class AccommodationAgreementEnhancementTest extends TestCase
     public function test_transient_inclusive_rent_does_not_add_separate_utilities(): void
     {
         [, , , $source, $data] = $this->setupAgreement();
+        $data['tenancy']['utility_option'] = '1';
+        $data['tenancy']['utility_amount'] = '70';
         $agreement = $this->generate($source, $data, 'transient_flatmate');
         $this->fakeSignedPdf();
         $this->sign($agreement)->assertRedirect();

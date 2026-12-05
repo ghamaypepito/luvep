@@ -33,14 +33,15 @@ class SignedAgreementTenant
         } else {
             $person = $agreement->data['subtenants'][0];
             $t = $agreement->data['tenancy'];
+            $weeklyUtilities = $agreement->agreement_type !== 'transient_flatmate' && ($t['utility_option'] ?? '') === '1'
+                ? ($t['utility_amount'] ?? null) : null;
             $tenant = Tenant::create([
                 'property_id' => $agreement->property_id,
                 'first_name' => $person['first_name'], 'family_name' => $person['last_name'] ?? '',
                 'email' => $person['email'] ?? $source->email, 'phone' => $person['mobile'] ?? $source->mobile,
                 'contract_type' => 'fixed_term', 'contract_start' => $t['commence_date'], 'contract_end' => $t['end_date'],
                 'weekly_rent_nzd' => $t['weekly_rent'],
-                'weekly_utilities_nzd' => $agreement->agreement_type !== 'transient_flatmate' && ($t['utility_option'] ?? '') === '1'
-                    ? ($t['utility_amount'] ?? null) : null,
+                'weekly_utilities_nzd' => array_key_exists('weekly_utilities_total', $t) ? $t['weekly_utilities_total'] : $weeklyUtilities,
                 'current_status' => 'pending_payment',
                 'converted_from_viewer_id' => $source instanceof EoiSubmission ? $source->id : null,
                 'notes' => 'Created from signed agreement #'.$agreement->id.'. Payment and move-in are not confirmed.',
