@@ -145,7 +145,7 @@ class PassportPrefillService
         $part = str_starts_with($source['mime'], 'image/')
             ? ['type' => 'image_url', 'image_url' => ['url' => 'data:'.$source['mime'].';base64,'.$b64]]
             : ['type' => 'file', 'file' => ['filename' => 'passport.pdf', 'file_data' => 'data:application/pdf;base64,'.$b64]];
-        $result = $this->ai->chat([['role' => 'user', 'content' => [['type' => 'text', 'text' => $prompt], $part]]]);
+        $result = $this->ai->chat([['role' => 'user', 'content' => [['type' => 'text', 'text' => $prompt], $part]]], 'google/gemini-3.5-flash');
         $raw = trim((string) ($result['content'] ?? ''));
         $raw = preg_replace('/^```(?:json)?\s*|\s*```$/', '', $raw);
         $data = strlen($raw) <= 25000 ? json_decode($raw, true) : null;

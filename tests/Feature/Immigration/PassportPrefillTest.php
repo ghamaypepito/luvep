@@ -91,6 +91,7 @@ class PassportPrefillTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['action' => 'passport_prefill.proposed', 'entity_id' => $this->case->id]);
         $this->get($draft['document']['url'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertSame(1, $this->ai->calls);
+        $this->assertSame('google/gemini-3.5-flash', $this->ai->requestedModel);
     }
 
     public function test_only_reviewed_fields_are_saved_and_the_draft_is_single_use(): void
@@ -317,6 +318,8 @@ class PassportPrefillFakeAi extends AIService
 
     public int $calls = 0;
 
+    public ?string $requestedModel = null;
+
     public function isEnabled(): bool
     {
         return $this->enabled;
@@ -330,6 +333,7 @@ class PassportPrefillFakeAi extends AIService
     public function chat(array $messages, ?string $model = null): array
     {
         $this->calls++;
+        $this->requestedModel = $model;
 
         return ['content' => $this->content, 'model' => 'synthetic-test', 'tokens' => 10];
     }
