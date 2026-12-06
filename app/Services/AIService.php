@@ -23,7 +23,7 @@ class AIService
      *   ['content' => ?string, 'tokens' => ?int, 'model' => string]
      * content is null on any failure (caller decides the fallback copy).
      */
-    public function chat(array $messages, ?string $model = null): array
+    public function chat(array $messages, ?string $model = null, ?string $reasoningEffort = null): array
     {
         $model = $model ?: config('ai.default_model');
 
@@ -33,6 +33,10 @@ class AIService
             'max_tokens' => (int) config('ai.max_tokens', 1500),
             'temperature' => (float) config('ai.temperature', 0.7),
         ];
+
+        if ($reasoningEffort !== null) {
+            $payload['reasoning'] = ['effort' => $reasoningEffort];
+        }
 
         try {
             $response = $this->post($payload);
