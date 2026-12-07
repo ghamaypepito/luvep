@@ -15,7 +15,7 @@ class PreTenancyForm extends Model
 {
     protected $fillable = [
         'reference', 'full_legal_name', 'email', 'mobile',
-        'current_address', 'property_address', 'data', 'submitted_at',
+        'current_address', 'property_address', 'data', 'submitted_at', 'renewal_move_out_id',
     ];
 
     protected $casts = [
