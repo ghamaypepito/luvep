@@ -49,6 +49,10 @@ return [
             'label' => 'Social Post Publishing',
             'description' => 'Send only the current approved social post version to GHL. Requires Social & Marketing access; does not grant approval or connection settings.',
         ],
+        'article_approval' => [
+            'label' => 'Article Approval',
+            'description' => 'Approve submitted article revisions in the Content Calendar. Requires Social & Marketing access. Publishing is reserved for Super Admins.',
+        ],
         'client_pathways' => [
             'label' => 'Add client pathways',
             'description' => 'Allow lead-handling staff to add Student, Immigration, English or Accommodation pathways from List of Leads. Does not grant access to other department portals.',

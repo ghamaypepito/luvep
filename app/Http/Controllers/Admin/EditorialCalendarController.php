@@ -42,6 +42,7 @@ class EditorialCalendarController extends Controller
             'undated' => EditorialArticle::whereNull('planned_date')->orderByDesc('updated_at')->get(self::SUMMARY),
             'socialPosts' => $this->socialPosts()->whereBetween('scheduled_at', [$start->utc(), $start->endOfMonth()->utc()])->orderBy('scheduled_at')->get()->map(fn ($post) => $this->socialSummary($post)),
             'undatedSocialPosts' => $this->socialPosts()->whereNull('scheduled_at')->latest('updated_at')->limit(100)->get()->map(fn ($post) => $this->socialSummary($post)),
+            'canApproveArticles' => $request->user()->canApproveArticles(),
             'canPublish' => $request->user()->isSuperAdmin(),
             'canApproveSocialPosts' => $request->user()->canApproveSocialPosts(),
             'canPublishSocialPosts' => $request->user()->canPublishSocialPosts(),
@@ -129,7 +130,7 @@ class EditorialCalendarController extends Controller
 
     public function approve(Request $request, EditorialArticle $article): JsonResponse
     {
-        abort_unless($request->user()->isSuperAdmin(), 403);
+        abort_unless($request->user()->canApproveArticles(), 403);
 
         return $this->withCurrentRevision($request, $article, function (EditorialArticle $current) use ($request) {
             abort_unless($current->status === 'in_review', 409, 'Submit this revision for review first.');

@@ -30,7 +30,7 @@ function SocialButton({ post, onClick, onDragStart, onDragEnd }) {
         <span className="calendar-event-compact" aria-hidden="true">S</span><span className="calendar-event-title">{post.title}</span><small className="calendar-event-meta">{post.planned_time} · {socialStatus[post.status] || post.status}{post.source === 'ghl' && ' · GHL'}</small>
     </button>;
 }
-export default function ContentCalendar({ month, topics = [], undated = [], canPublish, canApproveSocialPosts = false, canPublishSocialPosts = false, socialPosts = [], undatedSocialPosts = [] }) {
+export default function ContentCalendar({ month, topics = [], undated = [], canApproveArticles = false, canPublish, canApproveSocialPosts = false, canPublishSocialPosts = false, socialPosts = [], undatedSocialPosts = [] }) {
     const [selection, setSelection] = useState(() => {
         const params = new URLSearchParams(window.location.search);
         const articleId = params.get('article');
@@ -154,7 +154,7 @@ export default function ContentCalendar({ month, topics = [], undated = [], canP
         {choosingDate && <ContentTypeDialog date={choosingDate} onClose={close} onChoose={kind => { setChoosingDate(null); setSelection({ kind, id: null, date: choosingDate }); }} />}
         {selection?.kind === 'social' && <SocialPostDialog key={selection.id || 'new-social'} postId={selection.id} initialDate={selection.date} canApprove={canApproveSocialPosts} canPublish={canPublishSocialPosts} onClose={close} onSaved={() => router.reload({ only: ['socialPosts', 'undatedSocialPosts'] })} />}
         {selection?.kind === 'ghl' && <GhlPostDialog post={selection.post} onClose={close} onOpenLocal={id => setSelection({ kind: 'social', id })} />}
-        {selection?.kind === 'article' && <ArticleDialog key={selection.id || 'new-article'} articleId={selection.id} initialDate={selection.date} canPublish={canPublish} onClose={close} onSaved={() => router.reload({ only: ['topics', 'undated'] })} />}
+        {selection?.kind === 'article' && <ArticleDialog key={selection.id || 'new-article'} articleId={selection.id} initialDate={selection.date} canApprove={canApproveArticles} canPublish={canPublish} onClose={close} onSaved={() => router.reload({ only: ['topics', 'undated'] })} />}
     </div>;
 }
 function ContentTypeDialog({ date, onClose, onChoose }) {

@@ -93,7 +93,7 @@ function FeaturedImage({ url, alt }) {
     );
 }
 
-export default function ArticleDialog({ articleId, canPublish, onClose, onSaved, initialDate = '' }) {
+export default function ArticleDialog({ articleId, canApprove, canPublish, onClose, onSaved, initialDate = '' }) {
     const dialog = useRef(null);
     const closeButton = useRef(null);
     const titleInput = useRef(null);
@@ -119,7 +119,7 @@ export default function ArticleDialog({ articleId, canPublish, onClose, onSaved,
     const dirty = JSON.stringify(form) !== JSON.stringify(article ? valuesFor(article) : emptyDraft);
     const stageAction = {
         draft: 'submit',
-        in_review: canPublish ? 'approve' : null,
+        in_review: canApprove ? 'approve' : null,
         approved: canPublish ? 'publish' : null,
         published: null,
     }[status];
