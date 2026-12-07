@@ -90,7 +90,7 @@ class MoveOutWorkflow
                     && in_array($tenant->current_status, Tenant::ACTIVE_STATUSES, true)
                     && $tenant->contract_end?->gt($record->agreement_ends_on), 'Use the existing Renew action to record the new term after the renewal agreement is fully signed.');
                 $require(! $record->renewal_token_hash || (bool) $record->renewal_form_id, 'Wait for the tenant to submit the renewal form before completing this renewal.');
-                $file = $input['files'][0];
+                $file = array_values($input['files'])[0];
                 $path = $file->store('tenants/'.$tenant->id, 'tenant_private');
                 $require((bool) $path, 'The signed renewal PDF could not be saved.');
                 $stored[] = $path;
