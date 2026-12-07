@@ -6,6 +6,9 @@ const field = 'rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm';
 const button = 'inline-flex items-center rounded-lg bg-[#1C5685] px-4 py-2 text-sm font-semibold text-white';
 
 function RecordState({ row, stages }) {
+    if (row.decision === 'renewal') {
+        return <span>{row.closed ? 'Renewal completed' : row.renewalFormId ? 'Pre-Tenancy Form submitted' : 'Renewal requested'}</span>;
+    }
     return <><span>{stages[row.stage]}</span>{row.closed && <span className="ml-2 rounded-full bg-gray-100 px-2 py-1 text-xs">Closed</span>}</>;
 }
 
@@ -32,9 +35,10 @@ export default function MoveOutIndex({ records, filters, stages, owners, automat
         <Head title="Move-Out Pipeline" />
         <div className="mx-auto max-w-screen-2xl space-y-5 p-4 sm:p-6">
             <header className="flex flex-wrap items-center justify-between gap-3">
-                <h1 className="text-2xl font-bold text-gray-900">Move-Out Pipeline</h1>
+                <h1 className="text-2xl font-bold text-gray-900">{filters.renewals ? 'Tenant Renewals' : 'Move-Out Pipeline'}</h1>
                 <Link className={button} href={root + '/create'}>Start record</Link>
             </header>
+            {filters.renewals && <Link href={root} className="text-sm font-semibold text-[#1C5685] underline">View all Move-Out records</Link>}
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 text-sm">
                 <p><strong>Scheduled emails {automaticEmail ? 'on' : 'off'}</strong><br />
                     Eligible check-ins and reminders send at 9:00 a.m. New Zealand time on their due date. Staff can send manually.</p>
@@ -65,7 +69,7 @@ export default function MoveOutIndex({ records, filters, stages, owners, automat
                 </div>
             </form>
             {assignmentError && <p role="alert" className="text-sm text-red-700">{assignmentError}</p>}
-            {records.data.length === 0 ? <p className="rounded-xl border bg-white p-5 text-gray-600">No matching move-out records.</p>
+            {records.data.length === 0 ? <p className="rounded-xl border bg-white p-5 text-gray-600">{filters.renewals ? 'No pending renewals match these filters.' : 'No matching move-out records.'}</p>
                 : view === 'table' ? <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
                     <table className="w-full text-left text-sm">
                         <thead className="bg-gray-50 text-gray-700"><tr>{['Tenant', 'Property', 'Agreement ends', 'Move-out date', 'Assigned to', 'Stage', 'Actions'].map((name) => <th scope="col" key={name} className="px-4 py-3">{name}</th>)}</tr></thead>
@@ -94,6 +98,7 @@ export default function MoveOutIndex({ records, filters, stages, owners, automat
                             {rows.map((row) => <article key={row.id} className="space-y-2 rounded-lg border bg-white p-3 text-sm">
                                 <h3 className="font-semibold">{row.tenant}{row.closed && ' · Closed'}</h3>
                                 <p>{row.property}</p><p>Agreement ends {row.ends}</p>
+                                {row.decision === 'renewal' && <p><RecordState row={row} stages={stages} /></p>}
                                 {row.moveOut && <p>Moves out {row.moveOut}</p>}
                                 <p>{ownerName(row.assigneeId)}</p>{recordLink(row)}
                             </article>)}
