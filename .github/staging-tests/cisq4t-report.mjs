@@ -41,17 +41,19 @@ try {
     assert.ok(activityBox.y + activityBox.height < weeklyBox.y);
 
     step = 'capture the actual staging report area without staff navigation';
-    await page.screenshot({
+    const clip = {
+        x: Math.floor(Math.min(cardsBox.x, accomplishmentsBox.x) - 8),
+        y: Math.floor(cardsBox.y - 8),
+        width: Math.ceil(accomplishmentsBox.width + 16),
+        height: Math.ceil(activityBox.y + activityBox.height - cardsBox.y + 16),
+    };
+    await page.setViewportSize({ width: 1490, height: clip.y + clip.height + 24 });
+    const screenshot = await page.screenshot({
         path: 'proof/TKT-CISQ4T-education-report-staging.png',
-        fullPage: true,
-        clip: {
-            x: Math.floor(Math.min(cardsBox.x, accomplishmentsBox.x) - 8),
-            y: Math.floor(cardsBox.y - 8),
-            width: Math.ceil(accomplishmentsBox.width + 16),
-            height: Math.ceil(activityBox.y + activityBox.height - cardsBox.y + 16),
-        },
+        clip,
         animations: 'disabled',
     });
+    assert.equal(screenshot.readUInt32BE(20), clip.height, 'The PNG includes the full report area');
     console.log('Deployed Education Reports section order passed.');
 } catch (error) {
     console.error('Education Reports staging proof failed at:', step, '-', error.name);
