@@ -129,11 +129,16 @@ class CalendarEventAggregator
     private function getCustomEvents(Carbon $start, Carbon $end, array $filters): array
     {
         $propertyIds = $filters['property_ids'] ?? null;
+        $from = Carbon::parse($start->toDateString(), CalendarEvent::TIME_ZONE)->startOfDay()->utc();
+        $through = Carbon::parse($end->toDateString(), CalendarEvent::TIME_ZONE)->endOfDay()->utc();
 
         return CalendarEvent::query()
-            ->with(['property', 'creator'])
-            ->between($start, $end)
-            ->when($propertyIds, fn ($q) => $q->where(fn ($w) => $w->whereIn('property_id', $propertyIds)->orWhereNull('property_id')))
+            ->with(['properties', 'property', 'creator'])
+            ->between($from, $through)
+            ->when($propertyIds, fn ($query) => $query->where(fn ($match) => $match
+                ->whereIn('property_id', $propertyIds)
+                ->orWhereHas('properties', fn ($properties) => $properties->whereIn('accommodation_properties.id', $propertyIds))
+                ->orWhere(fn ($unassigned) => $unassigned->whereNull('property_id')->doesntHave('properties'))))
             ->get()
             ->map(fn (CalendarEvent $e) => $this->mapCustomEvent($e))
             ->all();
@@ -142,6 +147,13 @@ class CalendarEventAggregator
     /** Map a stored custom event to the unified DTO (reused by the controller). */
     public function mapCustomEvent(CalendarEvent $e): array
     {
+        $properties = $e->properties->whenEmpty(fn ($items) => $e->property ? $items->push($e->property) : $items)
+            ->map(fn ($property) => [
+                'id' => $property->id,
+                'code' => $property->code,
+                'address' => $property->address ?: $property->name,
+            ])->values();
+
         return [
             'id' => 'custom-'.$e->id,
             'source_type' => 'custom',
@@ -155,6 +167,7 @@ class CalendarEventAggregator
             'icon' => 'CalendarDays',
             'property_id' => $e->property_id,
             'property_address' => $e->property?->address,
+            'properties' => $properties,
             'meta' => [
                 'description' => $e->description,
                 'location' => $e->location,
