@@ -48,15 +48,19 @@ try {
     const renewalBox = await renewalCard.boundingBox();
     assert.ok(Math.abs(occupiedBox.x - renewalBox.x) < 2 && renewalBox.y > occupiedBox.y);
 
-    step = 'start the Move-Out record for the synthetic tenant';
+    step = 'open Move-Out start and select the synthetic tenant';
     await staff.goto(root + '/move-out/create');
     await staff.getByLabel('Current tenant and agreement term').selectOption(String(fixture.tenantId));
+    step = 'submit the new Move-Out record';
     await staff.getByRole('button', { name: 'Start record', exact: true }).click();
     await staff.waitForURL(/\/move-out\/\d+$/);
     const moveOutUrl = staff.url();
+    step = 'verify the new Move-Out detail belongs to the test tenant';
     await expect(staff.getByRole('heading', { name: fixture.tenantName })).toBeVisible();
+    step = 'pause scheduled emails on the synthetic record';
     await staff.getByRole('button', { name: 'Pause for this record' }).click();
     await expect(staff.getByRole('button', { name: 'Enable for this record' })).toBeVisible();
+    step = 'verify the explicit renewal form action and its test recipient';
     await staff.getByRole('button', { name: 'Record renewal request and email tenancy form' }).click();
     await expect(staff.getByText('Email recipient ' + fixture.tenantEmail)).toBeVisible();
 
@@ -156,6 +160,9 @@ try {
     console.log('PASS: staged Dashboard placement and count, linked anonymous form, saved term, signed PDF filing, old PDF download, and completed history.');
 } catch (error) {
     console.error('Renewal staging verification failed at:', step, '-', error.name);
+    if (error.matcherResult) {
+        console.error('Browser assertion:', error.matcherResult.name || 'failed', 'actual:', typeof error.matcherResult.actual, 'expected:', typeof error.matcherResult.expected);
+    }
     if (error.status) {
         console.error('Fixture command:', String(error.stderr).trim());
     }
