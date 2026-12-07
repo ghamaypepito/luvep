@@ -239,7 +239,7 @@ class AccommodationMoveOutTest extends TestCase
         $this->get($dashboard)->assertInertia(fn (AssertableInertia $page) => $page->where('pendingRenewals', 1));
         $this->get($pending)->assertInertia(fn (AssertableInertia $page) => $page->has('records.data', 1)
             ->where('records.data.0.tenantId', $tenant->id)->where('records.data.0.renewalFormId', $form->id));
-        $signed = fn () => ['reference' => 'Renewal 2027', 'files' => [UploadedFile::fake()->create('renewal.pdf', 1, 'application/pdf')]];
+        $signed = fn () => ['reference' => 'Renewal 2027', 'files' => [1 => UploadedFile::fake()->create('renewal.pdf', 1, 'application/pdf')]];
         $this->action($record, 'complete_renewal', $signed())->assertInvalid(['action']);
         $this->post('/portal/accommodation/tenants/'.$tenant->id.'/renew', [
             'new_contract_start' => '2027-01-01', 'new_contract_end' => '2027-12-31',

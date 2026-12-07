@@ -440,57 +440,57 @@ class PreTenancyFormController extends Controller
 
     private function saveStandalone(array $data, ?AccommodationMoveOut $renewal = null, ?array &$stored = null): PreTenancyForm
     {
-            $form = PreTenancyForm::create([
+        $form = PreTenancyForm::create([
+            'full_legal_name' => $data['full_legal_name'],
+            'email' => $data['email'],
+            'mobile' => $data['mobile'],
+            'current_address' => $data['current_address'],
+            'property_address' => $data['property_address'],
+            'submitted_at' => now(),
+            'renewal_move_out_id' => $renewal?->id,
+        ]);
+
+        $documents = $this->storeDocuments($data, "pre-tenancy-general/{$form->id}", $stored);
+
+        $occupants = collect($data['has_additional_occupants'] === 'yes' ? ($data['occupants'] ?? []) : [])
+            ->filter(fn ($o) => ! empty($o['full_name']))->values()->all();
+
+        $form->data = [
+            'main' => [
                 'full_legal_name' => $data['full_legal_name'],
+                'id_number' => $data['id_number'],
+                'age' => $data['age'],
                 'email' => $data['email'],
                 'mobile' => $data['mobile'],
                 'current_address' => $data['current_address'],
+                'visa_type' => $data['visa_type'] ?? '',
+            ],
+            'has_additional_occupants' => $data['has_additional_occupants'] === 'yes',
+            'occupants' => $occupants,
+            'documents' => $documents,
+            'bank' => [
+                'account_name' => $data['account_name'],
+                'account_number' => $data['account_number'],
+            ],
+            'tenancy' => [
                 'property_address' => $data['property_address'],
-                'submitted_at' => now(),
-                'renewal_move_out_id' => $renewal?->id,
-            ]);
+                'move_in_date' => $data['move_in_date'],
+                'length_of_stay' => $data['length_of_stay'],
+                'room_type' => $data['room_type'],
+                'rent_funding' => $data['rent_funding'] === 'Other' ? 'Other — '.$data['rent_funding_other'] : $data['rent_funding'],
+            ],
+            'reference' => [
+                'referee_name' => $data['referee_name'],
+                'referee_phone' => $data['referee_phone'],
+                'referee_email' => $data['referee_email'],
+            ],
+            'submitted_at' => now()->toIso8601String(),
+            'arriving_from_overseas' => $data['arriving_from_overseas'] ?? null,
+            'welcome_packages' => WelcomePackages::snapshot($data['welcome_packages'] ?? []),
+        ];
+        $form->save();
 
-            $documents = $this->storeDocuments($data, "pre-tenancy-general/{$form->id}", $stored);
-
-            $occupants = collect($data['has_additional_occupants'] === 'yes' ? ($data['occupants'] ?? []) : [])
-                ->filter(fn ($o) => ! empty($o['full_name']))->values()->all();
-
-            $form->data = [
-                'main' => [
-                    'full_legal_name' => $data['full_legal_name'],
-                    'id_number' => $data['id_number'],
-                    'age' => $data['age'],
-                    'email' => $data['email'],
-                    'mobile' => $data['mobile'],
-                    'current_address' => $data['current_address'],
-                    'visa_type' => $data['visa_type'] ?? '',
-                ],
-                'has_additional_occupants' => $data['has_additional_occupants'] === 'yes',
-                'occupants' => $occupants,
-                'documents' => $documents,
-                'bank' => [
-                    'account_name' => $data['account_name'],
-                    'account_number' => $data['account_number'],
-                ],
-                'tenancy' => [
-                    'property_address' => $data['property_address'],
-                    'move_in_date' => $data['move_in_date'],
-                    'length_of_stay' => $data['length_of_stay'],
-                    'room_type' => $data['room_type'],
-                    'rent_funding' => $data['rent_funding'] === 'Other' ? 'Other — '.$data['rent_funding_other'] : $data['rent_funding'],
-                ],
-                'reference' => [
-                    'referee_name' => $data['referee_name'],
-                    'referee_phone' => $data['referee_phone'],
-                    'referee_email' => $data['referee_email'],
-                ],
-                'submitted_at' => now()->toIso8601String(),
-                'arriving_from_overseas' => $data['arriving_from_overseas'] ?? null,
-                'welcome_packages' => WelcomePackages::snapshot($data['welcome_packages'] ?? []),
-            ];
-            $form->save();
-
-            return $form;
+        return $form;
     }
 
     private function storeDocuments(array $data, string $directory, ?array &$stored = null): array
