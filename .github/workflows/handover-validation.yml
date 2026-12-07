@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [codex/integrate-final-handover]
+    branches: [codex/verify-rbrseu-accommodation-finance]
 
 permissions:
   contents: read
@@ -32,6 +32,8 @@ jobs:
         run: |
           cp .env.example .env
           php artisan key:generate
+      - name: Verify Accommodation Finance and rental invoices
+        run: php -d memory_limit=1G vendor/bin/phpunit --filter 'AccommodationWeeklyPropertySummaryTest|RentUtilitiesTest|AccommodationRentalInvoice'
       - name: Run complete regression suite
         run: php -d memory_limit=1G vendor/bin/phpunit
       - name: Verify workspace interactions and installation
