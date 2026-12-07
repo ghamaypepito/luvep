@@ -1,10 +1,8 @@
-name: Validate Luvep integration
+name: Verify isolated tenant renewal changes
 
 on:
-  pull_request:
-    branches: [main]
   push:
-    branches: [codex/integrate-final-handover]
+    branches: [codex/verify-nldljb-tenant-renewals]
 
 permissions:
   contents: read
@@ -24,6 +22,11 @@ jobs:
           node-version: '20'
           cache: npm
       - run: composer install --no-interaction --prefer-dist
+      - name: Verify focused accommodation renewal lifecycle
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          php -d memory_limit=1G vendor/bin/phpunit --filter 'AccommodationMoveOutTest|AccommodationAgreementEnhancementTest|AccommodationAgreementTenantLinkTest|AccommodationInsights'
       - run: npm ci
       - run: npm run build
       - name: Verify PDF worker build compatibility
