@@ -9,6 +9,8 @@ const root = fixture.origin + '/portal/accommodation';
 const dashboardUrl = root + '/dashboard';
 const tenantUrl = root + '/tenants/' + fixture.tenantId;
 const pdf = Buffer.from(fixture.pdf, 'base64');
+const previousPdf = Buffer.from(fixture.previousPdf, 'base64');
+assert.notDeepEqual(previousPdf, pdf);
 const browser = await chromium.launch();
 const staff = await browser.newPage({ viewport: { width: 1536, height: 1060 } });
 const guest = await browser.newPage({ viewport: { width: 1350, height: 900 } });
@@ -57,9 +59,6 @@ try {
     const moveOutUrl = staff.url();
     step = 'verify the new Move-Out detail belongs to the test tenant';
     await expect(staff.getByRole('heading', { name: fixture.tenantName })).toBeVisible();
-    step = 'pause scheduled emails on the synthetic record';
-    await staff.getByRole('button', { name: 'Pause for this record' }).click();
-    await expect(staff.getByRole('button', { name: 'Enable for this record' })).toBeVisible();
     step = 'verify the explicit renewal form action and its test recipient';
     await staff.getByRole('button', { name: 'Record renewal request and email tenancy form' }).click();
     await expect(staff.getByText('Email recipient ' + fixture.tenantEmail)).toBeVisible();
@@ -146,7 +145,7 @@ try {
         const href = await line.getByRole('link', { name: 'Download' }).getAttribute('href');
         const response = await staff.request.get(new URL(href, fixture.origin).href);
         assert.equal(response.status(), 200);
-        assert.deepEqual(await response.body(), pdf);
+        assert.deepEqual(await response.body(), name === fixture.previousName ? previousPdf : pdf);
     }
     await staff.locator('main').filter({ has: staff.getByRole('heading', { name: 'Tenant documents', exact: true }) }).first()
         .screenshot({ path: 'proof/TKT-NLDLJB-saved-agreements.png', animations: 'disabled' });

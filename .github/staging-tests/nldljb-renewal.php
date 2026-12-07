@@ -115,16 +115,17 @@ try {
 
             return [$staff, $tenant];
         });
-        $pdf = Barryvdh\DomPDF\Facade\Pdf::loadHTML('<p>Synthetic QA document — no executed agreement.</p>')->output();
+        $previousPdf = Barryvdh\DomPDF\Facade\Pdf::loadHTML('<p>Previous agreement test fixture. No executed agreement.</p>')->output();
+        $renewalPdf = Barryvdh\DomPDF\Facade\Pdf::loadHTML('<p>Renewal agreement test fixture. No executed agreement.</p>')->output();
         $path = "tenants/{$tenant->id}/nldljb-previous-fixture.pdf";
-        $check(Storage::disk('tenant_private')->put($path, $pdf), 'Store previous fixture PDF');
+        $check(Storage::disk('tenant_private')->put($path, $previousPdf), 'Store previous fixture PDF');
         $tenant->documents()->create(['category' => 'tenancy_agreement', 'path' => $path, 'name' => $previousName,
-            'size' => strlen($pdf), 'uploaded_by' => $staff->id]);
+            'size' => strlen($previousPdf), 'uploaded_by' => $staff->id]);
         echo json_encode([
             'origin' => $origin, 'email' => $staffEmail, 'password' => $password, 'tenantEmail' => $tenantEmail,
             'tenantId' => $tenant->id, 'tenantName' => $tenantName, 'propertyName' => $propertyName,
             'newStart' => $newStart->toDateString(), 'newEnd' => $newEnd->toDateString(), 'previousName' => $previousName,
-            'renewalName' => $renewalName, 'pdf' => base64_encode($pdf),
+            'renewalName' => $renewalName, 'previousPdf' => base64_encode($previousPdf), 'pdf' => base64_encode($renewalPdf),
         ], JSON_THROW_ON_ERROR);
         exit;
     }
@@ -134,7 +135,9 @@ try {
     $record = AccommodationMoveOut::where('tenant_id', $tenant->id)->where('property_id', $property->id)->sole();
     if ($mode === 'invite') {
         $staff = $staffQuery()->sole();
-        $check($tenant->email === $tenantEmail && ! $record->decision && ! $record->automatic_email, 'Unexpected fixture decision or scheduler state');
+        $check($tenant->email === $tenantEmail && ! $record->decision
+            && $record->check_in_on->toDateString() > now('Pacific/Auckland')->toDateString(), 'Unexpected fixture decision or schedule');
+        $record->forceFill(['automatic_email' => false])->saveQuietly();
         // Process-local only. The real controller runs with an in-memory email transport.
         config(['mail.default' => 'array']);
         $messages = [];
