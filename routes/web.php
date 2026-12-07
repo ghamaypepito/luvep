@@ -2447,9 +2447,11 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/rent-utilities', [RentUtilitiesController::class, 'index'])->name('rent-utilities');
             Route::patch('/rent-utilities/tenants/{tenant}/payment', [RentUtilitiesController::class, 'savePayment'])->name('rent-utilities.payment');
             Route::patch('/rent-utilities/tenants/{tenant}/rent', [RentUtilitiesController::class, 'saveRentUtilities'])->name('rent-utilities.rent');
+            Route::patch('/rent-utilities/tenants/{tenant}/entry', [RentUtilitiesController::class, 'manageEntry'])->name('rent-utilities.entry');
             $summary = \App\Http\Controllers\Portal\Accommodation\WeeklyPropertySummaryController::class;
             Route::get('/finance/weekly-property-summary', [$summary, 'index'])->name('finance.weekly-property-summary');
             Route::patch('/finance/weekly-property-summary/{property}', [$summary, 'update'])->name('finance.weekly-property-summary.update');
+            Route::patch('/finance/weekly-property-summary/{property}/entry', [$summary, 'manageEntry'])->name('finance.weekly-property-summary.entry');
         });
 
         Route::prefix('accommodation/rental-invoices')->name('portal.accommodation.rental-invoices.')->group(function () {

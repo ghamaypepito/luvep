@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Head, Link, router } from "@inertiajs/react";
+import { Head, Link, router, useForm } from "@inertiajs/react";
 import { toast } from "sonner";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
@@ -7,12 +7,7 @@ const nzd = new Intl.NumberFormat("en-NZ", { style: "currency", currency: "NZD" 
 const money = (v) => nzd.format(Number(v || 0));
 const cents = value => Math.round(Number(value || 0) * 100);
 
-function weeklyDue(tenant, week, finances) {
-    const record = tenant.weekly?.[week];
-    if (record?.due == null) return null;
-    if (record.captured) return record.due;
-    return (cents(finances?.rent) + cents(finances?.util)) / 100;
-}
+const path = "/portal/accommodation/rent-utilities";
 
 // Mirror of App\Support\RentRoll::status for live client-side recompute.
 function paymentStatus(due, paid) {
@@ -32,7 +27,9 @@ const shiftDate = (isoDate, days) => {
     return d.toISOString().slice(0, 10);
 };
 
-export default function RentUtilities({ groups = [], weeks = [], window: win = { start: "", weeks: 3 } }) {
+export default function RentUtilities({ groups = [], weeks = [], window: win = { start: "", weeks: 3 }, archived, currentWeek, incomingTenants = [] }) {
+    const [editor, setEditor] = useState(null);
+
     // Local payment overrides: { [tenantId]: { [weekStart]: number } }
     const [paid, setPaid] = useState(() => {
         const map = {};
@@ -45,21 +42,12 @@ export default function RentUtilities({ groups = [], weeks = [], window: win = {
         return map;
     });
 
-    // Local weekly rent / utilities per tenant (editable; saved to the tenant).
-    const [fin, setFin] = useState(() => {
-        const map = {};
-        for (const g of groups) for (const t of g.tenants) {
-            map[t.id] = { rent: Number(t.weekly_rent_nzd || 0), util: Number(t.weekly_utilities_nzd || 0) };
-        }
-        return map;
-    });
-
     const weekStarts = useMemo(() => weeks.map((w) => w.start), [weeks]);
 
     // Window navigation reloads fresh props (no preserveState) so the grid
     // re-seeds from the server for the new window.
     const navigate = (params) => {
-        router.get("/portal/accommodation/rent-utilities", { start: win.start, weeks: win.weeks, ...params }, { preserveScroll: true });
+        router.get(path, { start: win.start, weeks: win.weeks, view: archived ? "archived" : "active", ...params }, { preserveScroll: true });
     };
 
     const setCell = (tenantId, weekStart, raw, receivedOn) => {
@@ -93,34 +81,11 @@ export default function RentUtilities({ groups = [], weeks = [], window: win = {
         );
     };
 
-    const setRentUtil = (tenantId, field, raw) => {
-        const parsed = raw === "" ? 0 : Number(raw);
-        const value = Number.isNaN(parsed) || parsed < 0 ? 0 : parsed;
-        const prev = fin[tenantId] || { rent: 0, util: 0 };
-        const updated = { ...prev, [field]: value };
-
-        setFin((f) => ({ ...f, [tenantId]: updated }));
-
-        router.patch(
-            `/portal/accommodation/rent-utilities/tenants/${tenantId}/rent`,
-            { weekly_rent_nzd: updated.rent, weekly_utilities_nzd: updated.util },
-            {
-                preserveScroll: true,
-                preserveState: true,
-                onError: () => {
-                    setFin((f) => ({ ...f, [tenantId]: prev }));
-                    toast.error("Could not save rent / utilities");
-                },
-            },
-        );
-    };
-
     const rowTotals = (t) => {
-        const f = fin[t.id] || { rent: 0, util: 0 };
-        const rate = (cents(f.rent) + cents(f.util)) / 100;
+        const rate = (cents(t.weekly_rent_nzd) + cents(t.weekly_utilities_nzd)) / 100;
         const cells = paid[t.id] || {};
         const dates = weekStarts.filter(ws => t.weekly?.[ws]);
-        const dues = dates.map(ws => weeklyDue(t, ws, f));
+        const dues = dates.map(ws => t.weekly[ws].due);
         const totalPaid = dates.reduce((sum, ws) => sum + cents(cells[ws]), 0) / 100;
         const totalDue = dues.includes(null) ? null : dues.reduce((sum, due) => sum + cents(due), 0) / 100;
         const balance = totalDue == null ? null : (cents(totalPaid) - cents(totalDue)) / 100;
@@ -128,7 +93,7 @@ export default function RentUtilities({ groups = [], weeks = [], window: win = {
     };
 
     const hasRows = groups.some((g) => g.tenants.length > 0);
-    const colSpan = weeks.length + 8;
+    const colSpan = weeks.length + 9;
 
     return (
         <div className="space-y-5">
@@ -154,6 +119,15 @@ export default function RentUtilities({ groups = [], weeks = [], window: win = {
                 </div>
             </header>
 
+            <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={() => navigate({ view: archived ? "active" : "archived" })}
+                    className="rounded-lg border bg-white px-3 py-2 text-sm">{archived ? "View active entries" : "View archived entries"}</button>
+                {!archived && <button type="button" onClick={() => setEditor({ action: "add" })}
+                    className="rounded-lg bg-[#1F5A8B] px-3 py-2 text-sm text-white">Add tenant</button>}
+            </div>
+            {editor && <TenantEntryEditor key={editor.action + (editor.tenant?.id ?? "")} {...editor}
+                incomingTenants={incomingTenants} currentWeek={currentWeek} onClose={() => setEditor(null)} />}
+
             {!hasRows ? (
                 <div className="rounded-3xl border border-dashed border-gray-200 bg-white p-10 text-center text-sm text-gray-400">No tenant records for these weeks.</div>
             ) : (
@@ -170,11 +144,12 @@ export default function RentUtilities({ groups = [], weeks = [], window: win = {
                                 <th className="px-3 py-2 text-right">Total paid</th>
                                 <th className="px-3 py-2 text-right">Balance</th>
                                 <th className="px-3 py-2">Status</th>
+                                <th className="px-3 py-2">Actions</th>
                             </tr>
                         </thead>
                         <tbody>
                             {groups.map((g) => (
-                                <GroupRows key={g.property_id} group={g} weeks={weeks} paid={paid} fin={fin} setCell={setCell} setRentUtil={setRentUtil} rowTotals={rowTotals} colSpan={colSpan} />
+                                <GroupRows key={g.property_id} group={g} weeks={weeks} paid={paid} setCell={setCell} setEditor={setEditor} rowTotals={rowTotals} colSpan={colSpan} />
                             ))}
                         </tbody>
                     </table>
@@ -182,6 +157,71 @@ export default function RentUtilities({ groups = [], weeks = [], window: win = {
             )}
         </div>
     );
+}
+
+function TenantEntryEditor({ action, tenant, incomingTenants, currentWeek, onClose }) {
+    const [tenantId, setTenantId] = useState(tenant?.id ?? "");
+    const values = (entry) => ({
+        action,
+        confirmed: action === "archive",
+        display_name: entry?.display_name ?? "",
+        weekly_rent_nzd: entry?.weekly_rent_nzd ?? 0,
+        weekly_utilities_nzd: entry?.weekly_utilities_nzd ?? 0,
+        effective_week: "",
+    });
+    const form = useForm(values(tenant));
+    const title = { add: "Add tenant", edit: "Edit finance entry", archive: "Archive tenant entry", restore: "Restore tenant entry" }[action];
+    const editing = action === "edit" || (action === "add" && tenantId);
+    const inputStyle = "block w-full rounded-lg border border-gray-300 p-2";
+
+    return <form aria-label={title} className="space-y-3 rounded-xl border bg-white p-4" onSubmit={event => {
+        event.preventDefault();
+        form.transform(({ effective_week, weekly_rent_nzd, weekly_utilities_nzd, ...fields }) => effective_week
+            ? { ...fields, effective_week, weekly_rent_nzd, weekly_utilities_nzd }
+            : fields);
+        form.patch(`${path}/tenants/${tenantId}/entry`, { preserveScroll: true, onSuccess: onClose });
+    }}>
+        <h2 className="font-semibold">{title}</h2>
+        {action === "add" && <label className="block text-sm">Existing incoming tenant and property
+            <select required value={tenantId} className={inputStyle} onChange={event => {
+                const id = event.target.value;
+                setTenantId(id);
+                form.setData(values(incomingTenants.find(entry => String(entry.id) === id)));
+            }}>
+                <option value="">Select a tenant</option>
+                {incomingTenants.map(entry => <option key={entry.id} value={entry.id}>{entry.label}</option>)}
+            </select>
+            {!incomingTenants.length && <span className="text-gray-600">Create an incoming tenant with a property in Tenants first.</span>}
+        </label>}
+        {editing && <>
+            <label className="block text-sm">Finance display name
+                <input className={inputStyle} maxLength={255} value={form.data.display_name}
+                    onChange={event => form.setData("display_name", event.target.value)} />
+            </label>
+            <label className="block text-sm">Effective week for a rate change
+                <input className={inputStyle} type="date" min={currentWeek} step="7" value={form.data.effective_week}
+                    onChange={event => form.setData("effective_week", event.target.value)} />
+                <span className="text-gray-600">Select a Monday to change rates. Enter payment amounts and dates in the relevant week in the table.</span>
+            </label>
+            {form.data.effective_week && <div className="grid gap-3 sm:grid-cols-2">
+                {[["weekly_rent_nzd", "Weekly rent"], ["weekly_utilities_nzd", "Weekly utilities"]].map(([field, label]) =>
+                    <label key={field} className="block text-sm">{label}
+                        <input className={inputStyle} type="number" min="0" max="99999999.99" step="0.01" required value={form.data[field]}
+                            onChange={event => form.setData(field, event.target.value)} />
+                    </label>)}
+            </div>}
+        </>}
+        {action === "archive" && <p className="text-sm">{tenant.display_name} will move to Archived. Their charges and payments will remain available.</p>}
+        {action === "restore" && <p className="text-sm">Restore {tenant.display_name} to the active view?</p>}
+        {Object.values(form.errors).map(error => <p key={error} role="alert" className="text-sm text-red-700">{error}</p>)}
+        <div className="flex gap-3">
+            <button type="submit" disabled={!tenantId || form.processing}
+                className="rounded-lg bg-[#1F5A8B] px-3 py-2 text-sm text-white disabled:opacity-40">
+                {{ add: "Add tenant", edit: "Save changes", archive: "Confirm archive", restore: "Restore tenant" }[action]}
+            </button>
+            <button type="button" onClick={onClose} className="text-sm text-gray-700">Cancel</button>
+        </div>
+    </form>;
 }
 
 function Cell({ value, due, onCommit }) {
@@ -218,10 +258,10 @@ function Cell({ value, due, onCommit }) {
     );
 }
 
-function GroupRows({ group, weeks, paid, fin, setCell, setRentUtil, rowTotals, colSpan }) {
+function GroupRows({ group, weeks, paid, setCell, setEditor, rowTotals, colSpan }) {
     const totals = weeks.map(({ start }) => {
         const tenants = group.tenants.filter(tenant => tenant.weekly?.[start]);
-        const dues = tenants.map(tenant => weeklyDue(tenant, start, fin[tenant.id]));
+        const dues = tenants.map(tenant => tenant.weekly[start].due);
         return {
             due: !dues.length || dues.includes(null) ? null : dues.reduce((sum, amount) => sum + cents(amount), 0) / 100,
             received: tenants.reduce((sum, tenant) => sum + cents(paid[tenant.id]?.[start]), 0) / 100,
@@ -238,25 +278,25 @@ function GroupRows({ group, weeks, paid, fin, setCell, setRentUtil, rowTotals, c
             {group.tenants.map((t) => {
                 const { rate, totalPaid, totalDue, balance, status } = rowTotals(t);
                 const cells = paid[t.id] || {};
-                const f = fin[t.id] || { rent: 0, util: 0 };
                 return (
                     <tr key={t.id} className="border-t border-gray-50 hover:bg-gray-50/50">
                         <td className="sticky left-0 z-10 bg-white px-3 py-1.5 whitespace-nowrap">
                             <div className="font-medium text-gray-800">{t.display_name}</div>
-                            {t.can_edit_rates && <Link href={`/portal/accommodation/rental-invoices/overdue?tenant=${t.id}`} className="text-xs font-semibold text-[#1F5A8B]">Overdue invoice</Link>}
+                            {t.incoming && <div className="text-xs text-gray-500">Incoming</div>}
+                            {t.can_edit_rates && !t.incoming && <Link href={`/portal/accommodation/rental-invoices/overdue?tenant=${t.id}`} className="text-xs font-semibold text-[#1F5A8B]">Overdue invoice</Link>}
                             {(group.property_code || group.property_address) && (
                                 <div className="text-[11px] text-gray-400">{group.property_code ? `#${group.property_code} · ` : ""}{group.property_address}</div>
                             )}
                         </td>
-                        <td className="px-2 py-1">{t.can_edit_rates ? <Cell value={f.rent} onCommit={(raw) => setRentUtil(t.id, "rent", raw)} /> : "—"}</td>
-                        <td className="px-2 py-1">{t.can_edit_rates ? <Cell value={f.util} onCommit={(raw) => setRentUtil(t.id, "util", raw)} /> : "—"}</td>
+                        <td className="px-2 py-1">{t.can_edit_rates ? money(t.weekly_rent_nzd) : "—"}</td>
+                        <td className="px-2 py-1">{t.can_edit_rates ? money(t.weekly_utilities_nzd) : "—"}</td>
                         <td className="px-3 py-1.5 text-right font-semibold text-gray-800">{t.can_edit_rates ? money(rate) : "—"}</td>
                         {weeks.map(({ start }) => {
                             const record = t.weekly?.[start];
-                            const due = weeklyDue(t, start, f);
+                            const due = record?.due ?? null;
                             const received = cells[start];
                             const comparison = paymentStatus(due, received);
-                            const canEnterPastPayment = !record && t.can_edit_rates && !received
+                            const canEnterPastPayment = !record && t.can_edit_rates && t.can_edit_payments && !received
                                 && (!t.first_tenancy_week || start >= t.first_tenancy_week);
                             return <td key={start} className="min-w-[140px] px-2 py-1">
                                 {record ? <>
@@ -278,6 +318,14 @@ function GroupRows({ group, weeks, paid, fin, setCell, setRentUtil, rowTotals, c
                         <td className="px-3 py-1.5 text-right text-gray-700">{money(totalPaid)}</td>
                         <td className={`px-3 py-1.5 text-right font-semibold ${balance < 0 ? "text-rose-600" : balance > 0 ? "text-amber-600" : "text-gray-700"}`}>{balance == null ? "—" : money(balance)}</td>
                         <td className={`px-3 py-1.5 whitespace-nowrap text-xs ${status.tone}`}>{status.text}</td>
+                        <td className="whitespace-nowrap px-3 py-1.5 text-sm">
+                            {t.can_edit_rates && <button type="button" className="mr-3 text-[#1F5A8B] underline"
+                                onClick={() => setEditor({ action: "edit", tenant: t })}>Edit</button>}
+                            {t.can_archive && <button type="button" className="text-[#1F5A8B] underline"
+                                onClick={() => setEditor({ action: "archive", tenant: t })}>Archive</button>}
+                            {t.can_restore && <button type="button" className="text-[#1F5A8B] underline"
+                                onClick={() => setEditor({ action: "restore", tenant: t })}>Restore</button>}
+                        </td>
                     </tr>
                 );
             })}
@@ -289,7 +337,7 @@ function GroupRows({ group, weeks, paid, fin, setCell, setRentUtil, rowTotals, c
                 </td>)}
                 <td />
                 <td className="px-3 py-2 text-right">{money(totals.reduce((sum, week) => sum + cents(week.received), 0) / 100)}</td>
-                <td colSpan={2} />
+                <td colSpan={3} />
             </tr>
         </>
     );

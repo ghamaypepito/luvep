@@ -193,6 +193,66 @@ class RentUtilitiesTest extends TestCase
             ->assertInertia(fn (AssertInertia $page) => $page->where('window.weeks', 1));
     }
 
+    public function test_finance_entry_rates_apply_from_effective_week_and_archive_keeps_payment_history(): void
+    {
+        $this->travelTo(Carbon::parse('2026-11-23 08:00', 'Pacific/Auckland'));
+        $property = $this->property();
+        $tenant = $this->tenant($property);
+        $base = '/portal/accommodation/rent-utilities';
+        $entry = $base."/tenants/{$tenant->id}/entry";
+        $this->actingAs($this->staff())->patch($base."/tenants/{$tenant->id}/payment", [
+            'week_start' => '2026-11-23', 'amount' => 380, 'received_on' => '2026-11-23',
+        ])->assertSessionHasNoErrors();
+        $rate = ['action' => 'edit', 'display_name' => 'Finance name', 'weekly_rent_nzd' => 400, 'weekly_utilities_nzd' => 50];
+        foreach (['2026-11-16', '2026-11-23', '2026-12-01'] as $invalidWeek) {
+            $this->patchJson($entry, [...$rate, 'effective_week' => $invalidWeek])->assertJsonValidationErrors('effective_week');
+        }
+        $this->patch($entry, [...$rate, 'effective_week' => '2026-12-07'])->assertSessionHasNoErrors();
+        $url = $base.'?start=2026-11-23&weeks=3';
+        $row = $this->get($url)->assertOk()->inertiaProps()['groups'][0]['tenants'][0];
+        $this->assertSame('Finance name', $row['display_name']);
+        $this->assertEquals(390, $row['weekly']['2026-11-30']['due']);
+        $this->assertEquals(450, $row['weekly']['2026-12-07']['due']);
+
+        $this->travelTo(Carbon::parse('2026-12-07 08:00', 'Pacific/Auckland'));
+        WeeklyRentCharge::capturePortfolio();
+        $this->assertDatabaseHas(WeeklyRentCharge::TABLE, [
+            'tenant_id' => $tenant->id, 'property_id' => $property->id,
+            'week_start' => '2026-12-07', 'due_nzd' => 450,
+        ]);
+        $this->patchJson($entry, ['action' => 'archive'])->assertJsonValidationErrors('confirmed');
+        $this->patch($entry, ['action' => 'archive', 'confirmed' => true])->assertSessionHasNoErrors();
+        $this->assertSame([], $this->get($url)->assertOk()->inertiaProps()['groups']);
+        $history = $this->get($url.'&view=archived')->assertOk()->inertiaProps()['groups'][0]['tenants'][0]['weekly'];
+        $this->assertEquals(390, $history['2026-11-23']['due']);
+        $this->assertEquals(380, $history['2026-11-23']['received']);
+        $this->assertSame('2026-11-23', $history['2026-11-23']['received_on']);
+        $this->assertSame('active', $tenant->fresh()->current_status);
+        $this->assertSame('Jane Doe', $tenant->fresh()->display_name);
+        $this->assertEquals(350, $tenant->fresh()->weekly_rent_nzd);
+        $this->patch($entry, ['action' => 'restore'])->assertSessionHasNoErrors();
+        $this->assertCount(1, $this->get($url)->assertOk()->inertiaProps()['groups']);
+    }
+
+    public function test_adding_an_incoming_tenant_links_the_existing_record_without_activating_it(): void
+    {
+        $property = $this->property([
+            'code' => '#09', 'address' => '7/122 Archibald Road Kelston Auckland New Zealand 0602',
+        ]);
+        $tenant = $this->tenant($property, ['current_status' => 'pending_payment']);
+        $url = '/portal/accommodation/rent-utilities';
+        $this->actingAs($this->staff());
+        $this->assertSame($tenant->id, $this->get($url)->assertOk()->inertiaProps()['incomingTenants'][0]['id']);
+        $this->patch($url."/tenants/{$tenant->id}/entry", ['action' => 'add'])->assertSessionHasNoErrors();
+        $group = $this->get($url)->assertOk()->inertiaProps()['groups'][0];
+        $this->assertSame('7/122 Archibald Road, Kelston', $group['property_address']);
+        $this->assertSame($property->id, $group['property_id']);
+        $this->assertSame($tenant->id, $group['tenants'][0]['id']);
+        $this->assertTrue($group['tenants'][0]['incoming']);
+        $this->assertSame('pending_payment', $tenant->fresh()->current_status);
+        $this->assertDatabaseCount('accommodation_tenants', 1);
+    }
+
     public function test_save_payment_upserts_and_updates(): void
     {
         $p = $this->property();

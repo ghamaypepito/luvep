@@ -11,6 +11,8 @@ class WeeklyRentCharge
 {
     public const TABLE = 'accommodation_weekly_rent_charges';
 
+    public const RATES = 'accommodation_weekly_rent_rates';
+
     public static function currentWeek(): string
     {
         return RentRoll::snapToMonday(Carbon::today('Pacific/Auckland'))->toDateString();
@@ -25,15 +27,20 @@ class WeeklyRentCharge
             return;
         }
 
-        $rent = (float) $tenant->getRawOriginal('weekly_rent_nzd');
-        $utilities = (float) $tenant->getRawOriginal('weekly_utilities_nzd');
-        if ($rent + $utilities <= 0) {
+        $week = self::currentWeek();
+        $rate = Schema::hasTable(self::RATES)
+            ? DB::table(self::RATES)->where('tenant_id', $tenant->id)->where('week_start', '<=', $week)
+                ->orderByDesc('week_start')->first()
+            : null;
+        $rent = (float) ($rate->weekly_rent_nzd ?? $tenant->getRawOriginal('weekly_rent_nzd'));
+        $utilities = (float) ($rate->weekly_utilities_nzd ?? $tenant->getRawOriginal('weekly_utilities_nzd'));
+        if ($rate === null && $rent + $utilities <= 0) {
             return;
         }
         DB::table(self::TABLE)->insertOrIgnore([
             'tenant_id' => $tenant->id,
             'property_id' => $tenant->getRawOriginal('property_id'),
-            'week_start' => self::currentWeek(),
+            'week_start' => $week,
             'due_nzd' => number_format($rent + $utilities, 2, '.', ''),
         ]);
     }

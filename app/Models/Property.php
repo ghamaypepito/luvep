@@ -112,6 +112,7 @@ class Property extends Model
         'pm_payment_schedule', 'power_due_date', 'water_due_date', 'internet_due_date',
         'last_gas_purchase', 'uses_bottled_gas', 'is_active', 'notes',
         'rooms_occupied', 'occupancy_status', 'room_register',
+        'finance_display_name', 'finance_summary_included', 'finance_summary_archived_at',
     ];
 
     protected $appends = ['cover_image', 'rooms_occupied', 'occupancy_status'];

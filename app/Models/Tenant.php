@@ -36,6 +36,8 @@ class Tenant extends Model
         'current_status', 'converted_from_viewer_id', 'moved_to_property_id', 'notes',
     ];
 
+    protected $hidden = ['finance_display_name', 'finance_rent_roll_included', 'finance_rent_roll_archived_at'];
+
     protected $casts = [
         'contract_start' => 'date',
         'assigned_room_ids' => 'array',
