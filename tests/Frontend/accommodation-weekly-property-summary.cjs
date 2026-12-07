@@ -16,6 +16,17 @@ const inertia = {
     Head: () => null,
     Link: ({ children, ...props }) => React.createElement('a', props, children),
     router: { patch: (...args) => writes.push(args) },
+    useForm(initial) {
+        const [data, setData] = React.useState(initial);
+        const transform = React.useRef(value => value);
+        return {
+            data,
+            setData: (field, value) => setData(current => typeof field === 'object' ? field : { ...current, [field]: value }),
+            transform: callback => { transform.current = callback; },
+            patch: (url, options) => writes.push([url, transform.current(data), options]),
+            errors: {},
+        };
+    },
 };
 function loadPage(name) {
     const file = path.resolve(`resources/js/pages/portal/accommodation/${name}.jsx`);
@@ -39,6 +50,13 @@ async function change(field, value) {
     });
 }
 
+async function click(label) {
+    const button = [...document.querySelectorAll('button')].find(node =>
+        (node.getAttribute('aria-label') ?? node.textContent.trim()) === label);
+    assert.ok(button, label);
+    await React.act(async () => button.click());
+}
+
 (async () => {
     const week = { start: '2026-11-23', end: '2026-11-29', previous: '2026-11-16', next: '2026-11-30' };
     const rows = [
@@ -48,7 +66,7 @@ async function change(field, value) {
     const Summary = loadPage('WeeklyPropertySummary');
     const render = category => React.act(async () => root.render(React.createElement(Summary, { rows, week, category })));
     await render('rent');
-    assert.deepEqual([...document.querySelectorAll('thead th')].map(node => node.textContent), ['Property', 'Revenue', 'Cost', 'Profit']);
+    assert.deepEqual([...document.querySelectorAll('thead th')].map(node => node.textContent), ['Property', 'Revenue', 'Cost', 'Profit', 'Actions']);
     assert.match(document.querySelector('tfoot').textContent, /2,250\.15.*2,000\.10.*250\.05/);
     await change('Cost for First property', '900.11');
     assert.match(document.querySelector('tfoot').textContent, /250\.04/);
@@ -64,6 +82,14 @@ async function change(field, value) {
     await render('utilities');
     assert.equal(document.querySelector('[aria-label="Cost for First property"]').value, '900.1');
     assert.ok(document.querySelector('a[href="?week=2026-11-16&category=utilities"],a[href$="?week=2026-11-16&category=utilities"]'));
+    await click('Archive First property');
+    assert.equal(writes.length, 1);
+    await click('Cancel');
+    assert.equal(writes.length, 1);
+    await click('Archive First property');
+    await click('Confirm archive');
+    assert.equal(writes[1][0], '/portal/accommodation/finance/weekly-property-summary/2/entry');
+    assert.equal(writes[1][1].confirmed, true);
 
     const RentUtilities = loadPage('RentUtilities');
     const weeks = [{ start: '2026-11-16', label: '16 Nov' }, { start: '2026-11-23', label: '23 Nov' }];
@@ -73,6 +99,7 @@ async function change(field, value) {
         weekly_rent_nzd: due + 25,
         can_edit_rates: true,
         can_edit_payments: true,
+        can_archive: true,
         weekly: {
             '2026-11-16': { due: null, received: 20 },
             '2026-11-23': { due, received: [380, 400, 280, 150][index], captured: true },
@@ -84,6 +111,11 @@ async function change(field, value) {
     assert.match(total.textContent, /Due \$1,210\.00Received \$1,210\.00/);
     assert.match(total.textContent, /Due —Received \$80\.00/);
     assert.match(document.querySelector('tbody').textContent, /Due unavailable.*Paid in full.*Underpaid — short \$20\.00.*Overpaid — credit \$20\.00/);
+    await click('Edit');
+    assert.ok(document.querySelector('form[aria-label="Edit finance entry"] input[type="date"]'));
+    await click('Save changes');
+    assert.equal(writes[2][0], '/portal/accommodation/rent-utilities/tenants/1/entry');
+    assert.deepEqual(writes[2][1], { action: 'edit', confirmed: false, display_name: 'Tenant 1' });
     await React.act(async () => root.unmount());
     dom.window.close();
     console.log('Finance UI passed: weekly summary tabs and totals, conflict feedback, historical payment display and rent roll property totals.');

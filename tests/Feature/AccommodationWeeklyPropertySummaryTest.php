@@ -58,15 +58,55 @@ class AccommodationWeeklyPropertySummaryTest extends TestCase
             $this->actingAs(User::factory()->create($attributes));
             $this->get(self::PATH)->assertForbidden();
             $this->patch(self::PATH.'/'.$property->id, [])->assertForbidden();
+            $this->patch(self::PATH.'/'.$property->id.'/entry', [])->assertForbidden();
             $this->get('/portal/accommodation/rent-utilities')->assertForbidden();
             $this->patch('/portal/accommodation/rent-utilities/tenants/'.$tenant->id.'/payment', [])->assertForbidden();
             $this->patch('/portal/accommodation/rent-utilities/tenants/'.$tenant->id.'/rent', [])->assertForbidden();
+            $this->patch('/portal/accommodation/rent-utilities/tenants/'.$tenant->id.'/entry', [])->assertForbidden();
         }
         foreach (config('modules.accommodation_finance_accounts') as $email) {
             $this->actingAs(User::factory()->create(['role' => 'finance', 'email' => $email]));
             $this->get(self::PATH)->assertOk();
             $this->get('/portal/accommodation/rent-utilities')->assertOk();
         }
+    }
+
+    public function test_summary_management_preserves_history_and_property_records(): void
+    {
+        Property::create(['code' => '08', 'name' => '89C Archibald Road', 'is_active' => true]);
+        $property = Property::create([
+            'code' => '09', 'name' => 'Fully Furnished One-Bedroom Ensuite Unit in Kelston',
+            'address' => '7/122 Archibald Road Kelston Auckland New Zealand 0602', 'city' => 'Auckland',
+            'is_active' => true,
+        ]);
+        Property::create(['code' => '10', 'name' => '59B Wintere Road', 'is_active' => true]);
+        $this->actingAs(User::factory()->create(['role' => 'accommodation', 'email' => 'janille@janilles.me']));
+        $path = self::PATH.'/'.$property->id;
+
+        foreach (['rent', 'utilities'] as $category) {
+            $url = self::PATH.'?week=2026-11-23&category='.$category;
+            $rows = $this->get($url)->assertOk()->inertiaProps()['rows'];
+            $this->assertSame(['89C Archibald Road', '7/122 Archibald Road, Kelston', '59B Wintere Road'], array_column($rows, 'name'));
+            $this->patch($path, [
+                'week' => '2026-11-23', 'category' => $category, 'revenue_nzd' => '650', 'cost_nzd' => '550', 'version' => 0,
+            ])->assertSessionHasNoErrors();
+        }
+
+        $this->patch($path.'/entry', ['action' => 'edit', 'display_name' => 'Finance alias'])->assertSessionHasNoErrors();
+        $this->patchJson($path.'/entry', ['action' => 'archive'])->assertJsonValidationErrors('confirmed');
+        $this->patch($path.'/entry', ['action' => 'archive', 'confirmed' => true])->assertSessionHasNoErrors();
+        $rows = $this->get(self::PATH.'?week=2026-11-23')->assertOk()->inertiaProps()['rows'];
+        $this->assertNotContains($property->id, array_column($rows, 'id'));
+        foreach (['rent', 'utilities'] as $category) {
+            $archived = $this->get(self::PATH.'?view=archived&week=2026-11-23&category='.$category)
+                ->assertOk()->inertiaProps()['rows'][0];
+            $this->assertSame('Finance alias', $archived['name']);
+            $this->assertEquals(650, $archived['revenue_nzd']);
+        }
+        $this->patch($path.'/entry', ['action' => 'add'])->assertSessionHasNoErrors();
+        $this->assertSame('Finance alias', $this->get(self::PATH)->assertOk()->inertiaProps()['rows'][1]['name']);
+        $this->assertSame('Fully Furnished One-Bedroom Ensuite Unit in Kelston', $property->fresh()->name);
+        $this->assertTrue($property->fresh()->is_active);
     }
 
     public function test_alaines_accommodation_login_has_finance_navigation_and_access(): void
