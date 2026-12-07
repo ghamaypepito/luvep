@@ -1,0 +1,56 @@
+name: Capture Education Reports staging proof
+on:
+  push:
+    branches: [codex/staging-cisq4t-report-proof]
+permissions:
+  contents: read
+jobs:
+  capture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Chromium for the staging smoke test
+        run: |
+          mkdir -p /tmp/report-qa-browser
+          cd /tmp/report-qa-browser
+          npm install --no-save --package-lock=false @playwright/test@1.59.1
+          npx playwright install --with-deps chromium
+          ln -s /tmp/report-qa-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify the deployed report and capture proof
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          run_key="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          source_hash=$(sha256sum resources/js/pages/portal/education/Reports.jsx | cut -d ' ' -f 1)
+          run_fixture() {
+            ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+              "cd /var/www/epathways-staging && REPORT_QA_MODE=$1 REPORT_QA_RUN=$run_key REPORT_QA_HASH=$source_hash php" \
+              < .github/staging-tests/cisq4t-report.php
+          }
+          cleanup() {
+            status=$?
+            rm -f -- "$fixture"
+            run_fixture cleanup || status=1
+            exit "$status"
+          }
+          trap cleanup EXIT
+          run_fixture setup > "$fixture"
+          mkdir proof
+          node .github/staging-tests/cisq4t-report.mjs "$fixture"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cisq4t-education-report-staging
+          path: proof/*.png
+          if-no-files-found: error
+          retention-days: 14
