@@ -16,7 +16,7 @@ try {
     await page.waitForURL(fixture.origin + '/portal/education/**');
 
     step = 'open the deployed report';
-    const response = await page.goto(fixture.origin + '/portal/education/reports');
+    const response = await page.goto(fixture.origin + '/portal/education/reports?preset=this_week');
     assert.equal(response.status(), 200);
     assert.equal(new URL(page.url()).pathname, '/portal/education/reports');
     const accomplishments = page.getByRole('region', { name: 'My Education accomplishments' });
@@ -27,8 +27,11 @@ try {
     const weeklyNotes = page.getByRole('heading', { name: 'Weekly notes', exact: true });
     const firstCard = page.getByRole('button', { name: /^New Leads:/ });
 
-    step = 'verify the summary cards, accomplishments, automatic activity and weekly notes order';
+    step = 'verify the Education summary cards and Followed-up link';
     await expect(firstCard).toBeVisible();
+    await expect(page.getByRole('link', { name: /Followed-up/ })).toHaveAttribute('href', '#education-note-activity');
+
+    step = 'verify the accomplishments, automatic activity and weekly notes order';
     await expect(weeklyNotes).toBeVisible();
     assert.ok(await accomplishments.evaluate(section => section.nextElementSibling?.id === 'education-note-activity'));
     const [cardsBox, accomplishmentsBox, activityBox, weeklyBox] = await Promise.all(
@@ -45,7 +48,7 @@ try {
             x: Math.floor(Math.min(cardsBox.x, accomplishmentsBox.x) - 8),
             y: Math.floor(cardsBox.y - 8),
             width: Math.ceil(accomplishmentsBox.width + 16),
-            height: Math.ceil(weeklyBox.y + weeklyBox.height - cardsBox.y + 20),
+            height: Math.ceil(activityBox.y + activityBox.height - cardsBox.y + 16),
         },
         animations: 'disabled',
     });
