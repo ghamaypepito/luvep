@@ -119,6 +119,9 @@ try {
         $renewalPdf = Barryvdh\DomPDF\Facade\Pdf::loadHTML('<p>Renewal agreement test fixture. No executed agreement.</p>')->output();
         $path = "tenants/{$tenant->id}/nldljb-previous-fixture.pdf";
         $check(Storage::disk('tenant_private')->put($path, $previousPdf), 'Store previous fixture PDF');
+        $fixturePath = Storage::disk('tenant_private')->path($path);
+        // The SSH fixture and web worker share the staging storage group.
+        $check(chmod(dirname($fixturePath), 02770) && chmod($fixturePath, 0660), 'Set permissions on synthetic agreement only');
         $tenant->documents()->create(['category' => 'tenancy_agreement', 'path' => $path, 'name' => $previousName,
             'size' => strlen($previousPdf), 'uploaded_by' => $staff->id]);
         echo json_encode([

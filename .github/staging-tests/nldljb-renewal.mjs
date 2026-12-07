@@ -124,13 +124,27 @@ try {
     await modal.getByRole('button', { name: 'Renew', exact: true }).click();
     await expect(modal).toHaveCount(0);
 
-    step = 'file the synthetic signed-document fixture and complete the renewal';
+    step = 'open renewal completion and populate the synthetic signed PDF';
     await staff.goto(moveOutUrl);
     await complete.click();
     await staff.getByLabel('Renewal agreement reference').fill('Staging QA renewal');
     await staff.getByLabel('Fully signed renewal agreement (PDF)').setInputFiles(file(fixture.renewalName));
+    step = 'submit the signed PDF and check the filing response';
+    const filingResponse = staff.waitForResponse(response => response.request().method() === 'POST' && response.url() === moveOutUrl + '/advance');
     await staff.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(staff.getByText('Renewal completed', { exact: false })).toBeVisible();
+    const response = await filingResponse;
+    console.log('Renewal filing HTTP status:', response.status());
+    assert.ok(response.status() < 400);
+    step = 'verify the closed renewal and downloadable history file';
+    try {
+        await expect(staff.getByText('Renewal completed', { exact: false })).toBeVisible();
+    } catch (error) {
+        const alerts = await staff.getByRole('alert').allTextContents();
+        if (alerts.some(message => message.includes('Use the existing Renew action'))) console.error('Filing validation: renewal term was not saved.');
+        if (alerts.some(message => message.includes('Wait for the tenant'))) console.error('Filing validation: linked form was not found.');
+        if (alerts.some(message => message.includes('could not be saved'))) console.error('Filing validation: PDF could not be stored.');
+        throw error;
+    }
     await expect(staff.getByRole('link', { name: fixture.renewalName })).toBeVisible();
     await expect(complete).toHaveCount(0);
     assert.equal((await guest.goto(formUrl)).status(), 404);
