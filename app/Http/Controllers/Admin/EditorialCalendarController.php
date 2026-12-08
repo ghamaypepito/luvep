@@ -43,7 +43,7 @@ class EditorialCalendarController extends Controller
             'socialPosts' => $this->socialPosts()->whereBetween('scheduled_at', [$start->utc(), $start->endOfMonth()->utc()])->orderBy('scheduled_at')->get()->map(fn ($post) => $this->socialSummary($post)),
             'undatedSocialPosts' => $this->socialPosts()->whereNull('scheduled_at')->latest('updated_at')->limit(100)->get()->map(fn ($post) => $this->socialSummary($post)),
             'canApproveArticles' => $request->user()->canApproveArticles(),
-            'canPublish' => $request->user()->isSuperAdmin(),
+            'canPublish' => $request->user()->canPublishArticles(),
             'canApproveSocialPosts' => $request->user()->canApproveSocialPosts(),
             'canPublishSocialPosts' => $request->user()->canPublishSocialPosts(),
         ]);
@@ -144,7 +144,7 @@ class EditorialCalendarController extends Controller
 
     public function publish(Request $request, EditorialArticle $article, Seo $seo): JsonResponse
     {
-        abort_unless($request->user()->isSuperAdmin(), 403);
+        abort_unless($request->user()->canPublishArticles(), 403);
 
         return $this->withCurrentRevision($request, $article, function (EditorialArticle $current) use ($seo) {
             abort_unless($current->status === 'approved' && $current->approved_revision === $current->revision, 409, 'Approve this revision before publishing.');

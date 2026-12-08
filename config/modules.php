@@ -51,7 +51,11 @@ return [
         ],
         'article_approval' => [
             'label' => 'Article Approval',
-            'description' => 'Approve submitted article revisions in the Content Calendar. Requires Social & Marketing access. Publishing is reserved for Super Admins.',
+            'description' => 'Approve submitted article revisions in the Content Calendar. Requires Social & Marketing access and is separate from Article Publishing.',
+        ],
+        'article_publishing' => [
+            'label' => 'Article Publishing',
+            'description' => 'Publish approved article revisions from the Content Calendar. Requires Social & Marketing access.',
         ],
         'client_pathways' => [
             'label' => 'Add client pathways',
