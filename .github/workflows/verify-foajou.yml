@@ -1,0 +1,27 @@
+name: Verify TKT-FOAJOU
+on:
+  push:
+    branches: [codex/verify-foajou-partner-worker-assessment]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: cp .env.example .env && php artisan key:generate
+      - run: php artisan test --filter=PartnerWorkerAssessmentTest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: node --test tests/js/vif-supplement.test.mjs tests/js/vif-supplement-editing.test.mjs tests/js/vif-client-refresh.test.mjs
+      - run: php artisan test --filter='PartnerWorkerAssessmentTest|CaseAssessmentInvitationTest|CaseAssessmentPersistsTest|VifSupplementTest|VifSupplementMutationTest|VisaIntakeSubmitSmokeTest|AssessmentPipelineTest'
