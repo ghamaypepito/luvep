@@ -52,7 +52,7 @@ try {
     await page.reload();
     await expect(notes.getByRole('button', { name: referral[0], exact: true })).toContainText('Discussed the type of home');
     await expect(notes.getByRole('button', { name: planning[0], exact: true })).toContainText('Coordinated schedules');
-    await expect(page.getByText('Prepare inspection checklist', { exact: true })).toBeVisible();
+    await expect(page.locator('input[value="Prepare inspection checklist"]')).toBeVisible();
     await saveImage(notes, '01-notes-list');
     step = 'verify the opened note and original remarks';
     await open(notes, referral, fixture.today, '02-opened-note');
@@ -72,6 +72,7 @@ try {
     await expect(history).toBeVisible();
     await expect(history.getByRole('button', { name: 'Add note', exact: true })).toHaveCount(0);
     await expect(history.getByRole('button', { name: planning[0], exact: true })).toBeVisible();
+    await expect(page.getByText('Prepare inspection checklist', { exact: true })).toBeVisible();
     await open(history, referral, fixture.past, '03-reopened-from-recent-days');
     await open(history, ['Existing remarks', fixture.remarks], fixture.past);
     console.log('Staging DTR notes passed: two notes saved and reloaded, paragraphs and old remarks intact, and the same notes reopen from a locked Recent day.');
