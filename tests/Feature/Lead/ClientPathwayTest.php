@@ -110,7 +110,7 @@ class ClientPathwayTest extends TestCase
             ->assertJsonPath('pathways.0.default_stage', 'New Lead')
             ->assertJsonPath('pathways.0.assignees', [])
             ->assertJsonPath('pathways.1.assignees', Lead::IMMIGRATION_STAGE_ASSIGNEES)
-            ->assertJsonPath('pathways.2.assignees', Lead::ENGLISH_STAGE_ASSIGNEES)
+            ->assertJsonPath('pathways.2.assignees', ['Paula', 'Frank', 'DIY', 'Emma'])
             ->assertJsonPath('pathways.3.stages', []);
     }
 
@@ -159,9 +159,9 @@ class ClientPathwayTest extends TestCase
     public function test_valid_assignee_changes_only_the_destination(): void
     {
         $lead = $this->client(['is_immigration_case' => true, 'immigration_assignee' => 'Hendry', 'immigration_stage' => 'Approved Visa']);
-        $this->post("/clients/{$lead->id}/pathways", ['pathway' => 'english', 'assignee' => 'Paula'])
+        $this->post("/clients/{$lead->id}/pathways", ['pathway' => 'english', 'assignee' => 'Emma'])
             ->assertSessionHasNoErrors();
-        $this->assertSame('Paula', $lead->fresh()->english_assignee);
+        $this->assertSame('Emma', $lead->fresh()->english_assignee);
         $this->assertSame('Hendry', $lead->fresh()->immigration_assignee);
     }
 
