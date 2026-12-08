@@ -11,9 +11,12 @@ import {
 // The consultancy counterpart of Program Verification. A generated consultancy
 // agreement enters as PENDING; a reviewer confirms/edits each fee line-item,
 // leaves internal notes, then Verify → Approve (which emails the client).
-export default function ConsultancyVerification({ selectedLeadId = null, proposals = [], counts = {}, leadBase = "/admin" }) {
-    const [activeId, setActiveId] = useState(selectedLeadId ?? proposals[0]?.id ?? null);
-    const active = useMemo(() => proposals.find((p) => p.id === activeId) || proposals[0] || null, [proposals, activeId]);
+const entryKey = (review) => `${review.id}:${review.review_key ?? "legacy"}`;
+
+export default function ConsultancyVerification({ selectedLeadId = null, selectedReviewKey = null, proposals = [], counts = {}, leadBase = "/admin" }) {
+    const selected = proposals.find((p) => p.id === selectedLeadId && (!selectedReviewKey || p.review_key === selectedReviewKey));
+    const [activeId, setActiveId] = useState(() => (selected || proposals[0]) ? entryKey(selected || proposals[0]) : null);
+    const active = useMemo(() => proposals.find((p) => entryKey(p) === activeId) || proposals[0] || null, [proposals, activeId]);
 
     return (
         <>
@@ -46,9 +49,9 @@ export default function ConsultancyVerification({ selectedLeadId = null, proposa
                             <div className="text-[10px] font-bold uppercase tracking-wider text-gray-400 pt-2 pl-1">Newest first</div>
                             {proposals.map((p) => (
                                 <button
-                                    key={p.id} type="button" onClick={() => setActiveId(p.id)}
+                                    key={entryKey(p)} type="button" onClick={() => setActiveId(entryKey(p))}
                                     className={`w-full text-left rounded-xl border p-3 transition-colors ${
-                                        active?.id === p.id ? "border-gray-900 bg-white shadow-sm" : "border-gray-100 bg-white hover:border-gray-300"
+                                        active && entryKey(active) === entryKey(p) ? "border-gray-900 bg-white shadow-sm" : "border-gray-100 bg-white hover:border-gray-300"
                                     }`}>
                                     <div className="flex items-center justify-between gap-2">
                                         <span className="text-[13px] font-semibold text-gray-900 truncate">{p.name}</span>
@@ -64,7 +67,7 @@ export default function ConsultancyVerification({ selectedLeadId = null, proposa
                         </div>
 
                         {/* Panel */}
-                        {active && <Panel key={active.id} p={active} leadBase={leadBase} />}
+                        {active && <Panel key={entryKey(active)} p={active} leadBase={leadBase} />}
                     </div>
                 )}
             </div>
@@ -86,10 +89,10 @@ function Panel({ p, leadBase }) {
             onFinish: () => setBusy(null),
         });
     };
-    const base = `/consultancy-verification/${p.id}`;
-    const metaUpdate = (patch, key) => post(`${base}/meta`, { meta: patch }, key);
-    const approve = (opts) => post(`${base}/approve`, opts, opts.verify_all ? "verify-all" : opts.send_email === false ? "approve-noemail" : "approve");
-    const draft = () => post(`${base}/draft`, {}, "draft");
+    const actionUrl = (action) => `/consultancy-verification/${p.id}/${action}${p.review_key ? `?review=${encodeURIComponent(p.review_key)}` : ""}`;
+    const metaUpdate = (patch, key) => post(actionUrl("meta"), { meta: patch }, key);
+    const approve = (opts) => post(actionUrl("approve"), opts, opts.verify_all ? "verify-all" : opts.send_email === false ? "approve-noemail" : "approve");
+    const draft = () => post(actionUrl("draft"), {}, "draft");
     const deleteDraft = async () => {
         if (busy || !p.delete_token) return;
         const confirmed = await confirmDialog({
@@ -98,7 +101,7 @@ function Panel({ p, leadBase }) {
         });
         if (!confirmed) return;
         setBusy("delete");
-        router.delete(`${base}/draft`, {
+        router.delete(actionUrl("draft"), {
             data: { delete_token: p.delete_token }, preserveScroll: true,
             onError: (errors) => toast.error(Object.values(errors || {})[0] || "Could not delete this draft. Refresh and try again."),
             onFinish: () => setBusy(null),
@@ -203,7 +206,7 @@ function Panel({ p, leadBase }) {
                                         value={p.note}
                                         disabled={p.status === "approved"}
                                         busy={busy === "doc-note"}
-                                        onSave={(note) => post(`${base}/meta`, { review_note: note }, "doc-note")}
+                                        onSave={(note) => post(actionUrl("meta"), { review_note: note }, "doc-note")}
                                     />
                                 </td>
                                 <td className="py-3 px-3 text-right">
@@ -219,7 +222,7 @@ function Panel({ p, leadBase }) {
                 <RequestChangesModal
                     items={p.items}
                     onClose={() => setRequesting(false)}
-                    onSend={(message, itemKeys) => post(`${base}/request-changes`, { message, item_keys: itemKeys }, "req")}
+                    onSend={(message, itemKeys) => post(actionUrl("request-changes"), { message, item_keys: itemKeys }, "req")}
                     busy={busy === "req"}
                 />
             )}
@@ -233,7 +236,7 @@ function Panel({ p, leadBase }) {
                     onDraft={draft}
                     busy={busy}
                     onRequestChanges={() => { setViewing(false); setRequesting(true); }}
-                    onDocNote={(note) => post(`${base}/meta`, { review_note: note }, "doc-note")}
+                    onDocNote={(note) => post(actionUrl("meta"), { review_note: note }, "doc-note")}
                 />
             )}
         </div>

@@ -604,13 +604,13 @@ class SalesController extends Controller
             return 'Study Proposal';
         }
         if ($checklistKey === 'agree.engagement_english') {
-            if (in_array($variant, ['engagement-english-offshore-1000', 'english_offshore_1000'], true)) {
-                return 'Offshore - English ($1,000)';
-            }
-
-            return in_array($variant, ['engagement-english-offshore', 'english_offshore'], true)
-                ? 'Offshore - English'
-                : 'Offshore - Philippines';
+            return match (\App\Services\ConsultancyReviewService::englishTypeForVariant($variant)) {
+                'english_offshore' => 'Offshore - English',
+                'english_offshore_1000' => 'Offshore - English ($1,000)',
+                'english_onshore' => 'Onshore - English',
+                'english_onshore_1000' => 'Onshore - English ($1,000)',
+                default => 'Offshore - Philippines',
+            };
         }
         if ($checklistKey === 'agree.consultancy') {
             $key = str_starts_with((string) $variant, 'consultancy:')
@@ -636,13 +636,7 @@ class SalesController extends Controller
     private function variantToFeeType(string $checklistKey, ?string $variant): ?string
     {
         if ($checklistKey === 'agree.engagement_english') {
-            if (in_array($variant, ['engagement-english-offshore-1000', 'english_offshore_1000'], true)) {
-                return 'english_offshore_1000';
-            }
-
-            return in_array($variant, ['engagement-english-offshore', 'english_offshore'], true)
-                ? 'english_offshore'
-                : 'english_engagement';
+            return \App\Services\ConsultancyReviewService::englishTypeForVariant($variant);
         }
         if ($checklistKey === 'agree.consultancy') {
             // Live docs: "consultancy:std_150:single"; pending: "consultancy_std_150".
@@ -661,7 +655,7 @@ class SalesController extends Controller
     {
         $type = $this->variantToFeeType($checklistKey, $variant);
 
-        return in_array($type, ['consultancy_offshore', 'consultancy_offshore_zero', 'english_offshore', 'english_offshore_1000'], true)
+        return in_array($type, ['consultancy_offshore', 'consultancy_offshore_zero', ...\App\Services\ConsultancyReviewService::ENGLISH_NZD_TYPES], true)
             ? 'NZ$'
             : 'Php';
     }
@@ -671,14 +665,13 @@ class SalesController extends Controller
      * when its scenario matches this doc (those carry the reviewer's edits);
      * otherwise falls back to the scenario's default fee total.
      */
-    private function agreementTotal(Lead $l, string $checklistKey, ?string $variant): ?int
+    private function agreementTotal(?array $review, string $checklistKey, ?string $variant): ?int
     {
         $type = $this->variantToFeeType($checklistKey, $variant);
         if ($type === null) {
             return null;
         }
 
-        $review = is_array($l->consultancy_review) ? $l->consultancy_review : [];
         if (($review['scenario'] ?? null) === $type && is_array($review['items'] ?? null)) {
             return \App\Services\ConsultancyReviewService::totalAmount($review);
         }
@@ -723,7 +716,7 @@ class SalesController extends Controller
                 $q->whereIn('checklist_key', $generatedKeys)
                     ->where('source', \App\Models\LeadDocument::SOURCE_GENERATED);
             })
-                ->with(['faceImage', 'documents' => function ($q) use ($generatedKeys) {
+                ->with(['faceImage', 'additionalConsultancyReviews', 'documents' => function ($q) use ($generatedKeys) {
                     $q->whereIn('checklist_key', $generatedKeys)
                         ->where('source', \App\Models\LeadDocument::SOURCE_GENERATED)
                         ->with('uploader:id,name,email')
@@ -733,7 +726,14 @@ class SalesController extends Controller
                 ->get();
 
             $mapRow = function (Lead $l) {
-                $docs = $l->documents->map(function ($d) use ($l) {
+                $reviews = \App\Services\ConsultancyReviewService::reviews($l);
+                $issuedReviews = $reviews->filter(fn ($review) => ! empty($review['document_id']))->keyBy('document_id');
+                $legacy = $reviews->first(fn ($review) => ($review['status'] ?? null) === 'approved' && empty($review['document_id']));
+                $docs = $l->documents->map(function ($d) use ($issuedReviews, $legacy) {
+                    $review = $issuedReviews->get($d->id);
+                    if ($review === null && ($legacy['scenario'] ?? null) === $this->variantToFeeType($d->checklist_key, $d->source_variant)) {
+                        $review = $legacy;
+                    }
                     // source_variant now carries the applicant mode as a
                     // third segment (e.g. "consultancy:std_150:couple").
                     // Older rows will have only 2 segments — default to
@@ -758,15 +758,15 @@ class SalesController extends Controller
                         // Fee total for the Total column — the lead's verified
                         // review amounts when they match this doc, else the
                         // scenario's default fee total.
-                        'total_amount' => $this->agreementTotal($l, $d->checklist_key, $d->source_variant),
-                        'currency_symbol' => $this->agreementCurrencySymbol($d->checklist_key, $d->source_variant),
+                        'total_amount' => $this->agreementTotal($review, $d->checklist_key, $d->source_variant),
+                        'currency_symbol' => isset($review['currency'])
+                            ? ($review['currency'] === 'nzd' ? 'NZ$' : 'Php')
+                            : $this->agreementCurrencySymbol($d->checklist_key, $d->source_variant),
                         // True when this doc's agreement was approved in the
                         // verification queue — the Agreements tab shows "Sent"
                         // even for older leads whose pipeline status predates
                         // the approve→sent stage bump.
-                        'review_approved' => (is_array($l->consultancy_review)
-                            && ($l->consultancy_review['status'] ?? null) === 'approved'
-                            && ($l->consultancy_review['scenario'] ?? null) === $this->variantToFeeType($d->checklist_key, $d->source_variant)),
+                        'review_approved' => ($review['status'] ?? null) === 'approved',
                         'original_name' => $d->original_name,
                         'size' => $d->size,
                         'created_at' => optional($d->created_at)->toIso8601String(),
@@ -811,55 +811,51 @@ class SalesController extends Controller
                 ->map($mapRow)
                 ->values();
 
-            // Consultancy agreements still IN verification (pending / verified)
-            // have no generated PDF yet — but staff should still see them on the
-            // Agreements tab as "For verification" entries (in addition to the
-            // verification queue). Skip any lead already shown with a real doc.
-            $shownIds = $agreements->pluck('id');
-            $pendingConsultancy = Lead::whereNotNull('consultancy_review')
-                ->whereIn('consultancy_review->status', ['pending', 'verified'])
-                ->with('faceImage')
+            // Pending reviews appear even when the lead already has issued documents.
+            $pendingConsultancy = Lead::query()->where(function ($query) {
+                $query->whereIn('consultancy_review->status', ['pending', 'verified'])
+                    ->orWhereHas('additionalConsultancyReviews', fn ($reviews) => $reviews->whereIn('review->status', ['pending', 'verified']));
+            })
+                ->with(['faceImage', 'additionalConsultancyReviews'])
                 ->orderByDesc('updated_at')
                 ->get()
-                ->reject(fn (Lead $l) => $shownIds->contains($l->id))
-                ->map(function (Lead $l) {
-                    $review = is_array($l->consultancy_review) ? $l->consultancy_review : [];
-                    $scenario = $review['scenario'] ?? null;
-                    // English agreements now go through this queue too — reflect
-                    // their real document bucket + type, not "Consultancy".
-                    $isEnglish = in_array($scenario, ['english_engagement', 'english_offshore', 'english_offshore_1000'], true);
-                    $key = $isEnglish ? 'agree.engagement_english' : 'agree.consultancy';
+                ->map(function (Lead $lead) {
+                    $docs = \App\Services\ConsultancyReviewService::reviews($lead)
+                        ->filter(fn ($review) => in_array($review['status'] ?? null, ['pending', 'verified'], true))
+                        ->map(function ($review) use ($lead) {
+                            $scenario = $review['scenario'] ?? null;
+                            $reviewKey = \App\Services\ConsultancyReviewService::key($review);
+                            $key = in_array($scenario, \App\Services\ConsultancyReviewService::ENGLISH_TYPES, true)
+                                ? 'agree.engagement_english' : 'agree.consultancy';
+
+                            return [
+                                'id' => "review-{$lead->id}-{$reviewKey}",
+                                'review_key' => $reviewKey,
+                                'checklist_key' => $key,
+                                'type' => $this->agreementTypeLabel($key, $scenario),
+                                'variant' => $scenario,
+                                'applicant_mode' => $review['applicant_mode'] ?? 'single',
+                                'created_at' => $review['submitted_at'] ?? null,
+                                'pending_verification' => true,
+                                'verification_status' => $review['status'],
+                                'total_amount' => \App\Services\ConsultancyReviewService::totalAmount($review),
+                                'currency_symbol' => ($review['currency'] ?? 'php') === 'nzd' ? 'NZ$' : 'Php',
+                            ];
+                        })->values();
 
                     return [
-                        'id' => $l->id,
-                        'lead_id' => $l->lead_id,
-                        'name' => trim("{$l->first_name} {$l->last_name}") ?: 'Unknown',
-                        'avatar_url' => $l->faceImageUrl(),
-                        'email' => $l->email,
-                        'phone' => $l->phone,
-                        'stage' => $l->stage,
-                        'status' => $l->status,
-                        'documents' => [[
-                            'id' => 'review-'.$l->id,
-                            'checklist_key' => $key,
-                            'type' => $this->agreementTypeLabel($key, $scenario),
-                            'variant' => $review['scenario'] ?? null,
-                            'applicant_mode' => $review['applicant_mode'] ?? 'single',
-                            'original_name' => $review['scenario_label'] ?? 'Consultancy Agreement',
-                            'size' => null,
-                            'created_at' => $review['submitted_at'] ?? null,
-                            'note' => null,
-                            'notes' => [],
-                            'uploader' => null,
-                            // Flags the Agreements table to show the verification
-                            // status instead of a download / lifecycle badge.
-                            'pending_verification' => true,
-                            'verification_status' => $review['status'] ?? 'pending', // pending | verified
-                            'total_amount' => \App\Services\ConsultancyReviewService::totalAmount($review),
-                            'currency_symbol' => ($review['currency'] ?? 'php') === 'nzd' ? 'NZ$' : 'Php',
-                        ]],
-                        'documents_count' => 1,
-                        'latest_generated_at' => $review['submitted_at'] ?? null,
+                        'id' => $lead->id,
+                        'row_key' => "pending-{$lead->id}",
+                        'lead_id' => $lead->lead_id,
+                        'name' => trim("{$lead->first_name} {$lead->last_name}") ?: 'Unknown',
+                        'avatar_url' => $lead->faceImageUrl(),
+                        'email' => $lead->email,
+                        'phone' => $lead->phone,
+                        'stage' => $lead->stage,
+                        'status' => $lead->status,
+                        'documents' => $docs,
+                        'documents_count' => $docs->count(),
+                        'latest_generated_at' => $docs->max('created_at'),
                     ];
                 });
 
