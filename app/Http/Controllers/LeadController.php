@@ -1721,7 +1721,11 @@ class LeadController extends Controller
             ...(($portalBase === '/portal/education' || ($portalBase === '/admin' && auth()->user()?->role === 'education'))
                 ? ['ageReferenceDate' => now()->toDateString()] : []),
             'writeBase' => $writeBase,
-            'overview' => $this->buildOverview($lead, $proposal, $notes),
+            'overview' => [
+                ...$this->buildOverview($lead, $proposal, $notes),
+                ...($portalBase === '/portal/education' && request()->query('nav') === 'students' && $canDiscussLead
+                    ? ['student_last_contact' => $this->studentLastContact($lead, $notes)] : []),
+            ],
             'lead' => $lead,
             'proposal' => $proposal,
             'activity' => $activity,
@@ -2085,6 +2089,43 @@ class LeadController extends Controller
         }
 
         return $items->sortByDesc('date')->values()->all();
+    }
+
+    private function studentLastContact(Lead $lead, $notes): ?array
+    {
+        $now = now();
+        $sentAt = 'COALESCE(sent_at, created_at)';
+        $receivedAt = 'COALESCE(received_at, created_at)';
+
+        // Contact can be recorded by the messaging service, the replies inbox, or a tagged note.
+        $message = \App\Models\MessageLog::whereIn('recipient_type', ['lead', Lead::class])
+            ->where('recipient_id', $lead->id)
+            ->where('status', \App\Models\MessageLog::STATUS_SENT)
+            ->whereRaw("$sentAt <= ?", [$now])
+            ->orderByRaw("$sentAt DESC")
+            ->first(['sent_at', 'created_at']);
+        $reply = \App\Models\EmailReply::where('lead_id', $lead->id)
+            ->where('direction', 'inbound')
+            ->whereRaw("$receivedAt <= ?", [$now])
+            ->orderByRaw("$receivedAt DESC")
+            ->first(['received_at', 'created_at']);
+        $noteAt = $notes->where('kind', 'client_contact')->pluck('created_at')
+            ->filter(fn ($date) => $date && $date->lte($now))
+            ->max();
+
+        $at = collect([$message?->sent_at ?? $message?->created_at, $reply?->received_at ?? $reply?->created_at, $noteAt])
+            ->filter()->max();
+        if (! $at) {
+            return null;
+        }
+
+        $local = $at->copy()->setTimezone(ReportPeriod::TIMEZONE);
+        $today = $now->copy()->setTimezone(ReportPeriod::TIMEZONE)->startOfDay();
+
+        return [
+            'at' => $local->toIso8601String(),
+            'days' => $local->copy()->startOfDay()->diff($today)->days,
+        ];
     }
 
     private function recentCommunicationEvents(Lead $lead): array
