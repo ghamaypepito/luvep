@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\DtrEntry;
+use App\Models\DtrEntryNote;
 use App\Models\DtrLeave;
 use App\Models\DtrSetting;
 use App\Models\DtrSettingHistory;
@@ -26,13 +27,22 @@ class DtrController extends Controller
         }
         $setting = DtrSetting::where('user_id', $user->id)->first();
         $today = now($setting?->timezone ?: config('app.timezone', 'UTC'))->toDateString();
+        $notesEnabled = request()->routeIs('portal.accommodation.dtr') && $this->canUseAccommodationNotes(request());
 
         $rawEntries = DtrEntry::where('user_id', $user->id)
+            ->when($notesEnabled, fn ($query) => $query->with('notes'))
             ->orderByDesc('work_date')
             ->limit(60)
             ->get();
 
-        $entries = $rawEntries->map(fn (DtrEntry $e) => $this->computeRow($e, $setting))->values();
+        $entries = $rawEntries->map(function (DtrEntry $entry) use ($notesEnabled, $setting) {
+            $row = $this->computeRow($entry, $setting);
+            if ($notesEnabled) {
+                $row['notes'] = $entry->notes->map(fn (DtrEntryNote $note) => $note->forDisplay());
+            }
+
+            return $row;
+        })->values();
 
         // Pending items from earlier days that aren't ticked done yet — the
         // "carry-forward checklist". A pending item written on any past day
@@ -118,6 +128,7 @@ class DtrController extends Controller
             'minLeaveDate' => now($setting?->timezone ?: config('app.timezone', 'UTC'))->addDays(7)->toDateString(),
             'account' => ['name' => $user->name, 'email' => $user->email],
             'today' => $today,
+            ...($notesEnabled ? ['accommodationNotesEnabled' => true] : []),
             'sharedAccommodationDtr' => $page === 'portal/accommodation/Dtr'
                 ? app(AccommodationDtrTaskController::class)->panel(request())
                 : null,
@@ -1180,6 +1191,37 @@ class DtrController extends Controller
         abort_if(! $setting, 403, 'Your DTR has not been set up by an admin yet.');
 
         return $setting;
+    }
+
+    private function canUseAccommodationNotes(Request $request): bool
+    {
+        $user = $request->user();
+
+        return $user?->is_active && $user->canAccessPortal('accommodation')
+            && ! $request->attributes->has('user_view_actor')
+            && ! app(\App\Services\Hr\HrContext::class)->isPreview($request);
+    }
+
+    public function storeAccommodationNote(Request $request)
+    {
+        abort_unless($this->canUseAccommodationNotes($request), 403);
+        $setting = $this->requireSetting();
+        $data = $request->validate([
+            'work_date' => ['required', 'date_format:Y-m-d'],
+            'request_id' => ['required', 'uuid'],
+            'title' => ['required', 'string', 'max:150'],
+            'body' => ['required', 'string', 'max:12000'],
+        ]);
+        $today = now($setting->timezone ?: config('app.timezone', 'UTC'))->toDateString();
+        abort_unless($data['work_date'] === $today, 403, 'Only today’s DTR accepts new notes.');
+
+        $entry = DtrEntry::firstOrCreate(['user_id' => $request->user()->id, 'work_date' => $today]);
+        $note = $entry->notes()->firstOrCreate(
+            ['request_id' => $data['request_id']],
+            ['title' => $data['title'], 'body' => $data['body']],
+        );
+
+        return response()->json($note->forDisplay(), $note->wasRecentlyCreated ? 201 : 200);
     }
 
     /** Create/update a day's entry (times, tasks, remarks). */
