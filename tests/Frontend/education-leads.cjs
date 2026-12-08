@@ -140,14 +140,30 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
         english_sessions: 0, english_tutor: 'Frances', english_payment: 'Review + exam',
     };
     const englishDetailsOptions = { tutors: ['Paula', 'Frank', 'Frances', 'Emma'], payments: ['Review only', 'Review + exam'] };
-    await render(Students, { students: [englishStudent], englishDetailsOptions });
+    const studentsWithEnglishDetails = [englishStudent,
+        { ...englishStudent, id: 15, name: 'Sessions Recorded', english_sessions: 12 },
+        { ...englishStudent, id: 16, name: 'Sessions Unset', english_sessions: null },
+    ];
+    await render(Students, { students: studentsWithEnglishDetails, englishDetailsOptions });
     assert.equal([...document.querySelectorAll('th')].some(header => header.textContent === 'Tutor'), false);
-    await click([...document.querySelectorAll('button')].find(node => /^English\s*1$/.test(node.textContent.trim())));
+    await click([...document.querySelectorAll('button')].find(node => /^English\s*3$/.test(node.textContent.trim())));
     const detailsHeaders = [...document.querySelectorAll('th')].map(header => header.textContent.trim());
-    assert.deepEqual(detailsHeaders.slice(4, 7), ['# of sessions', 'Tutor', 'Payment']);
-    assert.deepEqual([...studentRow('English Student').cells].slice(4, 7).map(cell => cell.textContent), ['0', 'Frances', 'Review + exam']);
-    await click(studentRow('English Student').querySelector('[title="Expand details"]'));
+    assert.deepEqual(detailsHeaders.slice(4, 6), ['Tutor', 'Payment']);
+    assert.deepEqual(detailsHeaders.slice(-2), ['Session #', 'Actions']);
+    assert.equal(detailsHeaders.includes('Docs'), false);
+    assert.equal(detailsHeaders.includes('# of sessions'), false);
+    const sessionIndex = detailsHeaders.indexOf('Session #');
+    assert.equal(studentRow('English Student').cells.length, detailsHeaders.length);
+    assert.deepEqual([...studentRow('English Student').cells].slice(4, 6).map(cell => cell.textContent), ['Frances', 'Review + exam']);
+    assert.equal(studentRow('Sessions Recorded').cells[sessionIndex].textContent.trim(), '12');
+    assert.equal(studentRow('Sessions Unset').cells[sessionIndex].textContent.trim(), '—');
+    const sessionButton = studentRow('English Student').cells[sessionIndex].querySelector('button');
+    assert.equal(sessionButton.textContent.trim(), '0');
+    await click(sessionButton);
+    assert.equal(sessionButton.getAttribute('aria-expanded'), 'true');
     const form = document.querySelector('form[aria-label="English details"]');
+    assert.equal(form.closest('td').colSpan, detailsHeaders.length);
+    assert.equal(form.querySelector('input[type=number]').value, '0');
     const [tutor, payment] = form.querySelectorAll('select');
     assert.deepEqual([...tutor.options].map(option => option.value), ['', 'Paula', 'Frank', 'Frances', 'Emma']);
     assert.deepEqual([...payment.options].map(option => option.value), ['', 'Review only', 'Review + exam']);
@@ -157,6 +173,9 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
     });
     await act(async () => form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })));
     assert.deepEqual(patches.at(-1).slice(0, 2), ['/portal/education/students/14/english-details', { english_tutor: 'Emma' }]);
+    await render(Students, { students: studentsWithEnglishDetails, englishDetailsOptions, initialStudentView: 'education' });
+    await click([...document.querySelectorAll('button')].find(node => /^Education\s*3$/.test(node.textContent.trim())));
+    assert.deepEqual([...document.querySelectorAll('th')].slice(-2).map(header => header.textContent.trim()), ['Docs', 'Actions']);
     await act(async () => root.unmount());
     dom.window.close();
     console.log('Education leads: profile links, authoritative dates, stage interaction, agreement grouping and non-mutating decline display/filter passed.');
