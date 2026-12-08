@@ -16,6 +16,14 @@ jobs:
           coverage: none
       - run: composer install --no-interaction --prefer-dist
       - run: cp .env.example .env && php artisan key:generate
+      - name: Test Auckland tenancy report boundaries
+        run: php artisan test --filter=WeeklyTenancyActivityTest
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
       - name: Weekly reports and accommodation workflow regression
         run: php artisan test --filter='WeeklyTenancyActivityTest|AccommodationInsightsTest|WeeklyReportsTest|AccommodationMoveOutTest|AccommodationAgreementTenantLinkTest'
       - name: Full PHP regression suite
