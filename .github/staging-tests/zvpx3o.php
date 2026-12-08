@@ -1,7 +1,6 @@
 <?php
 
 use App\Models\CalendarEvent;
-use App\Models\Property;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -19,23 +18,17 @@ if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseNa
     exit(1);
 }
 
-$email = "qa-zvpx3o-{$run}@example.test";
-$timed = "Staging test {$run} · Property inspection";
-$allDay = "Staging test {$run} · All-day inspection";
+$email = "qa-gp53bh-{$run}@example.test";
+$events = ["QA {$run} · Property inspection", "QA {$run} · Catch-up", "QA {$run} · Overlapping team event"];
 $staff = fn () => User::where('email', $email)->where('role', 'accommodation');
-$propertyNames = ['29 Vazey Way (staging test)', '31 Vazey Way (staging test)'];
-$propertyCodes = ["QA-ZVPX3O-{$run}-1", "QA-ZVPX3O-{$run}-2"];
 
 try {
     if (getenv('CALENDAR_QA_MODE') === 'cleanup') {
-        DB::transaction(function () use ($staff, $timed, $allDay, $propertyNames, $propertyCodes) {
+        DB::transaction(function () use ($staff, $events) {
             if ($user = $staff()->first()) {
-                CalendarEvent::where('created_by_user_id', $user->id)->whereIn('title', [$timed, $allDay])->delete();
+                CalendarEvent::where('created_by_user_id', $user->id)->whereIn('title', $events)->delete();
                 $user->forceFill(['is_active' => false, 'remember_token' => null, 'password' => Str::random(56)])->saveQuietly();
                 DB::table('sessions')->where('user_id', $user->id)->delete();
-            }
-            foreach ($propertyCodes as $index => $code) {
-                Property::withoutEvents(fn () => Property::where('code', $code)->where('name', $propertyNames[$index])->delete());
             }
         });
         echo "Test events cleared and temporary staging access disabled.\n";
@@ -48,21 +41,13 @@ try {
         throw new RuntimeException('Staging build or fixture precondition failed');
     }
     $password = Str::random(56);
-    DB::transaction(function () use ($email, $password, $propertyNames, $propertyCodes) {
-        User::withoutEvents(fn () => User::create([
-            'name' => 'Accommodation QA', 'email' => $email, 'password' => $password,
-            'role' => 'accommodation', 'is_active' => true,
-        ]));
-        foreach ($propertyNames as $index => $name) {
-            Property::withoutEvents(fn () => Property::create([
-                'name' => $name, 'address' => $name, 'code' => $propertyCodes[$index],
-                'is_active' => true, 'total_rooms' => 1, 'rent_single' => 0, 'status' => 'unavailable',
-            ]));
-        }
-    });
+    User::withoutEvents(fn () => User::create([
+        'name' => 'Accommodation QA', 'email' => $email, 'password' => $password,
+        'role' => 'accommodation', 'is_active' => true,
+    ]));
     echo json_encode([
-        'origin' => $origin, 'email' => $email, 'password' => $password, 'timed' => $timed, 'allDay' => $allDay,
-        'date' => now('Pacific/Auckland')->addDays(2)->toDateString(),
+        'origin' => $origin, 'email' => $email, 'password' => $password, 'events' => $events,
+        'date' => '2026-12-15',
     ], JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
     fwrite(STDERR, 'Staging Calendar fixture failed ('.$error::class.").\n");

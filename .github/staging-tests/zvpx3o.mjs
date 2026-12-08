@@ -6,30 +6,36 @@ const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'));
 assert.equal(fixture.origin, 'https://staging.epathways.co.nz');
 const url = fixture.origin + '/portal/accommodation/calendar';
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1536, height: 1200 } });
-page.setDefaultTimeout(10000);
-const form = page.getByRole('form', { name: 'Add event', exact: true });
-const day = form.getByRole('checkbox', { name: 'All day', exact: true });
-const screenshot = (target, name) => target.screenshot({ path: `proof/TKT-ZVPX3O-${name}.png`, animations: 'disabled' });
-const drawerFor = title => page.getByRole('heading', { name: title, exact: true }).locator('../..');
-const eventButton = title => page.getByRole('button', { name: new RegExp(title) });
+const page = await browser.newPage({ timezoneId: 'Pacific/Auckland', locale: 'en-NZ', viewport: { width: 1440, height: 950 } });
+page.setDefaultTimeout(12000);
+const [inspection, catchup, overlap] = fixture.events;
+const eventButton = (target, title) => target.getByRole('button', { name: new RegExp(title) });
+const drawer = (target, title) => target.getByRole('heading', { name: title, exact: true }).locator('../..');
 
-async function openCalendar() {
-    await page.goto(url);
-    await expect(page).toHaveURL(url);
-    await page.getByRole('button', { name: /^agenda$/i }).click();
+async function openAgenda(target) {
+    await target.goto(url);
+    await expect(target).toHaveURL(url);
+    await target.getByRole('button', { name: /^agenda$/i }).click();
 }
 
-async function openForm(title) {
+async function createEvent(title, start, end) {
     await page.getByRole('button', { name: 'Add event', exact: true }).click();
+    const form = page.getByRole('form', { name: 'Add event', exact: true });
     await form.getByRole('textbox').first().fill(title);
     await form.getByLabel('Start date', { exact: true }).fill(fixture.date);
     await form.getByLabel('End date', { exact: true }).fill(fixture.date);
-}
-
-async function save() {
+    await form.getByLabel('Start time', { exact: true }).fill(start);
+    await form.getByLabel('End time', { exact: true }).fill(end);
     await form.getByRole('button', { name: 'Create event', exact: true }).click();
     await expect(form).toBeHidden();
+}
+
+async function sameDay(target) {
+    const group = eventButton(target, inspection).locator('../..');
+    await expect(group).toContainText(/Tue,? 15 Dec/i);
+    await expect(eventButton(group, inspection)).toContainText('11:00 am');
+    await expect(eventButton(group, catchup)).toContainText('2:00 pm');
+    await expect(eventButton(group, overlap)).toContainText('2:30 pm');
 }
 
 let step = 'sign in to staging';
@@ -40,44 +46,52 @@ try {
     await page.locator('#password').fill(fixture.password);
     await page.getByRole('button', { name: 'Login', exact: true }).click();
     await page.waitForURL(fixture.origin + '/portal/accommodation/**');
-    step = 'create timed inspection with two properties';
-    await openCalendar();
-    await openForm(fixture.timed);
-    await form.getByLabel('Start time', { exact: true }).fill('10:00');
-    await form.getByLabel('End time', { exact: true }).fill('14:30');
-    await form.locator('summary').click();
-    for (const name of [/29 Vazey Way \(staging test\)/i, /31 Vazey Way \(staging test\)/i]) {
-        await form.getByRole('checkbox', { name }).check();
+    step = 'save all three events on December 15 in Auckland';
+    await openAgenda(page);
+    await createEvent(inspection, '11:00', '13:00');
+    await createEvent(catchup, '14:00', '15:00');
+    await createEvent(overlap, '14:30', '15:30');
+    await openAgenda(page);
+    await sameDay(page);
+
+    step = 'verify catch-up then edit its start and end times';
+    await eventButton(page, catchup).click();
+    await expect(drawer(page, catchup)).toContainText(/Tuesday, 15 December.*2:00 pm – 3:00 pm NZ time/);
+    await drawer(page, catchup).getByRole('button', { name: 'Edit', exact: true }).click();
+    const edit = page.getByRole('form', { name: 'Edit event', exact: true });
+    await expect(edit.getByLabel('Start date', { exact: true })).toHaveValue(fixture.date);
+    await expect(edit.getByLabel('End date', { exact: true })).toHaveValue(fixture.date);
+    await expect(edit.getByLabel('Start time', { exact: true })).toHaveValue('14:00');
+    await expect(edit.getByLabel('End time', { exact: true })).toHaveValue('15:00');
+    await edit.getByLabel('Start time', { exact: true }).fill('14:05');
+    await edit.getByLabel('End time', { exact: true }).fill('15:10');
+    await edit.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(edit).toBeHidden();
+    await openAgenda(page);
+    await eventButton(page, catchup).click();
+    await expect(drawer(page, catchup)).toContainText(/Tuesday, 15 December.*2:05 pm – 3:10 pm NZ time/);
+    await drawer(page, catchup).getByRole('button', { name: 'Edit', exact: true }).click();
+    await edit.getByLabel('Start time', { exact: true }).fill('14:00');
+    await edit.getByLabel('End time', { exact: true }).fill('15:00');
+    await edit.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(edit).toBeHidden();
+
+    step = 'verify matching dates and times in a browser outside Auckland';
+    const remote = await browser.newPage({
+        timezoneId: 'America/Los_Angeles', locale: 'en-NZ', viewport: { width: 1440, height: 950 },
+        storageState: await page.context().storageState(),
+    });
+    await openAgenda(remote);
+    await sameDay(remote);
+    for (const [title, time] of [[inspection, '11:00 am – 1:00 pm'], [catchup, '2:00 pm – 3:00 pm'], [overlap, '2:30 pm – 3:30 pm']]) {
+        await eventButton(remote, title).click();
+        await expect(drawer(remote, title)).toContainText(time + ' NZ time');
+        if (title === catchup) {
+            await drawer(remote, title).locator('h2').locator('..').screenshot({ path: 'proof/TKT-GP53BH-saved-catch-up.png' });
+        }
+        await openAgenda(remote);
     }
-    await expect(form.locator('summary')).toContainText('2 properties selected');
-    await screenshot(form, '01-timed-form');
-    await save();
-    step = 'reload and verify both saved times and properties';
-    await openCalendar();
-    await eventButton(fixture.timed).click();
-    const timedDrawer = drawerFor(fixture.timed);
-    await expect(timedDrawer).toContainText('10:00 am – 2:30 pm NZ time');
-    await expect(timedDrawer.getByRole('listitem')).toHaveCount(2);
-    await expect(timedDrawer.getByRole('listitem').filter({ hasText: /29 Vazey Way/i })).toBeVisible();
-    await expect(timedDrawer.getByRole('listitem').filter({ hasText: /31 Vazey Way/i })).toBeVisible();
-    await screenshot(timedDrawer, '02-saved-timed-event');
-    step = 'create all-day inspection with no properties';
-    await openCalendar();
-    await openForm(fixture.allDay);
-    await day.check();
-    await expect(form.locator('input[type=time]')).toHaveCount(0);
-    await expect(form.locator('input[type=date]')).toHaveCount(2);
-    await expect(form.locator('summary')).toContainText('None selected');
-    await screenshot(form, '03-all-day-form');
-    await save();
-    step = 'reload and verify saved all-day event';
-    await openCalendar();
-    await eventButton(fixture.allDay).click();
-    const allDayDrawer = drawerFor(fixture.allDay);
-    await expect(allDayDrawer).toContainText('All day');
-    await expect(allDayDrawer).not.toContainText('NZ time');
-    await screenshot(allDayDrawer, '04-saved-all-day-event');
-    console.log('Staging Calendar verified: timed inspection with two properties and all-day inspection with no properties, both after reload.');
+    console.log('GP53BH verified: all three events on Tuesday 15 December, overlapping events, persisted edit, and identical NZ display across browser time zones.');
 } catch (error) {
     console.error(`Calendar staging check failed at ${step}: ${error.name}`);
     if (step !== 'sign in to staging') {

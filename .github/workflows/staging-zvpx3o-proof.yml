@@ -1,7 +1,7 @@
-name: Verify Accommodation Calendar on staging
+name: Verify Auckland times and overlapping Calendar events
 on:
   push:
-    branches: [codex/staging-zvpx3o-calendar-proof]
+    branches: [codex/staging-gp53bh-calendar-proof]
 permissions:
   contents: read
   actions: read
@@ -55,7 +55,7 @@ jobs:
           node .github/staging-tests/zvpx3o.mjs "$fixture"
       - uses: actions/upload-artifact@v4
         with:
-          name: zvpx3o-calendar-staging
+          name: gp53bh-calendar-staging
           path: proof/*.png
           if-no-files-found: error
           retention-days: 14
