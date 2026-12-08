@@ -19,7 +19,7 @@ try {
     await page.waitForURL(url => url.origin === fixture.origin && url.pathname !== '/login');
     step = 'filter the Agreements list to the synthetic lead';
     await page.goto(fixture.origin + '/admin/leads/proposals-agreements');
-    await expect(page.getByRole('heading', { name: 'Proposal & Agreements', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Proposal & Agreements', exact: true }).last()).toBeVisible();
     await page.getByRole('button', { name: /^Agreements\s*\d*$/ }).click();
     await page.getByPlaceholder('Search name, email or LP ID…').fill(fixture.clientEmail);
     const standard = page.getByText('Standard · 100,000', { exact: true });
