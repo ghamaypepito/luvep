@@ -22,7 +22,7 @@ async function openCalendar() {
 
 async function openForm(title) {
     await page.getByRole('button', { name: 'Add event', exact: true }).click();
-    await form.locator('input[type=text]').first().fill(title);
+    await form.getByRole('textbox').first().fill(title);
     await form.getByLabel('Start date', { exact: true }).fill(fixture.date);
     await form.getByLabel('End date', { exact: true }).fill(fixture.date);
 }
