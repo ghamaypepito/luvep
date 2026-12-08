@@ -57,7 +57,11 @@ try {
         ]) {
             await select.selectOption(type);
             await page.getByRole('button', { name: 'Other', exact: true }).click();
-            await expect(page.getByPlaceholder('00-0000-0000000-00')).toHaveValue('');
+            await page.getByPlaceholder('e.g. ANZ').fill('QA Test Bank');
+            await page.getByPlaceholder('Account holder').fill('QA Example Account');
+            await page.getByPlaceholder('00-0000-0000000-00').fill('TEST ACCOUNT');
+            await expect(frame.getByText('QA Test Bank', { exact: true })).toBeVisible();
+            await expect(frame.getByText('TEST ACCOUNT', { exact: true })).toBeVisible();
             await expect(frame.getByText(fee, { exact: true })).toBeVisible();
             if (type.endsWith('1000')) {
                 await expect(frame.getByText('UNLIMITED mock test with assessment and feedback', { exact: true })).toBeVisible();
