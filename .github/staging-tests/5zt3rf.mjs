@@ -56,10 +56,14 @@ try {
             ['english_onshore_1000', 'NZD $1,000', '03-onshore-english-1000'],
         ]) {
             await select.selectOption(type);
+            await page.getByRole('button', { name: 'Other', exact: true }).click();
+            await expect(page.getByPlaceholder('00-0000-0000000-00')).toHaveValue('');
             await expect(frame.getByText(fee, { exact: true })).toBeVisible();
             if (type.endsWith('1000')) {
                 await expect(frame.getByText('UNLIMITED mock test with assessment and feedback', { exact: true })).toBeVisible();
             }
+            await expect(page.getByText('Rendering preview', { exact: true })).toBeHidden();
+            await expect(page.getByRole('button', { name: 'Download PDF', exact: true })).toBeEnabled();
             await shot(file);
             const draft = await page.request.get(fixture.origin + '/admin/leads/' + fixture.leadId + '/generate/' + type + '/preview?download=pdf&currency=nzd');
             assert.ok(draft.ok());
