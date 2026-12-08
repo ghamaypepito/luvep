@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [codex/integrate-final-handover]
+    branches: [codex/integrate-final-handover, codex/verify-rkyarx-course-completion]
 
 permissions:
   contents: read
@@ -32,6 +32,8 @@ jobs:
         run: |
           cp .env.example .env
           php artisan key:generate
+      - name: Verify Education course completion reminders
+        run: php artisan test tests/Feature/Education/CourseCompletionReminderTest.php tests/Feature/Schools/SchoolWorkspaceTest.php tests/Feature/Education/StudentCourseStartTest.php
       - name: Run complete regression suite
         run: php -d memory_limit=1G vendor/bin/phpunit
       - name: Verify workspace interactions and installation
