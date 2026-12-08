@@ -7,6 +7,7 @@ assert.equal(fixture.origin, 'https://staging.epathways.co.nz');
 const url = fixture.origin + '/portal/accommodation/calendar';
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1536, height: 1200 } });
+page.setDefaultTimeout(10000);
 const form = page.getByRole('form', { name: 'Add event', exact: true });
 const day = form.getByRole('checkbox', { name: 'All day', exact: true });
 const screenshot = (target, name) => target.screenshot({ path: `proof/TKT-ZVPX3O-${name}.png`, animations: 'disabled' });
@@ -16,7 +17,7 @@ const eventButton = title => page.getByRole('button', { name: new RegExp(title) 
 async function openCalendar() {
     await page.goto(url);
     await expect(page).toHaveURL(url);
-    await page.getByRole('button', { name: 'agenda', exact: true }).click();
+    await page.getByRole('button', { name: /^agenda$/i }).click();
 }
 
 async function openForm(title) {
@@ -79,6 +80,9 @@ try {
     console.log('Staging Calendar verified: timed inspection with two properties and all-day inspection with no properties, both after reload.');
 } catch (error) {
     console.error(`Calendar staging check failed at ${step}: ${error.name}`);
+    if (step !== 'sign in to staging') {
+        console.error(error.message.split('\n').filter(line => /waiting for|locator\(|getByRole|getByLabel|Expected|Received|Timeout/.test(line)).slice(0, 10).join('\n'));
+    }
     process.exitCode = 1;
 } finally {
     await browser.close();
