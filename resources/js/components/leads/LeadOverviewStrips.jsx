@@ -84,13 +84,13 @@ function Tile({ label, value, chip, caption, valueTone = 'text-gray-900' }) {
  * than reflowing. A breakpoint here kept collapsing the row into two ragged
  * ones — and five facts read as a row or not at all.
  */
-export function LeadStatStrip({ overview }) {
+export function LeadStatStrip({ overview, showShortlistNames = false }) {
     if (!overview) return null;
     const { stage, owner, readiness, programs, last_contact: lastContact } = overview;
 
     const blockingCount = readiness?.blocking?.length || 0;
     const stageSince = sinceLabel(stage?.since);
-    const programTitles = (programs?.titles || []).map((p) => p.title).filter(Boolean).join(', ');
+    const shortlistedPrograms = (programs?.titles || []).filter((program) => program.title);
 
     return (
         <div className="border-t border-gray-100 overflow-x-auto">
@@ -112,16 +112,29 @@ export function LeadStatStrip({ overview }) {
                 chip={blockingCount > 0 && <Chip tone="amber">{blockingCount} blocking</Chip>}
                 caption={readiness ? `${readiness.filled} of ${readiness.total} fields filled` : null}
             />
-            <Tile
-                label="Programs shortlisted"
-                value={programs ? String(programs.count) : null}
-                chip={programs?.count > 0 && (
-                    programs.chosen_id
-                        ? <Chip tone="emerald">Chosen</Chip>
-                        : <Chip tone={programs.sent ? 'gray' : 'amber'}>{programs.sent ? 'Sent' : 'Not sent'}</Chip>
-                )}
-                caption={programTitles || 'none shortlisted yet'}
-            />
+            {showShortlistNames ? (
+                <div className="min-w-0 px-4 py-3">
+                    <p className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-gray-400">Programs shortlisted</p>
+                    {shortlistedPrograms.length ? (
+                        <ul aria-label="Shortlisted programs" className="mt-1 space-y-1 text-xs font-semibold text-gray-900">
+                            {shortlistedPrograms.map((program) => (
+                                <li key={program.id} className="break-words">{program.title}</li>
+                            ))}
+                        </ul>
+                    ) : <p className="mt-1 text-xs text-gray-500">None shortlisted yet</p>}
+                </div>
+            ) : (
+                <Tile
+                    label="Programs shortlisted"
+                    value={programs ? String(programs.count) : null}
+                    chip={programs?.count > 0 && (
+                        programs.chosen_id
+                            ? <Chip tone="emerald">Chosen</Chip>
+                            : <Chip tone={programs.sent ? 'gray' : 'amber'}>{programs.sent ? 'Sent' : 'Not sent'}</Chip>
+                    )}
+                    caption={shortlistedPrograms.map((program) => program.title).join(', ') || 'none shortlisted yet'}
+                />
+            )}
             <Tile
                 label="Last contact"
                 value={lastContact?.label}

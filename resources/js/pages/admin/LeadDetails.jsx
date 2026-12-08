@@ -1029,7 +1029,8 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                     Its own overflow-hidden clips the bottom corners so the stage
                     dropdown above (in the now overflow-visible card) isn't cut off. */}
                 <div className="rounded-b-2xl overflow-hidden">
-                    <LeadStatStrip overview={overview} />
+                    <LeadStatStrip overview={overview}
+                        showShortlistNames={portalBase === '/portal/education' && backNavHint === 'students'} />
                 </div>
             </div>
 

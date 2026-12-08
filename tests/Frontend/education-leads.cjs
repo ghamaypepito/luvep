@@ -18,12 +18,12 @@ Object.assign(empty, { PathwayDialog: empty, NotePrograms: empty, AvatarPhoto: e
 const inertia = { Head: empty, Link: ({ children, ...props }) => React.createElement('a', props, children),
     usePage: () => ({ props: { flash: {}, auth: { user: { id: 71, role: 'education' }, modules: ['leads'] } } }),
     router: { post: (...args) => posts.push(args), patch: (...args) => patches.push(args) } };
-async function load(file) {
+async function load(file, exportName = 'default') {
     const code = (await build({ entryPoints: [file], bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic',
         alias: { '@': path.resolve('resources/js') },
         external: ['react', 'react-dom', 'react/jsx-runtime', '@inertiajs/react', 'lucide-react', 'sonner', '@dnd-kit/core', '@dnd-kit/utilities'],
         plugins: [{ name: 'unrelated-leaves', setup(build) {
-            build.onResolve({ filter: /[\\/]resources[\\/]js[\\/]components[\\/]/ }, args => ({ path: args.path, external: true }));
+            build.onResolve({ filter: /[\\/]resources[\\/]js[\\/]components[\\/]/ }, args => args.kind === 'entry-point' ? undefined : { path: args.path, external: true });
             build.onResolve({ filter: /[\\/]resources[\\/]js[\\/]lib[\\/]http/ }, args => ({ path: args.path, external: true }));
         } }],
     })).outputFiles[0].text;
@@ -40,7 +40,7 @@ async function load(file) {
         return module.require(name);
     };
     loaded._compile(code, loaded.filename);
-    return loaded.exports.default;
+    return loaded.exports[exportName];
 }
 const root = createRoot(document.getElementById('root'));
 const click = node => act(async () => { assert.ok(node); node.click(); });
@@ -157,6 +157,31 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
     });
     await act(async () => form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })));
     assert.deepEqual(patches.at(-1).slice(0, 2), ['/portal/education/students/14/english-details', { english_tutor: 'Emma' }]);
+    const LeadStatStrip = await load('resources/js/components/leads/LeadOverviewStrips.jsx', 'LeadStatStrip');
+    const shortlist = [
+        { id: 31, title: 'Graduate Diploma in Teaching (Secondary)', school: 'School A' },
+        { id: 32, title: 'Master of Management', school: 'School B' },
+        { id: 33, title: 'Master of Information Technology', school: 'School C' },
+    ];
+    const overview = {
+        programs: { count: 3, titles: shortlist, chosen_id: 31 },
+        last_contact: { label: 'Email sent', at: '2026-12-07T00:00:00Z', replied: false },
+    };
+    await render(LeadStatStrip, { overview, showShortlistNames: true });
+    const list = document.querySelector('ul[aria-label="Shortlisted programs"]');
+    assert.deepEqual([...list.querySelectorAll('li')].map(item => item.textContent), shortlist.map(program => program.title));
+    assert.equal(list.parentElement.nextElementSibling.firstElementChild.textContent, 'Last contact');
+    assert.match(list.parentElement.nextElementSibling.textContent, /Email sent/);
+    assert.doesNotMatch(list.parentElement.textContent, /Chosen|School A|School B|School C/);
+    assert.equal(list.parentElement.querySelector('.line-clamp-2'), null);
+
+    await render(LeadStatStrip, { overview: { ...overview, programs: { count: 0, titles: [] } }, showShortlistNames: true });
+    assert.equal(document.querySelector('ul[aria-label="Shortlisted programs"]'), null);
+    assert.match(document.body.textContent, /None shortlisted yet/);
+    await render(LeadStatStrip, { overview });
+    assert.equal(document.querySelector('ul[aria-label="Shortlisted programs"]'), null);
+    assert.match(document.body.textContent, /Programs shortlisted3Chosen/);
+
     await act(async () => root.unmount());
     dom.window.close();
     console.log('Education leads: profile links, authoritative dates, stage interaction, agreement grouping and non-mutating decline display/filter passed.');
