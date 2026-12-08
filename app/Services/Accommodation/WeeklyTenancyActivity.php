@@ -11,13 +11,14 @@ class WeeklyTenancyActivity
 {
     public static function forWeek(ReportWeek $week): array
     {
-        [$start, $end] = $week->dates();
+        $start = $week->start->toDateString();
+        $end = $week->end->toDateString();
 
         $moveIns = EoiSubmission::withTrashed()
             ->with(['convertedTenant' => fn ($query) => $query->withTrashed()->with('property'), 'property'])
             ->where('status', 'moved_in')
             ->whereNotNull('converted_to_tenant_id')
-            ->whereBetween('move_in_date', [$start, $end])
+            ->where('move_in_date', '>=', $start)->where('move_in_date', '<', $end)
             ->orderByDesc('move_in_date')->orderByDesc('id')
             ->get()
             ->map(fn (EoiSubmission $moveIn) => [
@@ -34,7 +35,7 @@ class WeeklyTenancyActivity
 
         $moveOuts = (clone $closedRecords)
             ->where('decision', 'move_out')
-            ->whereBetween('move_out_on', [$start, $end])
+            ->where('move_out_on', '>=', $start)->where('move_out_on', '<', $end)
             ->orderByDesc('move_out_on')->orderByDesc('id')
             ->get()
             ->map(fn (AccommodationMoveOut $record) => self::row($record, $record->move_out_on->toDateString()))
