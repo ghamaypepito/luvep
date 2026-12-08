@@ -36,9 +36,8 @@ try {
     const section = client.locator('section').filter({ has: client.getByRole('heading', { name: 'Visa Details', exact: true }) });
     await expect(section.getByText(visa, { exact: false })).toBeVisible();
     await expect(client.getByText(/Which work visa is this information for|Work visa category/)).toHaveCount(0);
-    const answer = section.locator('div').filter({
-        has: section.getByText('Currently Living Together', { exact: true }),
-    }).filter({ has: section.locator('select') }).last().locator('select');
+    const answer = section.getByText('Currently Living Together', { exact: true })
+        .locator('..').getByRole('combobox');
     await answer.selectOption('Yes');
     const saved = client.waitForResponse(response =>
         response.request().method() === 'POST' && new URL(response.url()).pathname === '/portal/lead/visa-assessment',
