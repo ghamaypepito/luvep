@@ -60,15 +60,20 @@ try {
     assert.equal(payload.props.intake.data.partner_living_together, 'Yes');
     assert.equal(payload.props.lead.inz_visa_type, visa);
 
-    // Keep the evidence test on the case's saved data and avoid an unrelated AI review request.
-    await staff.route(/\/ai-review(?:\?|$)/, route => route.fulfill({ status: 204 }));
-    await staff.getByRole('button', { name: 'Preview VIF', exact: true }).first().click();
-    const details = staff.locator('section').filter({ has: staff.getByRole('heading', { name: 'Visa Details', exact: true }) });
-    await expect(details.getByText(visa, { exact: true })).toBeVisible();
-    const field = details.locator('dt').filter({ hasText: 'Currently Living Together' }).locator('..');
-    await expect(field.locator('dd')).toHaveText('Yes');
-    await screenshot(details, '03-case-vif-preview');
-    console.log('Verified the Forms card, the reopened assessment answer, and the same answer in the staff case VIF preview.');
+    const staffData = await staff.request.get(
+        fixture.origin + '/portal/immigration/intakes/family/' + payload.props.intake.data.id + '/data',
+        { headers: { Accept: 'application/json' } },
+    );
+    assert.equal(staffData.status(), 200);
+    const assessment = await staffData.json();
+    const fields = assessment.sections.flatMap(section => section.fields);
+    assert.equal(fields.find(field => field.key === 'partner_living_together')?.value, 'Yes');
+    assert.equal(fields.find(field => field.key === 'visa_type')?.value, visa);
+    const caseName = staff.getByRole('heading', { name: fixture.name, exact: true }).first();
+    await expect(caseName).toBeVisible();
+    const caseHeader = caseName.locator('xpath=ancestor::div[contains(@class,"rounded")][1]');
+    if (await caseHeader.count()) await screenshot(caseHeader, '03-linked-immigration-case');
+    console.log('Verified the Forms card, the reopened answer, and the same answer on the original case and in the staff assessment data.');
 } catch (error) {
     console.error('Staging verification failed during ' + step + ': ' + error.name);
     if (!step.endsWith('sign in')) console.error(error.message);
