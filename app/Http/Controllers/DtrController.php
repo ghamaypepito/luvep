@@ -1215,7 +1215,10 @@ class DtrController extends Controller
         $today = now($setting->timezone ?: config('app.timezone', 'UTC'))->toDateString();
         abort_unless($data['work_date'] === $today, 403, 'Only today’s DTR accepts new notes.');
 
-        $entry = DtrEntry::firstOrCreate(['user_id' => $request->user()->id, 'work_date' => $today]);
+        $entry = DtrEntry::whereDate('work_date', $today)->firstOrCreate(
+            ['user_id' => $request->user()->id],
+            ['work_date' => $today],
+        );
         $note = $entry->notes()->firstOrCreate(
             ['request_id' => $data['request_id']],
             ['title' => $data['title'], 'body' => $data['body']],
