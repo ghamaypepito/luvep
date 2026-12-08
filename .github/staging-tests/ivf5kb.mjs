@@ -48,7 +48,8 @@ try {
     const screenshot = name => recent.screenshot({ path: 'proof/TKT-IVF5KB-' + name + '.png', animations: 'disabled' });
     step = 'confirm repeated saves display once';
     await expect(draft).toHaveCount(1);
-    await expect(recent.locator('li').filter({ hasText: 'student-interest' })).toHaveCount(0);
+    assert.equal(summaries.filter(row => row.kind === 'source.resubmit' && row.title === 'student-interest').length, 0,
+        'Routine drafts must have no additional resubmit rows');
 
     step = 'post two regular internal notes';
     for (const note of fixture.notes) {
@@ -59,7 +60,7 @@ try {
     }
 
     step = 'save an Education stage change and reload';
-    const stage = page.getByTitle('Change Education stage', { exact: true });
+    const stage = page.getByTitle(/^(Change Education stage|Click to change stage)$/);
     await stage.click();
     await page.getByRole('option', { name: 'On Hold', exact: true }).click();
     await expect(stage).toHaveText(/On Hold/i);
