@@ -1,0 +1,62 @@
+name: Verify Accommodation DTR notes on staging
+on:
+  push:
+    branches: [codex/staging-5hy0ec-dtr-notes-proof]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      DTR_QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Wait for the staging deployment and migration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 47960969214 --exit-status --interval 10
+      - name: Install browser runner
+        run: |
+          mkdir /tmp/dtr-qa-browser
+          cd /tmp/dtr-qa-browser
+          npm install --no-save --package-lock=false @playwright/test@1.59.1
+          npx playwright install --with-deps chromium
+          ln -s /tmp/dtr-qa-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify notes and capture screenshots
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          export DTR_QA_HASH
+          DTR_QA_HASH=$(sha256sum app/Http/Controllers/DtrController.php | cut -d ' ' -f 1)
+          run_fixture() {
+            ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+              "cd /var/www/epathways-staging && DTR_QA_MODE=$1 DTR_QA_RUN=$DTR_QA_RUN DTR_QA_HASH=$DTR_QA_HASH php" \
+              < .github/staging-tests/5hy0ec.php
+          }
+          cleanup() {
+            status=$?
+            rm -f -- "$fixture"
+            run_fixture cleanup || status=1
+            exit "$status"
+          }
+          trap cleanup EXIT
+          run_fixture setup > "$fixture"
+          mkdir proof
+          node .github/staging-tests/5hy0ec.mjs "$fixture"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 5hy0ec-dtr-notes-staging
+          path: proof/*.png
+          if-no-files-found: error
+          retention-days: 14
