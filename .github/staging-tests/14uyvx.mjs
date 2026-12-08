@@ -51,10 +51,12 @@ try {
             const row = await matching.boundingBox();
             const details = await panel.boundingBox();
             const scroll = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
-            const height = Math.min(details.y + details.height, row.y + row.height + 26) - top.y + 12;
+            const y = Math.max(0, top.y + scroll.y - 12);
+            const bottom = Math.min(details.y + details.height, row.y + row.height + 26) + scroll.y + 12;
             await page.screenshot({
                 path: 'proof/TKT-14UYVX-' + String(++screenshotIndex).padStart(2, '0') + '-' + preset.replace('_', '-') + '-' + card.toLowerCase().replaceAll(' ', '-') + '.png',
-                clip: { x: top.x + scroll.x, y: top.y + scroll.y, width: top.width, height },
+                fullPage: true,
+                clip: { x: top.x + scroll.x - 8, y, width: top.width + 16, height: bottom - y },
                 mask: [allRows.filter({ hasNotText: tenant.name })],
                 maskColor: '#e5e7eb',
                 animations: 'disabled',
