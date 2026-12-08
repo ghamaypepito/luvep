@@ -4,13 +4,17 @@ namespace App\Http\Controllers;
 
 use App\Models\Booking;
 use App\Models\Event;
+use App\Models\FamilyIntake;
 use App\Models\FacebookLiveSession;
 use App\Models\Lead;
 use App\Models\LeadDocument;
 use App\Models\LeadDocumentRequest;
+use App\Services\Immigration\CaseAssessmentDraft;
+use App\Services\Immigration\CaseChecklistService;
 use App\Services\LeadPhaseService;
 use App\Services\NewsFeedService;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -200,6 +204,9 @@ class LeadPortalController extends Controller
         $visaLabel = ($lead->inz_visa_type ?: null)
             ?? ($intake ? \App\Support\IntakeVisaTypeMap::label($intake::class) : null);
         $visaPct = $hasIntake ? \App\Support\AssessmentFormSchema::stats($intake, $type)['pct'] : null;
+        $partnerWorkerCase = ! $hasIntake && $lead->is_immigration_case
+            && CaseAssessmentDraft::isPartnerWorker(app(CaseChecklistService::class)->resolveVisaType($lead));
+        $startPartnerAssessment = $partnerWorkerCase && ! $lead->assessment_id;
         $cards[] = [
             'key' => 'visa',
             'title' => $visaLabel ? "Visa Assessment — {$visaLabel}" : 'Visa Assessment',
@@ -210,7 +217,9 @@ class LeadPortalController extends Controller
             'status' => $hasIntake ? "{$visaPct}% complete" : 'Get started',
             'href' => $hasIntake
                 ? '/portal/lead/visa-assessment'
-                : ($this->assessmentFormUrlFor($lead) ?? '/portal/lead/visa-assessment'),
+                : ($startPartnerAssessment ? route('portal.lead.partner-worker-assessment.start', [], false)
+                    : ((! $partnerWorkerCase ? $this->assessmentFormUrlFor($lead) : null) ?? '/portal/lead/visa-assessment')),
+            ...($startPartnerAssessment ? ['method' => 'post'] : []),
             'cta' => $hasIntake ? 'Open' : 'Take assessment',
         ];
 
@@ -247,6 +256,26 @@ class LeadPortalController extends Controller
         ]);
     }
 
+    public function startPartnerWorkerAssessment()
+    {
+        $lead = $this->resolveLeadOrLogout();
+        if (! $lead instanceof Lead) {
+            return $lead;
+        }
+
+        DB::transaction(function () use ($lead) {
+            $case = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
+            $visa = app(CaseChecklistService::class)->resolveVisaType($case);
+            abort_unless($case->is_immigration_case && CaseAssessmentDraft::isPartnerWorker($visa), 404);
+
+            if (! $case->assessment_id) {
+                app(CaseAssessmentDraft::class)->create($case, $visa, FamilyIntake::class);
+            }
+        });
+
+        return redirect()->route('portal.lead.visa-assessment');
+    }
+
     /**
      * Visa Information Form — the client generates the official VIF from their
      * completed assessment; it then becomes downloadable here and satisfies the
@@ -265,7 +294,7 @@ class LeadPortalController extends Controller
             $assessment = [
                 'type' => $type,
                 'values' => array_merge($this->assessmentValues($intake, $type), \App\Support\VifSupplement::values($intake, $type)),
-                'read_only_fields' => $intake instanceof \App\Models\ResidentIntake ? $intake->applicantReadOnlyFields() : [],
+                'read_only_fields' => $this->assessmentReadOnlyFields($intake, $lead),
                 'stats' => \App\Support\AssessmentFormSchema::stats($intake, $type),
                 'save_url' => '/portal/lead/visa-assessment',
             ];
@@ -315,6 +344,17 @@ class LeadPortalController extends Controller
         $type = $intake ? \App\Support\AssessmentFormSchema::typeForClass($intake::class) : null;
 
         return [$type, $type ? $intake : null];
+    }
+
+    private function assessmentReadOnlyFields($intake, Lead $lead): array
+    {
+        if ($intake instanceof \App\Models\ResidentIntake) {
+            return $intake->applicantReadOnlyFields();
+        }
+
+        return $intake instanceof FamilyIntake && $intake->visa_type === CaseAssessmentDraft::PARTNER_WORKER_VISA
+            && CaseAssessmentDraft::isPartnerWorker(app(CaseChecklistService::class)->resolveVisaType($lead))
+                ? ['applying_as', 'visa_type'] : [];
     }
 
     /** The intake's current values for the schema fields, shaped for form inputs. */
@@ -474,8 +514,7 @@ class LeadPortalController extends Controller
             $current = $intake->newQuery()->whereKey($intake->id)->lockForUpdate()->firstOrFail();
             $before = $this->vifContent($type, $current);
             $workCategory = $current->vif_answers['work_visa_category'] ?? null;
-            $values = $current instanceof \App\Models\ResidentIntake
-                ? \Illuminate\Support\Arr::except($data['field_values'], $current->applicantReadOnlyFields()) : $data['field_values'];
+            $values = \Illuminate\Support\Arr::except($data['field_values'], $this->assessmentReadOnlyFields($current, $lead));
             $allowed = array_flip(array_merge(\App\Support\AssessmentFormSchema::fields($type), \App\Support\VifSupplement::rootKeys($type), ['vif_answers']));
             $fillable = array_flip($current->getFillable());
             $casts = $current->getCasts();
