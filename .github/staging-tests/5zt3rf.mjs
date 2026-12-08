@@ -81,7 +81,7 @@ try {
         assert.notEqual(paths[0], paths[1]);
         for (const path of paths) {
             const pdf = await page.request.get(fixture.origin + path);
-            assert.ok(pdf.ok());
+            assert.ok(pdf.ok(), "Issued PDF download returned HTTP " + pdf.status());
             assert.equal((await pdf.body()).subarray(0, 5).toString(), '%PDF-');
         }
         await shot('05-both-agreements-issued');

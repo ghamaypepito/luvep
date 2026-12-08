@@ -150,6 +150,11 @@ try {
     check($approved['status'] === 'approved', 'Selected agreement did not become approved');
     check($mode === 'standard' ? $after['english_onshore_1000'] === $english : $after['consultancy_std_100'] === $standard, 'The other agreement was changed');
     $issued = $lead->documents()->findOrFail($approved['document_id']);
+    // The proof invokes approval as the deployment user. Grant the inherited web-server
+    // group access only to PDFs and the directory created for this synthetic lead.
+    $pdfPath = Storage::disk('local')->path($issued->file_path);
+    check(str_starts_with($issued->file_path, "lead-documents/{$lead->id}/")
+        && chmod(dirname($pdfPath), 02750) && chmod($pdfPath, 0640), 'Could not make the synthetic PDF readable by the web group');
     $pdf = Storage::disk('local')->get($issued->file_path);
     check(str_starts_with($pdf, '%PDF-') && $issued->size === strlen($pdf), 'Issued PDF was invalid');
     if ($mode === 'english') {
