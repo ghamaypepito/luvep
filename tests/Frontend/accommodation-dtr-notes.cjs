@@ -6,6 +6,7 @@ const { JSDOM } = require('jsdom');
 const { window } = new JSDOM('<div id="root"></div>', { url: 'https://portal.test' });
 global.window = window;
 global.document = window.document;
+Object.defineProperty(global, 'navigator', { value: window.navigator, configurable: true });
 global.IS_REACT_ACT_ENVIRONMENT = true;
 window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 window.HTMLDialogElement.prototype.close = function () { this.open = false; };
