@@ -1382,6 +1382,15 @@ class LeadController extends Controller
         }
 
         $viewer = auth()->user();
+        $educationStudentProfile = ($lead->is_student || filled($lead->education_stage))
+            && ($portalBase === '/portal/education' || ($portalBase === '/admin'
+                && ($viewer?->role === 'education' || request()->query('nav') === 'students')))
+            && SchoolWorkspaceController::canManage(request())
+            && LeadAccess::canView($viewer, $lead)
+            && \App\Models\SchoolWorkspaceRecord::available();
+        $profileEnrolments = $educationStudentProfile
+            ? app(SchoolWorkspaceController::class)->studentEnrolments($lead)
+            : null;
         $showRecentActivity = $viewer?->is_active && in_array($viewer->role, config('hr.internal_roles', []), true);
         $canDiscussLead = $showRecentActivity && \App\Support\LeadDiscussionAccess::staffCanDiscuss($viewer, $lead);
 
@@ -1699,6 +1708,7 @@ class LeadController extends Controller
 
         return inertia($page, [
             'portalBase' => $portalBase,
+            ...($profileEnrolments !== null ? ['studentEnrolmentProfile' => $profileEnrolments] : []),
             ...($portalBase === '/portal/immigration' && LeadDiscussionAccess::staffCanDiscuss(auth()->user(), $lead)
                 && Lead::inLeadPipeline()->whereKey($lead->id)->exists()
                 ? ['immigrationFollowUp' => [
