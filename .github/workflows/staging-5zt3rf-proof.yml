@@ -1,0 +1,69 @@
+name: Verify separate agreement approvals on staging
+on:
+  push:
+    branches: [codex/staging-5zt3rf-agreement-proof]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      PROFILE_QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+      PROFILE_QA_HASH: d74d25ef61b47484539fbce6d63f2f7e878bbf46ab173be486e133c0068144fa
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Wait for staging and the migration
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 47990875998 --exit-status --interval 10
+      - name: Install browser runner and isolated test inbox
+        run: |
+          mkdir /tmp/agreements-browser
+          cd /tmp/agreements-browser
+          npm install --no-save --package-lock=false @playwright/test@1.59.1
+          npx playwright install --with-deps chromium
+          ln -s /tmp/agreements-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+          docker run -d --rm --name agreement-mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.27.8
+          curl --retry 12 --retry-delay 1 --retry-all-errors --fail --silent --show-error http://127.0.0.1:8025/api/v1/messages >/dev/null
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify agreements, PDFs and captured approval mail
+        run: |
+          set -euo pipefail
+          umask 077
+          temp=$(mktemp -d)
+          fixture="$temp/fixture.json"
+          host="$STAGING_SSH_USER@$STAGING_SSH_HOST"
+          run_fixture() {
+            ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$host" "cd /var/www/epathways-staging && PROFILE_QA_MODE=$1 PROFILE_QA_RUN=$PROFILE_QA_RUN PROFILE_QA_HASH=$PROFILE_QA_HASH php" < .github/staging-tests/5zt3rf.php
+          }
+          cleanup() {
+            status=$?
+            run_fixture cleanup || status=1
+            rm -f -- "$fixture" "$temp/standard.json" "$temp/english.json"
+            rmdir "$temp"
+            exit "$status"
+          }
+          trap cleanup EXIT
+          run_fixture setup > "$fixture"
+          mkdir proof
+          node .github/staging-tests/5zt3rf.mjs "$fixture" initial
+          run_fixture standard > "$temp/standard.json"
+          node .github/staging-tests/5zt3rf.mjs "$fixture" standard
+          run_fixture english > "$temp/english.json"
+          python .github/staging-tests/5zt3rf-inbox.py "$fixture" "$temp/standard.json" "$temp/english.json"
+          node .github/staging-tests/5zt3rf.mjs "$fixture" final
+      - uses: actions/upload-artifact@v4
+        with:
+          name: 5zt3rf-staging-screenshots
+          path: proof/*.png
+          if-no-files-found: error
+          retention-days: 14
