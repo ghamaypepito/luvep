@@ -1,0 +1,35 @@
+name: Verify English pathway assignment
+on:
+  push:
+    branches: [codex/verify-5f9xbp-english-pathway]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: npm ci
+      - run: npm run build
+      - name: Verify pathway and student assignment on the server
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          php artisan test --filter='ClientPathwayTest|EducationLeadViewsTest|DepartmentStageTest|StudentCourseStartTest|EnglishStudentArchiveTest|StudentReferralNameTest'
+      - name: Verify the Add pathway form in Chromium
+        run: |
+          npx playwright install --with-deps chromium
+          node --test tests/browser/client-pathway.test.mjs
+          node tests/Frontend/client-pathway-menu.cjs
+          node tests/Frontend/education-leads.cjs
