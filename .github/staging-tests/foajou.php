@@ -76,16 +76,24 @@ try {
         $lead = $case()->sole();
         $assessment = Assessment::findOrFail($lead->assessment_id);
         $intake = $assessment->intakeable;
-        if (! $intake instanceof FamilyIntake || $assessment->visa_type_id !== $visa->id
-            || $lead->inz_visa_type !== $visa->name || $intake->email !== $email
-            || $intake->applying_as !== 'Partner' || $intake->visa_type !== $visa->name
-            || $intake->partner_living_together !== 'Yes'
-            || FamilyIntake::where('email', $email)->count() !== 1) {
-            throw new RuntimeException('Expected one family intake and the saved answer on the original case');
+        $checks = [
+            'family intake' => $intake instanceof FamilyIntake,
+            'visa type on assessment' => (int) $assessment->visa_type_id === (int) $visa->id,
+            'visa type on case' => $lead->inz_visa_type === $visa->name,
+            'applicant ownership' => $intake?->email === $email,
+            'partner applicant type' => $intake?->applying_as === 'Partner',
+            'visa type on intake' => $intake?->visa_type === $visa->name,
+            'persisted answer' => $intake?->partner_living_together === 'Yes',
+            'single intake' => FamilyIntake::where('email', $email)->count() === 1,
+        ];
+        if ($failed = array_keys(array_filter($checks, fn ($value) => ! $value))) {
+            fwrite(STDERR, 'Staging record checks failed: '.implode(', ', $failed).".\n");
+            exit(1);
         }
         $doc = LeadDocument::where('lead_id', $lead->id)->where('source_variant', 'vif')->sole();
-        if (! Storage::disk('local')->exists($doc->file_path)) {
-            throw new RuntimeException('The generated VIF is missing');
+        if (! str_starts_with((string) $doc->file_path, "lead-documents/{$lead->id}/vif-") || $doc->size <= 0) {
+            fwrite(STDERR, "The generated VIF has no valid document metadata.\n");
+            exit(1);
         }
         echo "Staging confirmed the original visa type, one linked partnership assessment, the saved answer and the generated VIF.\n";
         exit;

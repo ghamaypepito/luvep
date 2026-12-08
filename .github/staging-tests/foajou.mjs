@@ -47,6 +47,8 @@ try {
     await expect(client.getByText('Assessment saved', { exact: true })).toBeVisible();
     await client.reload();
     await expect(answer).toHaveValue('Yes');
+    const savedPage = JSON.parse(await client.locator('[data-page]').getAttribute('data-page'));
+    assert.equal(savedPage.props.vif.generated, true);
     await screenshot(section, '02-saved-partnership-assessment');
     await client.close();
 
