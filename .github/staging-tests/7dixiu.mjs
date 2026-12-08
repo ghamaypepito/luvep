@@ -11,7 +11,7 @@ page.setDefaultTimeout(14000);
 const profile = page.getByRole('region', { name: 'School enrolment', exact: true });
 const identity = page.getByRole('heading', { name: 'Taylor Student', exact: true });
 const stage = page.locator('button[title="Change Education stage"]');
-const screenshotPath = name => `proof/TKT-7DIXIU-${name}.png`;
+const screenshotPath = name => `proof/TKT-AR2G0N-${name}.png`;
 
 async function captureHeader(name) {
     await identity.scrollIntoViewIfNeeded();
@@ -81,6 +81,25 @@ try {
     await expect(stage).toHaveText('Started Course');
     await expect(profile).toContainText(fixture.programs[1]);
     await captureHeader('04-saved-updates');
+    step = 'edit and reload the referee through the existing student profile';
+    const informationTab = page.getByRole('button', { name: /^Profile information/ });
+    const personal = page.getByRole('heading', { name: '1. Personal Information' }).locator('../..');
+    await informationTab.click();
+    await expect(personal.getByText('Original test referee', { exact: true })).toBeVisible();
+    await personal.getByRole('button', { name: 'Edit', exact: true }).click();
+    const referral = personal.getByPlaceholder('Who referred them');
+    await expect(referral).toHaveValue('Original test referee');
+    await referral.fill('Updated test referee');
+    await personal.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(personal.getByText('Updated test referee', { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(profile).toContainText(fixture.programs[1]);
+    await expect(stage).toHaveText('Started Course');
+    await informationTab.click();
+    const savedReferral = personal.getByText('Updated test referee', { exact: true });
+    await expect(savedReferral).toBeVisible();
+    await savedReferral.locator('..').screenshot({ path: screenshotPath('05-saved-referee'), animations: 'disabled' });
+    console.log('Referee updated from Profile information and retained after reload.');
     console.log('Staging Education profile passed: linked enrolment shown at the top, changes retained after reload, and Education stage updated independently.');
 } catch (error) {
     console.error(`Staging profile check failed at ${step}: ${error.name}`);

@@ -20,11 +20,11 @@ if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseNa
     || ! preg_match('/^\d+-\d+$/D', $run ?: '')) {
     exit(1);
 }
-$email = "qa-7dixiu-staff-{$run}@example.test";
-$studentEmail = "qa-7dixiu-student-{$run}@example.test";
+$email = "qa-ar2g0n-staff-{$run}@example.test";
+$studentEmail = "qa-ar2g0n-student-{$run}@example.test";
 $staff = fn () => User::where('email', $email)->where('role', 'education');
 $student = fn () => Lead::where('email', $studentEmail);
-$slugs = ["qa-7dixiu-harbour-{$run}", "qa-7dixiu-summit-{$run}"];
+$slugs = ["qa-ar2g0n-harbour-{$run}", "qa-ar2g0n-summit-{$run}"];
 $schools = ['Harbour Business School (test)', 'Summit Institute (test)'];
 $programs = ['Master of Management (test)', 'Master of Applied Management (test)'];
 
@@ -63,6 +63,9 @@ try {
             || $record->data['ends_on'] !== '2026-11-04') {
             throw new RuntimeException('Unexpected saved enrolment');
         }
+        if ($lead->referral !== 'Updated test referee' || $lead->agent_id !== null) {
+            throw new RuntimeException('Unexpected saved referral or linked agent');
+        }
         echo "The same School Workspace record holds the updated school, programme and dates.\n";
         exit;
     }
@@ -78,7 +81,7 @@ try {
         ]));
         $lead = Lead::withoutEvents(fn () => Lead::create([
             'first_name' => 'Taylor', 'last_name' => 'Student', 'email' => $studentEmail,
-            'is_student' => true, 'education_stage' => 'School Enrolment',
+            'is_student' => true, 'education_stage' => 'School Enrolment', 'referral' => 'Original test referee',
         ]));
         $schoolIds = $programIds = [];
         foreach ($schools as $index => $name) {

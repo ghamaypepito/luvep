@@ -1,7 +1,7 @@
-name: Verify Education student enrolment profile on staging
+name: Verify Education student enrolment and referee on staging
 on:
   push:
-    branches: [codex/staging-7dixiu-profile-proof]
+    branches: [codex/staging-ar2g0n-profile-proof]
 permissions:
   contents: read
   actions: read
@@ -57,7 +57,7 @@ jobs:
           run_fixture verify
       - uses: actions/upload-artifact@v4
         with:
-          name: 7dixiu-profile-staging
+          name: ar2g0n-profile-staging
           path: proof/*.png
           if-no-files-found: error
           retention-days: 14
