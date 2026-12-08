@@ -232,6 +232,11 @@ class Lead extends Model
     }
 
     /** Consultancy-agreement verification status: pending | verified | approved | null. */
+    public function additionalConsultancyReviews(): HasMany
+    {
+        return $this->hasMany(AdditionalConsultancyReview::class);
+    }
+
     public function consultancyStatus(): ?string
     {
         $r = is_array($this->consultancy_review) ? $this->consultancy_review : [];
