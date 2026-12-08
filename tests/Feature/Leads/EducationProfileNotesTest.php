@@ -77,7 +77,7 @@ class EducationProfileNotesTest extends TestCase
     public function test_student_last_contact_uses_contact_events_and_auckland_dates(): void
     {
         $this->withoutVite();
-        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-10-04 00:30:00', 'Pacific/Auckland'));
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-10-03 11:30:00', 'UTC'));
         $this->actingAs(User::factory()->create(['role' => 'education']));
         $lead = Lead::create(['first_name' => 'Test', 'last_name' => 'Student', 'is_student' => true]);
         $path = "/portal/education/leads/{$lead->id}";
