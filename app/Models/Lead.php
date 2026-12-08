@@ -132,7 +132,7 @@ class Lead extends Model
      * dashboard + New Student modal. Stored on `english_assignee` /
      * `immigration_assignee`.
      */
-    public const ENGLISH_STAGE_ASSIGNEES = ['Paula', 'Frank', 'DIY'];
+    public const ENGLISH_STAGE_ASSIGNEES = ['Paula', 'Frank', 'DIY', 'Emma'];
 
     public const IMMIGRATION_STAGE_ASSIGNEES = ['Hendry', 'Tarun', 'Dev'];
 
