@@ -22,7 +22,7 @@ async function load(file, exportName = 'default') {
         alias: { '@': path.resolve('resources/js') },
         external: ['react', 'react-dom', 'react/jsx-runtime', '@inertiajs/react', 'lucide-react', 'sonner', '@dnd-kit/core', '@dnd-kit/utilities'],
         plugins: [{ name: 'unrelated-leaves', setup(build) {
-            build.onResolve({ filter: /[\\/]resources[\\/]js[\\/]components[\\/]/ }, args => ({ path: args.path, external: true }));
+            build.onResolve({ filter: /[\\/]resources[\\/]js[\\/]components[\\/]/ }, args => args.kind === 'entry-point' ? undefined : { path: args.path, external: true });
             build.onResolve({ filter: /[\\/]resources[\\/]js[\\/]lib[\\/]http/ }, args => ({ path: args.path, external: true }));
         } }],
     })).outputFiles[0].text;
@@ -161,5 +161,5 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
 
     await act(async () => root.unmount());
     dom.window.close();
-    console.log('Education leads: profile links, authoritative dates, stage interaction, agreement grouping and non-mutating decline display/filter passed.');
+    console.log('Education leads: profile links, authoritative dates, stage interaction, agreement grouping non-mutating decline display/filter, and student profile shortlist passed.');
 })().catch(async error => { console.error(error); await act(async () => root.unmount()); dom.window.close(); process.exitCode = 1; });
