@@ -31,7 +31,7 @@ jobs:
           npx playwright install --with-deps chromium
           ln -s /tmp/rkyarx-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
           docker run -d --rm --name rkyarx-mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.27.8
-          curl --retry 12 --retry-connrefused --fail --silent http://127.0.0.1:8025/api/v1/messages >/dev/null
+          curl --retry 12 --retry-delay 1 --retry-all-errors --fail --silent --show-error http://127.0.0.1:8025/api/v1/messages >/dev/null
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
