@@ -9,7 +9,7 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ timezoneId: 'Pacific/Auckland', locale: 'en-NZ', viewport: { width: 1680, height: 1050 } });
 page.setDefaultTimeout(15000);
 const table = page.getByRole('table').filter({ has: page.getByRole('columnheader', { name: 'Tutor', exact: true }) });
-const row = table.getByRole('row').filter({ has: page.getByRole('link', { name: fixture.name, exact: true }) });
+const row = table.getByRole('row').filter({ has: page.getByText(fixture.name, { exact: true }) });
 const form = page.getByRole('form', { name: 'English details' });
 const sessions = form.getByRole('spinbutton');
 const tutor = form.getByRole('combobox').nth(0);
