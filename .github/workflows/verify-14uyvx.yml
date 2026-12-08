@@ -1,0 +1,33 @@
+name: Verify TKT-14UYVX
+on:
+  push:
+    branches: [codex/verify-14uyvx-accommodation-reports]
+permissions:
+  contents: read
+jobs:
+  reports:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: cp .env.example .env && php artisan key:generate
+      - name: Weekly reports and accommodation workflow regression
+        run: php artisan test --filter='WeeklyTenancyActivityTest|AccommodationInsightsTest|WeeklyReportsTest|AccommodationMoveOutTest|AccommodationAgreementTenantLinkTest'
+      - name: Full PHP regression suite
+        run: php -d memory_limit=1G vendor/bin/phpunit
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: node tests/Frontend/accommodation-insights.cjs
+      - run: npm run build
