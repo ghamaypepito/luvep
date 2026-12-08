@@ -31,6 +31,31 @@ class ProposedShortlistTest extends TestCase
         $this->assertFalse($lead->proposals()->exists(), 'inline edit must not create a proposal version');
     }
 
+    public function test_student_profile_header_uses_only_saved_shortlist_titles_in_order(): void
+    {
+        $this->withoutVite();
+        $this->actingAs(User::factory()->create(['role' => 'education']));
+        $programs = [];
+        foreach (['Graduate Diploma in Teaching', 'Master of Management', 'Other Catalogue Program'] as $index => $title) {
+            $programs[] = Program::create([
+                'title' => $title, 'slug' => 'profile-program-'.$index, 'level' => '7',
+                'location' => 'Auckland', 'category' => 'bachelors', 'status' => 'published',
+            ]);
+        }
+        $lead = Lead::create([
+            'first_name' => 'Shortlist', 'last_name' => 'Student', 'is_student' => true,
+            'education_stage' => 'Started Course', 'student_school' => 'Enrolled School',
+            'proposed_program_ids' => [$programs[1]->id, $programs[0]->id],
+        ]);
+        $url = "/portal/education/leads/{$lead->id}?nav=students";
+        $overview = $this->get($url)->assertOk()->inertiaProps()['overview'];
+        $this->assertSame(['Master of Management', 'Graduate Diploma in Teaching'], array_column($overview['programs']['titles'], 'title'));
+
+        $lead->updateQuietly(['proposed_program_ids' => null]);
+        $overview = $this->get($url)->assertOk()->inertiaProps()['overview'];
+        $this->assertSame([], $overview['programs']['titles']);
+    }
+
     public function test_removing_the_chosen_program_clears_the_selection(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'admin']));
