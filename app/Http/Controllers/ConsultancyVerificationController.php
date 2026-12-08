@@ -132,7 +132,9 @@ class ConsultancyVerificationController extends Controller
                 'review_key' => $reviewKey,
                 'delete_token' => $this->canDeleteDraft($review) ? hash('sha256', json_encode($review, JSON_THROW_ON_ERROR)) : null,
                 'document' => $document,
-                'preview_url' => "/consultancy-verification/{$l->id}/preview?review={$reviewKey}",
+                'preview_url' => $status === 'approved' && $document
+                    ? $document['view_url']
+                    : "/consultancy-verification/{$l->id}/preview?review={$reviewKey}",
                 'lead_id' => $l->lead_id,
                 'name' => trim("{$l->first_name} {$l->last_name}") ?: '—',
                 'initials' => $this->initials("{$l->first_name} {$l->last_name}"),
