@@ -24,11 +24,12 @@ if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseNa
 $email = "qa-foajou-applicant-{$run}@example.test";
 $staffEmail = "qa-foajou-manager-{$run}@example.test";
 $name = 'Partner Assessment QA';
+$qaVisaCode = 'QAFO-'.$run;
 $case = fn () => Lead::where('email', $email)->where('first_name', 'Partner')->where('last_name', 'Assessment QA');
 
 try {
     if ($mode === 'cleanup') {
-        $paths = DB::transaction(function () use ($case, $email, $staffEmail) {
+        $paths = DB::transaction(function () use ($case, $email, $staffEmail, $qaVisaCode) {
             $paths = [];
             if ($lead = $case()->first()) {
                 $assessment = Assessment::find($lead->assessment_id);
@@ -52,6 +53,11 @@ try {
                 DB::table('sessions')->where('user_id', $account->id)->delete();
             }
 
+            $temporaryVisa = VisaType::where('code', $qaVisaCode)->where('active', false)->first();
+            if ($temporaryVisa && ! Assessment::where('visa_type_id', $temporaryVisa->id)->exists()) {
+                $temporaryVisa->forceDeleteQuietly();
+            }
+
             return $paths;
         });
         Storage::disk('local')->delete($paths);
@@ -61,9 +67,12 @@ try {
     if (! hash_equals(getenv('PARTNER_QA_HASH') ?: '', hash_file('sha256', 'app/Http/Controllers/LeadPortalController.php'))) {
         throw new RuntimeException('Expected staging assessment build');
     }
-    $visa = VisaType::where('name', CaseAssessmentDraft::PARTNER_WORKER_VISA)->sole();
+    $visa = VisaType::where('name', CaseAssessmentDraft::PARTNER_WORKER_VISA)->first();
 
     if ($mode === 'verify') {
+        if (! $visa) {
+            throw new RuntimeException('Expected the visa catalogue entry for this synthetic case');
+        }
         $lead = $case()->sole();
         $assessment = Assessment::findOrFail($lead->assessment_id);
         $intake = $assessment->intakeable;
@@ -88,6 +97,14 @@ try {
     }
     $password = Str::random(56);
     $staffPassword = Str::random(56);
+    if (! $visa) {
+        // Only the synthetic case needs this catalogue entry on the staging copy.
+        $visa = VisaType::createQuietly([
+            'code' => $qaVisaCode, 'name' => CaseAssessmentDraft::PARTNER_WORKER_VISA,
+            'category' => 'Work', 'active' => false,
+        ]);
+        fwrite(STDERR, "Using a temporary inactive visa catalogue entry for the synthetic staging case.\n");
+    }
     $caseId = DB::transaction(function () use ($email, $staffEmail, $password, $staffPassword, $visa) {
         $lead = Lead::withoutEvents(fn () => Lead::create([
             'first_name' => 'Partner', 'last_name' => 'Assessment QA', 'email' => $email,
