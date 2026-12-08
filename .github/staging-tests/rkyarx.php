@@ -1,7 +1,7 @@
 <?php
 use App\Models\{Lead, Program, School, SchoolWorkspaceRecord, User};
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\{Artisan, DB, Schema};
+use Illuminate\Support\Facades\{Artisan, DB, Mail, Schema};
 use Illuminate\Support\Str;
 
 require 'vendor/autoload.php';
@@ -88,11 +88,6 @@ try {
     if (! in_array($mode, ['first', 'repeat'], true)) {
         throw new RuntimeException('Unknown test mode');
     }
-    $port = filter_var(getenv('PROFILE_QA_SMTP_PORT'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1024, 'max_range' => 65535]]);
-    if (! $port) {
-        throw new RuntimeException('Test SMTP port is missing');
-    }
-
     $lead = $student()->sole();
     $record = SchoolWorkspaceRecord::where('lead_id', $lead->id)->where('created_by', $staff()->sole()->id)->sole();
     if ($lead->education_stage !== 'Started Course' || $record->data['ends_on'] !== $endsOn) {
@@ -104,7 +99,7 @@ try {
         'education.course_completion_reminders.enabled' => true,
         'education.course_completion_reminders.recipients' => $recipientList,
         'mail.default' => 'rkyarx_test',
-        'mail.mailers.rkyarx_test' => ['transport' => 'smtp', 'scheme' => 'smtp', 'host' => '127.0.0.1', 'port' => $port, 'timeout' => 10],
+        'mail.mailers.rkyarx_test' => ['transport' => 'array'],
         'mail.from' => ['address' => 'education.qa@example.test', 'name' => 'Education Staging QA'],
         'services.contact.reply_to' => null,
     ]);
@@ -119,7 +114,11 @@ try {
         || $claims->whereNotNull('sent_at')->whereIn('recipient', $recipientList)->count() !== count($recipientList)) {
         throw new RuntimeException('Unexpected reminder result');
     }
-    echo $mode === 'first' ? "First run accepted three test emails.\n" : "Repeat run accepted zero emails. Three delivery records remain.\n";
+    $captured = Mail::mailer('rkyarx_test')->getSymfonyTransport()->messages();
+    if ($captured->count() !== count($recipientList) - $countBefore) {
+        throw new RuntimeException('Unexpected captured email count');
+    }
+    echo json_encode($captured->map(fn ($message) => $message->getOriginalMessage()->toString())->values()->all(), JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
     fwrite(STDERR, "Staging QA failed ($mode): ".$error::class.' '.$error->getMessage()."\n");
     exit(1);
