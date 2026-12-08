@@ -4,7 +4,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [codex/integrate-final-handover]
+    branches: [codex/verify-7dixiu-student-profile]
 
 permissions:
   contents: read
@@ -32,6 +32,10 @@ jobs:
         run: |
           cp .env.example .env
           php artisan key:generate
+      - name: Verify student enrolments, school workspace and stages
+        run: |
+          php -d memory_limit=1G vendor/bin/phpunit tests/Feature/Schools tests/Feature/Education tests/Feature/Immigration/StudentHandoffConsistencyTest.php
+          node tests/Frontend/education-parallel-stages.cjs
       - name: Run complete regression suite
         run: php -d memory_limit=1G vendor/bin/phpunit
       - name: Verify workspace interactions and installation
