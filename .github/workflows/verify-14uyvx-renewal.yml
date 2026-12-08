@@ -1,0 +1,19 @@
+name: Verify reports with staging renewal workflow
+on:
+  push:
+    branches: [codex/verify-14uyvx-renewal-integration]
+permissions:
+  contents: read
+jobs:
+  renewal:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: cp .env.example .env && php artisan key:generate
+      - run: php artisan test --filter='test_renewal_links_the_form_and_files_the_signed_agreement_on_the_existing_tenant|WeeklyTenancyActivityTest'

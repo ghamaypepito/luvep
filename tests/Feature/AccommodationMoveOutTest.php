@@ -185,6 +185,8 @@ class AccommodationMoveOutTest extends TestCase
 
     public function test_renewal_links_the_form_and_files_the_signed_agreement_on_the_existing_tenant(): void
     {
+        $this->withoutVite();
+        $this->travelTo(Carbon::parse('2026-12-07T02:00:00Z'));
         Event::fake([MessageSent::class]);
         Storage::fake('tenant_private');
         Storage::fake('local');
@@ -239,6 +241,8 @@ class AccommodationMoveOutTest extends TestCase
         $this->get($dashboard)->assertInertia(fn (AssertableInertia $page) => $page->where('pendingRenewals', 1));
         $this->get($pending)->assertInertia(fn (AssertableInertia $page) => $page->has('records.data', 1)
             ->where('records.data.0.tenantId', $tenant->id)->where('records.data.0.renewalFormId', $form->id));
+        $report = '/portal/accommodation/reports';
+        $this->get($report)->assertInertia(fn (AssertableInertia $page) => $page->has('tenancyActivity.renewals', 0));
         $signed = fn () => ['reference' => 'Renewal 2027', 'files' => [1 => UploadedFile::fake()->create('renewal.pdf', 1, 'application/pdf')]];
         $this->action($record, 'complete_renewal', $signed())->assertInvalid(['action']);
         $this->post('/portal/accommodation/tenants/'.$tenant->id.'/renew', [
@@ -252,6 +256,11 @@ class AccommodationMoveOutTest extends TestCase
         $this->assertSame('tenancy_agreement', $document->category);
         $this->assertSame($staff->id, $document->uploaded_by);
         Storage::disk('tenant_private')->assertExists($document->path);
+        $this->get($report)->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('tenancyActivity.renewals', 1)
+            ->where('tenancyActivity.renewals.0.tenant', $tenant->display_name)
+            ->where('tenancyActivity.renewals.0.date', '2026-12-07')
+            ->where('tenancyActivity.renewals.0.tenant_url', route('portal.accommodation.tenants.show', $tenant)));
         $this->action($record, 'complete_renewal', $signed())->assertInvalid(['action']);
         $this->assertSame(1, $tenant->documents()->count());
         $this->get($dashboard)->assertInertia(fn (AssertableInertia $page) => $page->where('pendingRenewals', 0));
