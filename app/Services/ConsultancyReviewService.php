@@ -204,7 +204,7 @@ class ConsultancyReviewService
             $review['source_document_id'] = $sourceDocumentId;
         }
 
-        return DB::transaction(function () use ($lead, $review, $sourceDocumentId) {
+        $saved = DB::transaction(function () use ($lead, $review, $sourceDocumentId) {
             $current = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
             $previous = $current->consultancy_review;
             if ($sourceDocumentId !== null && self::reviews($current)->contains(fn ($entry) =>
@@ -223,6 +223,12 @@ class ConsultancyReviewService
 
             return $review;
         });
+
+        if ($saved !== null) {
+            $lead->forceFill(['consultancy_review' => $saved])->syncOriginalAttribute('consultancy_review');
+        }
+
+        return $saved;
     }
 
     public static function key(array $review): string

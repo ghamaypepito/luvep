@@ -8,6 +8,9 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (Schema::hasTable('additional_consultancy_reviews')) {
+            return;
+        }
         Schema::create('additional_consultancy_reviews', function (Blueprint $table) {
             $table->id();
             $table->foreignId('lead_id')->constrained()->cascadeOnDelete();
@@ -19,6 +22,6 @@ return new class extends Migration
 
     public function down(): void
     {
-        Schema::dropIfExists('additional_consultancy_reviews');
+        // Keep agreement history available when rolling back application code.
     }
 };
