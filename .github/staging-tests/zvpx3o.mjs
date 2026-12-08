@@ -46,7 +46,7 @@ try {
     await form.getByLabel('Start time', { exact: true }).fill('10:00');
     await form.getByLabel('End time', { exact: true }).fill('14:30');
     await form.locator('summary').click();
-    for (const name of [/29 Vazey Way/i, /31 Vazey Way/i]) {
+    for (const name of [/29 Vazey Way \(staging test\)/i, /31 Vazey Way \(staging test\)/i]) {
         await form.getByRole('checkbox', { name }).check();
     }
     await expect(form.locator('summary')).toContainText('2 properties selected');
