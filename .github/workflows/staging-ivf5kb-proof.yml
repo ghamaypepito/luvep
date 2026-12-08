@@ -53,7 +53,7 @@ jobs:
           trap cleanup EXIT
           run_fixture setup > "$fixture"
           mkdir proof
-          node .github/staging-tests/ivf5kb.mjs "$fixture"
+          node .github/staging-tests/ivf5kb.mjs "$fixture" || { run_fixture inspect; exit 1; }
           run_fixture verify
       - uses: actions/upload-artifact@v4
         with:

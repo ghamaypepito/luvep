@@ -38,11 +38,17 @@ try {
     await expect(page.getByRole('heading', { name: fixture.name, exact: true })).toBeVisible();
 
     const recent = page.getByRole('region', { name: 'Recent Activity' });
-    const draft = recent.getByText('Student visa draft saved', { exact: true });
+    await expect(recent).toBeVisible();
+    const draft = recent.locator('li').filter({ hasText: 'Student visa draft saved' });
+    const activity = await page.locator('[data-page]').getAttribute('data-page');
+    const summaries = JSON.parse(activity).props.activity ?? [];
+    console.log('Rendered feed entries: ' + await recent.locator('li').count()
+        + '; server draft rows: ' + summaries.filter(row => row.title === 'Student visa draft saved').length
+        + '; server legacy draft rows: ' + summaries.filter(row => row.title === 'student-interest').length);
     const screenshot = name => recent.screenshot({ path: 'proof/TKT-IVF5KB-' + name + '.png', animations: 'disabled' });
     step = 'confirm repeated saves display once';
     await expect(draft).toHaveCount(1);
-    await expect(recent.getByText('student-interest', { exact: true })).toHaveCount(0);
+    await expect(recent.locator('li').filter({ hasText: 'student-interest' })).toHaveCount(0);
 
     step = 'post two regular internal notes';
     for (const note of fixture.notes) {

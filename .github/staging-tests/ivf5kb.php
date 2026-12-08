@@ -46,12 +46,17 @@ try {
         throw new RuntimeException('Expected staging build is required');
     }
 
-    if ($mode === 'verify') {
+    if (in_array($mode, ['inspect', 'verify'], true)) {
         $lead = $student()->sole();
         $audit = ActivityLog::where('action', 'lead.resubmitted')
             ->where('properties->subject_id', $lead->id)
             ->where('properties->form_type', 'student-interest')->get();
 
+        echo 'Storage draft audit rows: '.$audit->count().', with profile backfills: '
+            .$audit->filter(fn ($log) => ! empty($log->properties['backfilled']))->count().".\n";
+        if ($mode === 'inspect') {
+            exit;
+        }
         if ($audit->count() !== 4 || $audit->contains(fn ($log) => $log->properties['backfilled'] !== [])
             || $lead->education_stage !== 'On Hold' || ($lead->ai_analysis['school_name'] ?? null) !== 'Example School'
             || LeadNote::where('lead_id', $lead->id)->whereIn('body', $notes)->count() !== 2) {
