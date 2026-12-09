@@ -126,6 +126,7 @@ class AccommodationController extends Controller
                     'cold' => (clone $applications)->where('form_type', 'cold')->count(),
                 ],
                 'viewingTotal' => $this->viewingBookings()->count() + AccommodationViewingSlot::whereHas('attendees')->count(),
+                'pendingRenewals' => \App\Models\AccommodationMoveOut::pendingRenewals()->count(),
                 'recentProperties' => Property::with('images')->latest()->take(5)->get(),
                 'recentApplications' => $applications->latest()->take(5)->get(),
             ]);

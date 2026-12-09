@@ -270,6 +270,10 @@ Route::middleware('throttle:30,1')->group(function () {
     // onboarding record. Submissions feed the Forms → Pre-Tenancy list.
     Route::get('/apply/pre-tenancy', [\App\Http\Controllers\PreTenancyFormController::class, 'general'])->name('pre-tenancy.general');
     Route::post('/apply/pre-tenancy', [\App\Http\Controllers\PreTenancyFormController::class, 'storeGeneral'])->name('pre-tenancy.general.store');
+    Route::get('/apply/tenancy-renewal/{token}', [\App\Http\Controllers\PreTenancyFormController::class, 'renewal'])
+        ->where('token', '[A-Za-z0-9]{64}')->name('pre-tenancy.renewal');
+    Route::post('/apply/tenancy-renewal/{token}', [\App\Http\Controllers\PreTenancyFormController::class, 'storeRenewal'])
+        ->where('token', '[A-Za-z0-9]{64}')->name('pre-tenancy.renewal.store');
 
     // Tokenised accommodation-agreement e-signing (emailed link). The signing
     // token is the bearer credential, like the immigration tracker signing.
