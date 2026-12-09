@@ -24,11 +24,13 @@ export default function EmployerClientDashboard({ employer, jobChecks, stages })
                     <div className="flex justify-between gap-3"><span className="font-semibold">{job.role_title}</span><span>{stages[job.stage]}</span></div>
                     {job.engagement && <div className="flex flex-wrap items-center gap-4 font-semibold text-teal-800">
                         <a href={`${documentsUrl(job.engagement.id)}/agreement`} target="_blank" rel="noreferrer" className="underline">Review agreement</a>
-                        <a href={`${documentsUrl(job.engagement.id)}/invoice`} target="_blank" rel="noreferrer" className="underline">View invoice</a>
+                        {job.engagement.invoice_document_id && <a href={`${documentsUrl(job.engagement.id)}/invoice`} target="_blank" rel="noreferrer" className="underline">View invoice</a>}
                         {job.engagement.signed_at
                             ? <a href={`${documentsUrl(job.engagement.id)}/signed`} target="_blank" rel="noreferrer" className="underline">View signed agreement</a>
                             : <button type="button" className="rounded-lg bg-teal-800 px-3 py-2 text-white" onClick={() => setSigning(job.engagement.id)}>Sign agreement</button>}
                     </div>}
+                    {job.standalone_invoice && <a href={`/portal/employer/invoices/${job.standalone_invoice.id}`} target="_blank" rel="noreferrer"
+                        className="font-semibold text-teal-800 underline">View invoice {job.standalone_invoice.number}</a>}
                 </li>)}
             </ul> : <p className="text-sm text-gray-600">No Job Checks on file.</p>}
             <EmployerPagination collection={jobChecks} />

@@ -13,11 +13,35 @@ global.IS_REACT_ACT_ENVIRONMENT = true;
 const React = require('react');
 const { createRoot } = require('react-dom/client');
 const requests = [];
+const composerDrafts = new Map();
+const composerJob = { id: 15, employer: { id: 2, legal_name: 'Example Employer' }, role_title: 'Cook' };
+const axios = {
+    async get(url) {
+        if (url.endsWith('/jobs')) return { data: [composerJob] };
+        if (url.endsWith('/review')) return { data: {
+            recipient: 'employer@example.test', subject: 'Job Check document', attachments: ['PDF'],
+            totals: { total_cents: 20000 }, token: 'reviewed',
+        } };
+        return { data: { draft: composerDrafts.get(url) } };
+    },
+    async put(url, data) {
+        requests.push({ method: 'put', url, data });
+        composerDrafts.set(url, { settings: data, revision: 'saved-revision' });
+        return { data: { revision: 'saved-revision', invoiceNumber: 'EINV-000001' } };
+    },
+    async post(url, data) {
+        requests.push({ method: 'post', url, data });
+        return { data: new Blob(['%PDF-'], { type: 'application/pdf' }) };
+    },
+};
+dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+dom.window.HTMLDialogElement.prototype.close = function () { this.open = false; };
 const inertia = {
     Head: () => null,
     usePage: () => ({ props: {} }),
     Link: ({ href, children }) => React.createElement('a', { href }, children),
     router: {
+        reload: () => {},
         get: (url, data) => requests.push({ method: 'get', url, data }),
         post: (url, data, options) => { requests.push({ method: 'post', url, data }); options?.onFinish?.(); },
     },
@@ -37,11 +61,14 @@ function load(page) {
     const file = path.resolve('resources/js/pages/portal/immigration', `${page}.jsx`);
     const compiled = buildSync({
         entryPoints: [file], bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic',
-        external: ['react', 'react/jsx-runtime', '@inertiajs/react'],
+        external: ['react', 'react/jsx-runtime', '@inertiajs/react', 'axios', './PdfDocumentPreview'],
     }).outputFiles[0].text;
     const loaded = new Module(file, module);
     loaded.paths = module.paths;
-    loaded.require = name => name === '@inertiajs/react' ? inertia : module.require(name);
+    loaded.require = name => ({
+        '@inertiajs/react': inertia, axios,
+        './PdfDocumentPreview': ({ title, url }) => React.createElement('section', { 'aria-label': title, 'data-preview-url': url }),
+    }[name] ?? module.require(name));
     loaded._compile(compiled, file);
     return loaded.exports.default;
 }
@@ -53,7 +80,7 @@ const root = createRoot(document.getElementById('root'));
 
 function field(name) {
     return [...document.querySelectorAll('label')]
-        .find(label => label.firstElementChild.textContent === name)
+        .find(label => (label.firstChild.nodeType === 3 ? label.firstChild.textContent : label.firstElementChild.textContent) === name)
         ?.querySelector('input, select');
 }
 
@@ -185,7 +212,7 @@ async function render(props, Component = JobChecks) {
     await change('Employer stage', 'endorsed');
     await submit('Add employer');
     assert.equal(requests.pop().data.stage, 'endorsed');
-    const employerView = signed_at => ({ employer, stages, jobChecks: { data: [{ ...jobCheck, engagement: { id: 4, signed_at } }] } });
+    const employerView = signed_at => ({ employer, stages, jobChecks: { data: [{ ...jobCheck, engagement: { id: 4, signed_at, invoice_document_id: 6 } }] } });
     await render(employerView(null), EmployerDashboard);
     assert.match(document.body.textContent, /Sign agreement/);
     assert.equal(document.querySelector('a[href="/portal/employer/engagements/4/invoice"]').textContent, 'View invoice');
@@ -193,9 +220,43 @@ async function render(props, Component = JobChecks) {
     assert.equal(document.querySelector('a[href="/portal/employer/engagements/4/signed"]').textContent, 'View signed agreement');
     for (const [documentType, action] of [['engagement', 'New engagement'], ['invoice', 'New invoice']]) {
         const before = requests.length;
-        await render({ section: documentType, categories: {}, documents: { data: [] } }, DocumentIndex);
-        const entry = [...document.querySelectorAll('a')].find(link => link.textContent === action);
-        assert.equal(entry?.getAttribute('href'), `${workspace}/job-checks?document=${documentType}`);
+        const composerProps = {
+            section: documentType, categories: {}, documents: { data: [] },
+            dates: { issued_date: '2026-12-09', due_date: '2026-12-16' },
+            advisers: [{ id: 7, name: 'Example Adviser', iaa_licence_number: '12345' }],
+        };
+        await render(composerProps, DocumentIndex);
+        const click = async label => {
+            const button = [...document.querySelectorAll('button')].find(item => item.textContent === label);
+            assert.ok(button, label + ' button exists');
+            await React.act(async () => button.click());
+        };
+        const composerHeading = documentType === 'engagement' ? 'New engagement documents' : action;
+        await click(action);
+        assert.equal(document.querySelector('dialog[open] h2').textContent, composerHeading);
+        assert.equal(document.querySelector('dialog fieldset').disabled, true);
+        assert.ok(field(documentType === 'invoice' ? 'Invoice date' : 'Signing adviser'));
+        await React.act(async () => new Promise(resolve => setTimeout(resolve, 240)));
+        await click('Example EmployerCook');
+        assert.equal(requests.length, before, 'Opening a composer should send no write request');
+        if (documentType === 'invoice') await change('Unit price (NZD)', '200');
+        else await change('Professional fee (NZD)', '200');
+        await click(documentType === 'invoice' ? 'Generate invoice' : 'Generate');
+        assert.match(document.querySelector('[aria-label$="PDF preview"]').dataset.previewUrl, /^blob:/);
+        assert.equal(requests.pop().url, `${workspace}/composer/${documentType}/15/preview`);
+        await click('Save as Draft');
+        assert.equal(requests.pop().method, 'put');
+        await click('Close');
+        assert.equal(document.querySelector('dialog'), null);
+        await render({ ...composerProps, drafts: { data: [{ id: 5, job_check: composerJob }] } }, DocumentIndex);
+        await click('Open draft');
+        assert.equal(field(documentType === 'invoice' ? 'Unit price (NZD)' : 'Professional fee (NZD)').value, '200');
+        await click('Verify & Email');
+        assert.match(document.querySelector('dialog').textContent, /employer@example\.test/);
+        assert.equal(requests.length, before, 'Review must send no email');
+        await click('Send email');
+        assert.deepEqual(requests.pop(), { method: 'post', url: `${workspace}/composer/${documentType}/15/send`, data: { token: 'reviewed' } });
+        assert.equal(document.querySelector('dialog'), null);
 
         await render({ documentType, cases: { data: [] }, employers: [], staff: [], stages, search: '' });
         assert.match(document.body.textContent, /No eligible Job Checks match/);
@@ -244,7 +305,7 @@ async function render(props, Component = JobChecks) {
     const employerIndex = nav.findIndex(item => item.name === 'Employer');
     assert.equal(nav[employerIndex - 1].name, 'Case');
     assert.equal(nav[employerIndex + 1].name, 'Students');
-    assert.deepEqual(nav[employerIndex].children.map(item => item.name), ['List of Employers', 'Job Checks', 'Engagement', 'Invoice', 'INZ Forms']);
+    assert.deepEqual(nav[employerIndex].children.map(item => item.name), ['List of Employers', 'Engagement', 'Invoice', 'INZ Forms']);
     role = 'lead';
     await render({}, Layout);
     assert.equal(nav.some(item => item.name === 'Employer'), false);

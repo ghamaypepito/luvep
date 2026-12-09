@@ -48,6 +48,11 @@ class ImmigrationJobCheck extends Model
         return $this->hasMany(ImmigrationEmployerEngagement::class, 'job_check_id');
     }
 
+    public function documentDrafts(): HasMany
+    {
+        return $this->hasMany(ImmigrationEmployerDocumentDraft::class, 'job_check_id');
+    }
+
     public function assignee(): BelongsTo
     {
         return $this->belongsTo(User::class, 'assigned_to');

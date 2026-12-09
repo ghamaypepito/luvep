@@ -18,15 +18,23 @@
     </table>
     <table class="rows">
         <tr><th>Item</th><th>Description</th><th class="money">Quantity</th><th class="money">Price</th><th class="money">Amount NZD</th></tr>
-        @foreach ([
-            ['Service fee', 'Consulting and service fee for the Job Check application, including eligibility assessment, document review, advice and lodgement', 'professional_fee_cents'],
-            ['INZ disbursement', 'Job Check application fee', 'inz_fee_cents'],
-            ['Advertisement', 'Job vacancy advertising', 'advertising_fee_cents'],
-        ] as [$label, $description, $key])
-        <tr><td>{{ $label }}</td><td>{{ $description }}</td><td class="money">1</td>
-            <td class="money">&#36;{{ number_format($record['pricing'][$key] / 100, 2) }}</td>
-            <td class="money">&#36;{{ number_format($record['pricing'][$key] / 100, 2) }}</td></tr>
-        @endforeach
+        @if (isset($record['items']))
+            @foreach ($record['items'] as $item)
+            <tr><td colspan="2">{{ $item['description'] }}</td><td class="money">{{ $item['quantity'] }}</td>
+                <td class="money">&#36;{{ number_format($item['unit_cents'] / 100, 2) }}</td>
+                <td class="money">&#36;{{ number_format($item['quantity'] * $item['unit_cents'] / 100, 2) }}</td></tr>
+            @endforeach
+        @else
+            @foreach ([
+                ['Service fee', 'Consulting and service fee for the Job Check application, including eligibility assessment, document review, advice and lodgement', 'professional_fee_cents'],
+                ['INZ disbursement', 'Job Check application fee', 'inz_fee_cents'],
+                ['Advertisement', 'Job vacancy advertising', 'advertising_fee_cents'],
+            ] as [$label, $description, $key])
+            <tr><td>{{ $label }}</td><td>{{ $description }}</td><td class="money">1</td>
+                <td class="money">&#36;{{ number_format($record['pricing'][$key] / 100, 2) }}</td>
+                <td class="money">&#36;{{ number_format($record['pricing'][$key] / 100, 2) }}</td></tr>
+            @endforeach
+        @endif
         <tr><td colspan="4" class="money">Subtotal</td><td class="money">&#36;{{ number_format($record['totals']['subtotal_cents'] / 100, 2) }}</td></tr>
         <tr><td colspan="4" class="money">GST</td><td class="money">&#36;{{ number_format($record['totals']['gst_cents'] / 100, 2) }}</td></tr>
         <tr class="total"><td colspan="4" class="money">Total due</td><td class="money">&#36;{{ number_format($record['totals']['total_cents'] / 100, 2) }}</td></tr>

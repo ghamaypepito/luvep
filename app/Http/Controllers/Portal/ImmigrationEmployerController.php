@@ -7,14 +7,17 @@ use App\Mail\EmployerEngagementDocumentsMail;
 use App\Models\ActivityLog;
 use App\Models\ImmigrationEmployer;
 use App\Models\ImmigrationEmployerDocument;
+use App\Models\ImmigrationEmployerDocumentDraft;
 use App\Models\ImmigrationJobCheck;
 use App\Models\User;
+use App\Models\VisaType;
 use App\Services\Immigration\EmployerEngagementDocuments;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -186,6 +189,18 @@ class ImmigrationEmployerController extends Controller
                 ->with(['employer:id,legal_name', 'jobCheck:id,role_title'])
                 ->latest('id')->paginate(25),
             'categories' => ImmigrationEmployerDocument::CATEGORIES,
+            'drafts' => $section === 'inz-forms' ? [] : ImmigrationEmployerDocumentDraft::query()
+                ->where('kind', $section)->whereNull('sent_at')
+                ->whereIn('job_check_id', $this->composerJobs($user)->select('id'))
+                ->with(['jobCheck:id,employer_id,role_title', 'jobCheck.employer:id,legal_name'])
+                ->latest('updated_at')->paginate(25, ['id', 'job_check_id'], 'draft_page')->withQueryString(),
+            'advisers' => $section === 'engagement' ? $this->assignableStaff()->whereNotNull('iaa_licence_number')
+                ->whereDate('iaa_licence_expiry', '>', now()->toDateString())->orderBy('name')
+                ->get(['id', 'name', 'iaa_licence_number']) : [],
+            'dates' => [
+                'issued_date' => now('Pacific/Auckland')->toDateString(),
+                'due_date' => now('Pacific/Auckland')->addDays(7)->toDateString(),
+            ],
         ]);
     }
 
@@ -500,7 +515,7 @@ class ImmigrationEmployerController extends Controller
             throw \Illuminate\Validation\ValidationException::withMessages(['email_engagement' => 'An active Employer Portal account with a valid email is required.']);
         }
         $agreement = $documents->bytes($pack->signed_document_id ?? $pack->agreement_document_id);
-        $invoice = $documents->bytes($pack->invoice_document_id);
+        $invoice = $pack->invoice_document_id ? $documents->bytes($pack->invoice_document_id) : null;
 
         try {
             $sent = Mail::to($recipient->email)->send(new EmployerEngagementDocumentsMail(
@@ -519,6 +534,250 @@ class ImmigrationEmployerController extends Controller
         ]]);
 
         return back()->with('success', 'Engagement documents emailed to the employer.');
+    }
+
+    public function composerSearch(Request $request, string $kind)
+    {
+        $search = $request->validate(['search' => ['nullable', 'string', 'max:120']])['search'] ?? '';
+        $jobs = $this->composerJobs($this->staff($request))
+            ->whereDoesntHave('documentDrafts', fn (Builder $draft) => $draft->where('kind', $kind)->whereNotNull('sent_at'));
+        if ($kind === 'engagement') {
+            $jobs->where(fn (Builder $query) => $query->doesntHave('engagements')
+                ->orWhereHas('documentDrafts', fn (Builder $draft) => $draft->where('kind', 'engagement')->whereNull('sent_at')));
+        }
+
+        $term = '%'.$search.'%';
+
+        return response()->json($jobs->when($search !== '', fn (Builder $query) => $query
+            ->where(fn (Builder $matches) => $matches->where('role_title', 'like', $term)
+                ->orWhereHas('employer', fn (Builder $employer) => $employer->where('legal_name', 'like', $term))))
+            ->with('employer:id,legal_name')->latest('id')->limit(30)->get(['id', 'role_title', 'employer_id']));
+    }
+
+    public function composerDraft(Request $request, string $kind, int $jobCheck)
+    {
+        $job = $this->composerJobs($this->staff($request))->findOrFail($jobCheck);
+        $draft = $job->documentDrafts()->where('kind', $kind)->first();
+
+        return response()->json([
+            'draft' => $draft?->only(['settings', 'revision', 'sent_at']),
+            'locked' => $this->composerLocked($job, $kind, $draft),
+            'pricing' => $job->engagement_pricing,
+            'invoiceNumber' => $kind === 'invoice' ? $draft?->invoiceNumber() : null,
+        ]);
+    }
+
+    public function previewComposerDocument(Request $request, string $kind, int $jobCheck, EmployerEngagementDocuments $documents)
+    {
+        $job = $this->composerJobs($this->staff($request))->with('employer')->findOrFail($jobCheck);
+        $settings = $this->composerSettings($request, $kind);
+        $document = $request->validate(['document' => ['required', Rule::in(
+            $kind === 'engagement' && $settings['with_invoice'] ? ['agreement', 'invoice'] : [$kind === 'engagement' ? 'agreement' : 'invoice']
+        )]])['document'];
+        $snapshot = $this->composerSnapshot($job, $kind, $settings, $documents);
+
+        return response($documents->render($document, $snapshot, 'Preview'), 200, [
+            'Content-Type' => 'application/pdf', 'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
+    public function saveComposerDraft(Request $request, string $kind, int $jobCheck, EmployerEngagementDocuments $documents)
+    {
+        $jobs = $this->composerJobs($this->staff($request));
+        $settings = $this->composerSettings($request, $kind);
+        $revision = $request->validate(['revision' => ['nullable', 'ulid']])['revision'] ?? null;
+
+        $draft = DB::transaction(function () use ($jobs, $jobCheck, $kind, $settings, $revision, $documents) {
+            $job = $jobs->with('employer')->lockForUpdate()->findOrFail($jobCheck);
+            $draft = $job->documentDrafts()->firstOrNew(['kind' => $kind]);
+            if ($this->composerLocked($job, $kind, $draft) || $draft->revision !== $revision) {
+                throw ValidationException::withMessages(['draft' => 'This draft changed or was issued. Reopen it before making further changes.']);
+            }
+            $draft->fill([
+                'settings' => $settings, 'snapshot' => $this->composerSnapshot($job, $kind, $settings, $documents),
+                'revision' => (string) Str::ulid(),
+            ])->save();
+
+            return $draft;
+        });
+
+        return response()->json([
+            'revision' => $draft->revision, 'invoiceNumber' => $kind === 'invoice' ? $draft->invoiceNumber() : null,
+        ]);
+    }
+
+    public function reviewComposerEmail(Request $request, string $kind, int $jobCheck)
+    {
+        $job = $this->composerJobs($this->staff($request))->with('employer.portalAccount')->findOrFail($jobCheck);
+        $draft = $job->documentDrafts()->where('kind', $kind)->whereNull('sent_at')->firstOrFail();
+        if ($request->validate(['revision' => ['required', 'ulid']])['revision'] !== $draft->revision) {
+            throw ValidationException::withMessages(['draft' => 'This draft changed. Reopen it before reviewing the email.']);
+        }
+        $recipient = $this->composerRecipient($job);
+        $pack = $kind === 'engagement' ? $job->engagements()->first() : null;
+        if ($pack && $pack->snapshot != $draft->snapshot) {
+            throw ValidationException::withMessages(['draft' => 'An engagement was already issued from the Job Check.']);
+        }
+
+        return response()->json([
+            'recipient' => $recipient->email,
+            'subject' => $kind === 'invoice' ? 'Job Check invoice - '.$draft->invoiceNumber()
+                : ($draft->settings['with_invoice'] ? 'Job Check engagement and invoice' : 'Job Check engagement'),
+            'attachments' => $kind === 'invoice' ? ['Invoice'] : array_merge(['Letter of Engagement'], $draft->settings['with_invoice'] ? ['Invoice'] : []),
+            'totals' => $draft->snapshot['totals'],
+            'token' => $this->composerReviewToken($draft, $recipient),
+        ]);
+    }
+
+    public function sendComposerEmail(Request $request, string $kind, int $jobCheck, EmployerEngagementDocuments $documents)
+    {
+        $staff = $this->staff($request);
+        $jobs = $this->composerJobs($staff);
+        $token = $request->validate(['token' => ['required', 'string', 'size:64']])['token'];
+
+        // Commit issuance independently so a mail error leaves the same PDFs available for retry.
+        DB::transaction(function () use ($jobs, $jobCheck, $kind, $token, $staff, $documents) {
+            $job = (clone $jobs)->with('employer.portalAccount')->lockForUpdate()->findOrFail($jobCheck);
+            $draft = $job->documentDrafts()->where('kind', $kind)->firstOrFail();
+            $recipient = $this->composerRecipient($job);
+            $this->requireComposerReview($draft, $recipient, $token);
+            if ($draft->sent_at) {
+                return;
+            }
+
+            if ($kind === 'engagement') {
+                $pack = $job->engagements()->first();
+                if (! $pack) {
+                    // Ensure the adviser is still licensed when a new agreement is issued.
+                    $job->engagement_pricing = $draft->snapshot['pricing'];
+                    $documents->snapshot($job, $draft->settings);
+                }
+                $documents->issue(clone $jobs, $job->id, $draft->settings, $staff, $draft->snapshot, $draft->settings['with_invoice']);
+            } elseif (! $draft->invoice_document_id) {
+                $documents->issueStandaloneInvoice($job, $draft, $staff);
+            }
+        });
+
+        DB::transaction(function () use ($jobs, $jobCheck, $kind, $token, $documents) {
+            $job = $jobs->with('employer.portalAccount')->lockForUpdate()->findOrFail($jobCheck);
+            $draft = $job->documentDrafts()->where('kind', $kind)->firstOrFail();
+            $recipient = $this->composerRecipient($job);
+            $this->requireComposerReview($draft, $recipient, $token);
+            if ($draft->sent_at) {
+                return;
+            }
+
+            $pack = $kind === 'engagement' ? $job->engagements()->firstOrFail() : null;
+            $agreement = $pack ? $documents->bytes($pack->agreement_document_id) : null;
+            $invoiceId = $pack ? $pack->invoice_document_id : $draft->invoice_document_id;
+            $invoice = $invoiceId ? $documents->bytes($invoiceId) : null;
+            try {
+                $sent = Mail::to($recipient->email)->send(new EmployerEngagementDocumentsMail(
+                    $draft->snapshot['employer_name'], $pack?->invoiceNumber() ?? $draft->invoiceNumber(), $agreement, $invoice,
+                ));
+            } catch (\Throwable $error) {
+                report($error);
+                $sent = null;
+            }
+            if (! $sent) {
+                throw ValidationException::withMessages(['email' => 'The mail service did not accept the message. Reopen the draft to review and retry.']);
+            }
+            $draft->update(['sent_at' => now()]);
+            ActivityLog::record('immigration_employer.composer_email_sent', ['properties' => [
+                'draft_id' => $draft->id, 'job_check_id' => $job->id, 'recipient_id' => $recipient->id,
+            ]]);
+        });
+
+        return response()->json(['message' => 'Documents emailed to the employer.']);
+    }
+
+    private function composerJobs(User $staff): Builder
+    {
+        return $this->cases($staff)->whereHas('employer', fn (Builder $employer) => $employer->whereNull('archived_at'));
+    }
+
+    private function composerLocked(ImmigrationJobCheck $job, string $kind, ?ImmigrationEmployerDocumentDraft $draft): bool
+    {
+        return $draft?->sent_at || $draft?->invoice_document_id || ($kind === 'engagement' && $job->engagements()->exists());
+    }
+
+    private function composerSettings(Request $request, string $kind): array
+    {
+        $amount = ['required', 'numeric', 'between:0,9999999', 'decimal:0,2'];
+
+        return $request->validate([
+            'issued_date' => ['required', 'date_format:Y-m-d'],
+            'due_date' => ['required', 'date_format:Y-m-d', 'after_or_equal:issued_date'],
+            'include_gst' => ['required', 'boolean'],
+            ...($kind === 'engagement' ? [
+                'adviser_id' => ['required', 'integer', Rule::exists('users', 'id')->whereNull('deleted_at')],
+                'professional_fee' => $amount, 'inz_fee' => $amount, 'advertising_fee' => $amount,
+                'with_invoice' => ['required', 'boolean'],
+            ] : [
+                'items' => ['required', 'array', 'min:1', 'max:25'],
+                'items.*' => ['required', 'array:description,quantity,unit_price,taxable'],
+                'items.*.description' => ['required', 'string', 'max:255'],
+                'items.*.quantity' => ['required', 'integer', 'between:1,1000'],
+                'items.*.unit_price' => $amount,
+                'items.*.taxable' => ['required', 'boolean'],
+            ]),
+        ]);
+    }
+
+    private function composerSnapshot(ImmigrationJobCheck $job, string $kind, array $settings, EmployerEngagementDocuments $documents): array
+    {
+        if ($kind === 'engagement') {
+            $job->engagement_pricing = [
+                'professional_fee_cents' => (int) round($settings['professional_fee'] * 100),
+                'inz_fee_cents' => (int) round($settings['inz_fee'] * 100),
+                'advertising_fee_cents' => (int) round($settings['advertising_fee'] * 100),
+                'include_gst' => (bool) $settings['include_gst'],
+            ];
+
+            return $documents->snapshot($job, $settings);
+        }
+
+        $items = array_map(fn (array $item) => [
+            'description' => $item['description'], 'quantity' => (int) $item['quantity'],
+            'unit_cents' => (int) round($item['unit_price'] * 100), 'taxable' => (bool) $item['taxable'],
+        ], $settings['items']);
+        $subtotal = $taxable = 0;
+        foreach ($items as $item) {
+            $amount = $item['quantity'] * $item['unit_cents'];
+            $subtotal += $amount;
+            $taxable += $item['taxable'] ? $amount : 0;
+        }
+        $gst = $settings['include_gst'] ? (int) round($taxable * VisaType::GST_RATE) : 0;
+
+        return [
+            'employer_name' => $job->employer->legal_name, 'role_title' => $job->role_title,
+            'issued_date' => $settings['issued_date'], 'due_date' => $settings['due_date'], 'items' => $items,
+            'totals' => ['subtotal_cents' => $subtotal, 'gst_cents' => $gst, 'total_cents' => $subtotal + $gst],
+            'company' => \App\Services\Immigration\InvoiceGenerator::COMPANY,
+            'bank' => \App\Services\Immigration\InvoiceGenerator::BANK,
+        ];
+    }
+
+    private function composerRecipient(ImmigrationJobCheck $job): User
+    {
+        $recipient = $job->employer->portalAccount;
+        if (! $recipient?->is_active || $recipient->role !== User::ROLE_EMPLOYER || ! filter_var($recipient->email, FILTER_VALIDATE_EMAIL)) {
+            throw ValidationException::withMessages(['email' => 'An active Employer Portal account with a valid email is required.']);
+        }
+
+        return $recipient;
+    }
+
+    private function composerReviewToken(ImmigrationEmployerDocumentDraft $draft, User $recipient): string
+    {
+        return hash_hmac('sha256', json_encode([$draft->revision, $recipient->id, $recipient->email], JSON_THROW_ON_ERROR), config('app.key'));
+    }
+
+    private function requireComposerReview(ImmigrationEmployerDocumentDraft $draft, User $recipient, string $token): void
+    {
+        if (! hash_equals($this->composerReviewToken($draft, $recipient), $token)) {
+            throw ValidationException::withMessages(['review' => 'The draft or recipient changed. Review the email again before sending.']);
+        }
     }
 
     private function engagementSettings(Request $request): array

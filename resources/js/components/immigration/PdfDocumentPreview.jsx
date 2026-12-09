@@ -9,8 +9,11 @@ export default function PdfDocumentPreview({ url, title = "Document preview", cl
     const [error, setError] = useState("");
     const [zoom, setZoom] = useState(100);
     const downloadUrl = new URL(url, window.location.origin);
-    downloadUrl.searchParams.delete("inline");
-    downloadUrl.searchParams.set("download", "1");
+    const blob = downloadUrl.protocol === "blob:";
+    if (!blob) {
+        downloadUrl.searchParams.delete("inline");
+        downloadUrl.searchParams.set("download", "1");
+    }
     useEffect(() => {
         let cancelled = false;
         let loadingTask;
@@ -48,7 +51,8 @@ export default function PdfDocumentPreview({ url, title = "Document preview", cl
                     <option value={100}>Fit width</option><option value={150}>150%</option><option value={200}>200%</option>
                 </select>
             </label>
-            <a href={downloadUrl.pathname + downloadUrl.search} download className="font-semibold text-teal-800 underline">Download PDF</a>
+            <a href={blob ? url : downloadUrl.pathname + downloadUrl.search} download={blob ? title + ".pdf" : true}
+                className="font-semibold text-teal-800 underline">Download PDF</a>
         </div>
         <div className="min-h-0 flex-1 overflow-auto p-2">
             {loading && <p role="status" className="p-3 text-sm text-gray-600">Loading PDF…</p>}
