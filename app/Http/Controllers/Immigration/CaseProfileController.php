@@ -1766,10 +1766,12 @@ class CaseProfileController extends Controller
             ->latest('id')
             ->get();
 
+        $category = strtolower((string) app(CaseChecklistService::class)->resolveVisaType($lead)?->category);
+        $expectedType = $category === 'partnership' ? 'family' : $category;
         $caseLinks = null;
         foreach ($candidates as $assessment) {
             $vif = $this->submittedVif($assessment, $lead);
-            if ($vif) {
+            if ($vif && ($expectedType === '' || $vif['type'] === $expectedType)) {
                 $caseLinks ??= new AssessmentCaseLink;
                 if ($caseLinks->resolve($assessment->intakeable, $assessment)['case_id'] === $lead->id) {
                     return $vif;
