@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Program;
 use App\Models\School;
 use App\Models\SchoolWorkspaceRecord;
+use App\Services\ProgramSchoolBranding;
 use App\Services\PromoFeed;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -178,7 +179,7 @@ class ProgramController extends Controller
     public function publicIndex()
     {
         return inertia('programs/ProgramsLevels', [
-            'programs' => $this->fetchPublishedPrograms(),
+            'programs' => ProgramSchoolBranding::apply($this->fetchPublishedPrograms()),
             'activePromos' => PromoFeed::active(),
         ]);
     }
