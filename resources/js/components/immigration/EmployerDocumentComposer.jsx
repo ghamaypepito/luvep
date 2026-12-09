@@ -2,6 +2,7 @@ import axios from "axios";
 import { useEffect, useId, useRef, useState } from "react";
 import { FileSignature, ReceiptText, X } from "lucide-react";
 import { employerWorkspace } from "./EmployerDocuments";
+import PdfDocumentPreview from "./PdfDocumentPreview";
 
 const fieldClass = "mt-1 block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 disabled:bg-gray-100";
 const secondary = "rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-800 disabled:opacity-50";
@@ -244,8 +245,8 @@ function JobComposer({ engagement, advisers, dates, job, picker, url, chooseAnot
                             <button key={value} type="button" aria-pressed={document === value} className={document === value ? primary : secondary}
                                 disabled={!job || busy} onClick={() => generate(value)}>{label}</button>)}
                     </div>}
-                    {preview ? <iframe title={document === "agreement" ? "Agreement PDF preview" : "Invoice PDF preview"}
-                        src={preview} className="min-h-80 w-full flex-1 border-0" /> : <div className="flex flex-1 items-center justify-center p-4 text-sm text-gray-600">
+                    {preview ? <PdfDocumentPreview key={preview} title={document === "agreement" ? "Agreement PDF preview" : "Invoice PDF preview"}
+                        url={preview} className="min-h-80 w-full flex-1" /> : <div className="flex flex-1 items-center justify-center p-4 text-sm text-gray-600">
                         {!job ? "Choose an employer and Job Check to preview." : sent ? "Email sent." : "Generate a PDF to preview this document."}
                     </div>}
                 </>}
