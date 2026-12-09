@@ -2605,6 +2605,8 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/visa-forms/{id}', [App\Http\Controllers\LeadPortalController::class, 'visaFormSubmit'])->name('visa-forms.submit');
             // Visa Information Form — client generates from their assessment.
             Route::get('/forms', [App\Http\Controllers\LeadPortalController::class, 'forms'])->name('forms');
+            Route::post('/visa-assessment/partner-worker', [App\Http\Controllers\LeadPortalController::class, 'startPartnerWorkerAssessment'])
+                ->name('partner-worker-assessment.start');
             Route::get('/visa-assessment', [App\Http\Controllers\LeadPortalController::class, 'visaAssessment'])->name('visa-assessment');
             Route::post('/visa-assessment', [App\Http\Controllers\LeadPortalController::class, 'updateAssessment'])->name('visa-assessment.update');
             Route::post('/vif', [App\Http\Controllers\LeadPortalController::class, 'generateVif'])->name('vif.generate');
