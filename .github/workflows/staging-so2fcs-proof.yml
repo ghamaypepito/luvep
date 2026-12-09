@@ -1,0 +1,62 @@
+name: Verify TKT-SO2FCS on staging
+on:
+  push:
+    branches: [codex/staging-so2fcs-proof]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      SHORTLIST_QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Wait for the staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 48205643234 --exit-status --interval 10
+      - name: Install browser runner
+        run: |
+          mkdir /tmp/student-shortlist-qa
+          cd /tmp/student-shortlist-qa
+          npm install --no-save --package-lock=false @playwright/test@1.59.1
+          npx playwright install --with-deps chromium
+          ln -s /tmp/student-shortlist-qa/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify five shortlisted programs beside Last Contact
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          export SHORTLIST_QA_HASH
+          SHORTLIST_QA_HASH=$(sha256sum resources/js/components/leads/LeadOverviewStrips.jsx | cut -d ' ' -f 1)
+          run_fixture() {
+            ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+              "cd /var/www/epathways-staging && SHORTLIST_QA_MODE=$1 SHORTLIST_QA_RUN=$SHORTLIST_QA_RUN SHORTLIST_QA_HASH=$SHORTLIST_QA_HASH php" \
+              < .github/staging-tests/so2fcs.php
+          }
+          cleanup() {
+            status=$?
+            rm -f -- "$fixture"
+            run_fixture cleanup || status=1
+            exit "$status"
+          }
+          trap cleanup EXIT
+          run_fixture setup > "$fixture"
+          mkdir proof
+          node .github/staging-tests/so2fcs.mjs "$fixture"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TKT-SO2FCS-staging-screenshots
+          path: proof/*.png
+          if-no-files-found: error
+          retention-days: 14
