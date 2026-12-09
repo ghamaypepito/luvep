@@ -20,10 +20,10 @@ export default function EmployerDocumentIndex({ section, categories, documents, 
         {action && drafts?.data.length > 0 && <section className="rounded-xl border border-gray-200 bg-white p-5">
             <h2 className="mb-2 font-semibold">Drafts</h2>
             <ul className="divide-y divide-gray-100">
-                {drafts.data.map(({ id, job_check: job }) => <li key={id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                    <span>{job.employer.legal_name} · {job.role_title}</span>
+                {drafts.data.map(({ id, job_check: job, employer }) => <li key={id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                    <span>{job ? job.employer.legal_name + " · " + job.role_title : employer.legal_name}</span>
                     <button type="button" className="font-semibold text-teal-800 underline"
-                        onClick={() => { setNotice(""); setComposer({ section, job }); }}>Open draft</button>
+                        onClick={() => { setNotice(""); setComposer({ section, job: job ?? { id: "employer-" + employer.id, employer } }); }}>Open draft</button>
                 </li>)}
             </ul>
             <EmployerPagination collection={drafts} />
@@ -34,7 +34,7 @@ export default function EmployerDocumentIndex({ section, categories, documents, 
                 setNotice("Documents emailed to the employer.");
                 refresh();
             }} />}
-        <p className="text-sm text-gray-700">Upload a document from its <Link className="font-semibold text-teal-800 hover:underline" href={`${employerWorkspace}/job-checks`}>Job Check record</Link>.</p>
+        {section === "inz-forms" && <p className="text-sm text-gray-700">Upload a document from its <Link className="font-semibold text-teal-800 hover:underline" href={`${employerWorkspace}/job-checks`}>Job Check record</Link>.</p>}
         {section === "inz-forms" && <a className="inline-block text-sm font-semibold text-teal-800 hover:underline"
             href="https://www.immigration.govt.nz/assets/inz/documents/forms-and-guides/inz1279.pdf"
             target="_blank" rel="noreferrer">Download the blank INZ 1279 form</a>}

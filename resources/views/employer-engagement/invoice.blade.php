@@ -5,7 +5,7 @@
     <h1>Tax Invoice</h1>
     <table>
         <tr>
-            <td class="box" style="width:50%"><span class="muted">To</span><br><strong>{{ $record['employer_name'] }}</strong><br>Job Check for {{ $record['role_title'] }}</td>
+            <td class="box" style="width:50%"><span class="muted">To</span><br><strong>{{ $record['employer_name'] }}</strong>@if($record['role_title'])<br>Job Check for {{ $record['role_title'] }}@endif</td>
             <td class="box"><span class="muted">From</span><br><strong>D Immigration Consultancy Limited</strong><br>
                 {{ $record['company']['address_1'] }}<br>{{ $record['company']['address_2'] }}<br>GST number {{ $record['company']['gst'] }}</td>
         </tr>
