@@ -49,6 +49,8 @@ try {
     step = 'save a Family draft and verify staff preview stays unavailable';
     await client.getByRole('button', { name: 'Save changes', exact: true }).first().click();
     await expect(client.getByText('Assessment saved', { exact: true })).toBeVisible();
+    await client.reload();
+    await expect(living).toHaveValue('Yes');
     await staff.reload();
     assert.equal((await props(staff)).vif, null);
 
@@ -60,7 +62,13 @@ try {
 
     step = 'open the actual staff preview from Documents';
     await staff.reload();
-    assert.equal((await props(staff)).vif.type, 'family');
+    const staffCase = await props(staff);
+    assert.equal(staffCase.vif.type, 'family');
+    const storedVif = staffCase.documents.find(document => document.source_variant === 'vif');
+    assert.equal(storedVif?.status, 'Checked');
+    const pdf = await staff.request.get(f.origin + '/admin/documents/' + storedVif.id + '/download');
+    assert.equal(pdf.status(), 200);
+    assert.equal((await pdf.body()).subarray(0, 4).toString(), '%PDF');
     const preview = staff.getByRole('button', { name: 'Preview VIF', exact: true });
     const expand = staff.getByRole('row').filter({ hasText: /Immigration Team/i }).locator('[title="Expand section"]');
     if (await expand.count()) await expand.click();
