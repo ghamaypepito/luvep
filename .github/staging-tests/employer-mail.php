@@ -66,7 +66,7 @@ function login(string $origin, CookieJar $cookies, string $email, string $passwo
 
 function sessionRequest(string $path, User $actor): Request
 {
-    $request = Request::create($path, 'POST');
+    $request = Request::create(rtrim((string) config('app.url'), '/').$path, 'POST');
     $request->setLaravelSession(app('session')->driver('array'));
     $request->session()->start();
     $request->setUserResolver(fn () => $actor);
