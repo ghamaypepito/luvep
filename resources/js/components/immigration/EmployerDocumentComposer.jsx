@@ -66,6 +66,24 @@ export default function EmployerDocumentComposer({ section, advisers, dates, ini
         setSearch(value);
     }
 
+    const picker = !job && <div className="space-y-3">
+        <Input label="Employer and Job Check" placeholder="Search by employer or role…" value={search} maxLength={120}
+            onChange={event => searchJobs(event.target.value)} />
+        {searchError ? <div role="alert" className="text-sm text-red-700">{searchError}{" "}
+            <button type="button" className="underline" onClick={() => { setSearchError(""); setRetry(value => value + 1); }}>Retry</button>
+        </div> : matches === null ? <p role="status" className="text-sm text-gray-600">Loading Job Checks…</p>
+            : matches.length ? <ul className="max-h-52 divide-y overflow-y-auto rounded-lg border border-gray-200">
+                {matches.map(match => <li key={match.id}>
+                    <button type="button" className="block w-full px-3 py-2 text-left hover:bg-gray-50" onClick={() => setJob(match)}>
+                        <span className="block text-sm font-semibold">{match.employer.legal_name}</span>
+                        <span className="block text-xs text-gray-600">{match.role_title}</span>
+                    </button>
+                </li>)}
+            </ul> : <p className="text-sm text-gray-600">{search.trim()
+                ? "No eligible Job Checks match your search."
+                : "No eligible Job Checks. Open the employer record and add or assign a Job Check first."}</p>}
+    </div>;
+
     return <dialog ref={dialog} aria-labelledby={titleId} onCancel={event => {
         event.preventDefault();
         if (!busy) onClose();
@@ -75,34 +93,26 @@ export default function EmployerDocumentComposer({ section, advisers, dates, ini
                 <h2 id={titleId} className="flex items-center gap-2 font-semibold"><Icon size={17} />{title}</h2>
                 <button type="button" aria-label="Close composer" disabled={busy} onClick={onClose} className="rounded p-1 text-gray-600"><X size={20} /></button>
             </header>
-            {job ? <JobComposer key={job.id} {...{ engagement, advisers, dates, job, busy, setBusy, onClose, onSaved, onSent }}
-                url={endpoint + "/" + job.id} chooseAnother={() => { searchJobs(""); setJob(null); }} />
-                : <div className="grid min-h-0 flex-1 overflow-auto md:grid-cols-[minmax(280px,34%)_1fr]">
-                    <section className="space-y-3 border-r border-gray-200 p-4">
-                        <Input label="Employer and Job Check" placeholder="Search by employer or role…" value={search} maxLength={120}
-                            onChange={event => searchJobs(event.target.value)} />
-                        {searchError ? <div role="alert" className="text-sm text-red-700">{searchError}{" "}
-                            <button type="button" className="underline" onClick={() => { setSearchError(""); setRetry(value => value + 1); }}>Retry</button>
-                        </div> : matches === null ? <p role="status" className="text-sm text-gray-600">Loading Job Checks…</p>
-                            : matches.length ? <ul className="max-h-80 divide-y overflow-y-auto rounded-lg border border-gray-200">
-                                {matches.map(match => <li key={match.id}>
-                                    <button type="button" className="block w-full px-3 py-2 text-left hover:bg-gray-50" onClick={() => setJob(match)}>
-                                        <span className="block text-sm font-semibold">{match.employer.legal_name}</span>
-                                        <span className="block text-xs text-gray-600">{match.role_title}</span>
-                                    </button>
-                                </li>)}
-                            </ul> : <p className="text-sm text-gray-600">{search.trim()
-                                ? "No eligible Job Checks match your search."
-                                : "No eligible Job Checks. Open the employer record and add or assign a Job Check first."}</p>}
-                    </section>
-                    <div className="flex min-h-40 items-center justify-center bg-gray-100 p-4 text-sm text-gray-600">Choose an employer and Job Check to preview.</div>
-                </div>}
+            <JobComposer key={job?.id ?? "picker"} {...{ engagement, advisers, dates, job, picker, busy, setBusy, onClose, onSaved, onSent }}
+                url={job ? endpoint + "/" + job.id : null} chooseAnother={() => { searchJobs(""); setJob(null); }} />
         </div>
     </dialog>;
 }
 
-function JobComposer({ engagement, advisers, dates, job, url, chooseAnother, busy, setBusy, onClose, onSaved, onSent }) {
-    const [settings, setSettings] = useState(null);
+function defaultSettings(engagement, advisers, dates, pricing) {
+    return {
+        ...dates,
+        include_gst: pricing?.include_gst ?? true,
+        ...(engagement ? {
+            adviser_id: advisers[0]?.id ?? "",
+            with_invoice: true,
+            ...Object.fromEntries(Object.keys(feeFields).map(key => [key, (pricing?.[key + "_cents"] ?? 0) / 100])),
+        } : { items: [{ ...emptyItem, description: "Job Check professional fee" }] }),
+    };
+}
+
+function JobComposer({ engagement, advisers, dates, job, picker, url, chooseAnother, busy, setBusy, onClose, onSaved, onSent }) {
+    const [settings, setSettings] = useState(() => job ? null : defaultSettings(engagement, advisers, dates));
     const [revision, setRevision] = useState(null);
     const [locked, setLocked] = useState(false);
     const [sent, setSent] = useState(false);
@@ -117,18 +127,11 @@ function JobComposer({ engagement, advisers, dates, job, url, chooseAnother, bus
     const requestBusy = useRef(false);
 
     useEffect(() => {
+        if (!url) return;
         const controller = new AbortController();
         axios.get(url, { signal: controller.signal }).then(({ data }) => {
             if (controller.signal.aborted) return;
-            setSettings(data.draft?.settings ?? {
-                ...dates,
-                include_gst: data.pricing?.include_gst ?? true,
-                ...(engagement ? {
-                    adviser_id: advisers[0]?.id ?? "",
-                    with_invoice: true,
-                    ...Object.fromEntries(Object.keys(feeFields).map(key => [key, (data.pricing?.[key + "_cents"] ?? 0) / 100])),
-                } : { items: [{ ...emptyItem, description: "Job Check professional fee" }] }),
-            });
+            setSettings(data.draft?.settings ?? defaultSettings(engagement, advisers, dates, data.pricing));
             setRevision(data.draft?.revision ?? null);
             setLocked(data.locked);
             setSent(Boolean(data.draft?.sent_at));
@@ -182,11 +185,11 @@ function JobComposer({ engagement, advisers, dates, job, url, chooseAnother, bus
     return <>
         <div className="grid min-h-0 flex-1 overflow-auto md:grid-cols-[minmax(300px,34%)_1fr] md:overflow-hidden">
             <section className="space-y-4 border-r border-gray-200 p-4 md:overflow-auto">
-                <div className="flex items-start justify-between gap-3 rounded-lg bg-gray-100 p-3 text-sm">
+                {picker || <div className="flex items-start justify-between gap-3 rounded-lg bg-gray-100 p-3 text-sm">
                     <div><p className="font-semibold">{job.employer.legal_name}</p><p className="text-gray-600">{job.role_title}</p></div>
                     <button type="button" className="font-medium text-teal-800 underline" disabled={busy} onClick={changeJob}>Change</button>
-                </div>
-                {settings ? <fieldset disabled={busy || locked || Boolean(review)} className="space-y-4">
+                </div>}
+                {settings ? <fieldset disabled={!job || busy || locked || Boolean(review)} className="space-y-4">
                     {!engagement && <Input label="Invoice number" value={invoiceNumber ?? "Assigned when saved"} readOnly />}
                     {engagement && <label className="block text-sm font-medium text-gray-700">Signing adviser
                         <select className={fieldClass} value={settings.adviser_id} onChange={event => edit("adviser_id", event.target.value)}>
@@ -239,11 +242,11 @@ function JobComposer({ engagement, advisers, dates, job, url, chooseAnother, bus
                     {engagement && settings?.with_invoice && <div className="flex gap-2 border-b border-gray-200 bg-white p-3">
                         {[["agreement", "Written agreement"], ["invoice", "Invoice"]].map(([value, label]) =>
                             <button key={value} type="button" aria-pressed={document === value} className={document === value ? primary : secondary}
-                                disabled={busy} onClick={() => generate(value)}>{label}</button>)}
+                                disabled={!job || busy} onClick={() => generate(value)}>{label}</button>)}
                     </div>}
                     {preview ? <iframe title={document === "agreement" ? "Agreement PDF preview" : "Invoice PDF preview"}
                         src={preview} className="min-h-80 w-full flex-1 border-0" /> : <div className="flex flex-1 items-center justify-center p-4 text-sm text-gray-600">
-                        {sent ? "Email sent." : "Generate a PDF to preview this document."}
+                        {!job ? "Choose an employer and Job Check to preview." : sent ? "Email sent." : "Generate a PDF to preview this document."}
                     </div>}
                 </>}
             </section>
@@ -263,10 +266,10 @@ function JobComposer({ engagement, advisers, dates, job, url, chooseAnother, bus
                         onSent();
                     })}>Send email</button>
                 </> : <>
-                    <button type="button" className={secondary} disabled={busy || !settings} onClick={() => generate()}>
+                    <button type="button" className={secondary} disabled={!job || busy || !settings} onClick={() => generate()}>
                         {engagement ? "Generate" : "Generate invoice"}
                     </button>
-                    <button type="button" className={secondary} disabled={busy || !settings || locked} onClick={() => run(async () => {
+                    <button type="button" className={secondary} disabled={!job || busy || !settings || locked} onClick={() => run(async () => {
                         const { data } = await axios.put(url, { ...settings, revision });
                         setRevision(data.revision);
                         setInvoiceNumber(data.invoiceNumber);

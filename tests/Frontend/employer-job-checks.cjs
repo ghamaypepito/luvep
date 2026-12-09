@@ -231,6 +231,8 @@ async function render(props, Component = JobChecks) {
         const composerHeading = documentType === 'engagement' ? 'New engagement documents' : action;
         await click(action);
         assert.equal(document.querySelector('dialog[open] h2').textContent, composerHeading);
+        assert.equal(document.querySelector('dialog fieldset').disabled, true);
+        assert.ok(field(documentType === 'invoice' ? 'Invoice date' : 'Signing adviser'));
         await React.act(async () => new Promise(resolve => setTimeout(resolve, 240)));
         await click('Example EmployerCook');
         assert.equal(requests.length, before, 'Opening a composer should send no write request');
