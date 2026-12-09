@@ -290,7 +290,12 @@ class LeadPortalController extends Controller
         if (! $lead->inz_visa_type) {
             return null;
         }
-        $category = \App\Models\VisaType::where('name', $lead->inz_visa_type)->value('category');
+        $visa = app(\App\Services\Immigration\CaseChecklistService::class)->resolveVisaType($lead);
+        if (\App\Support\AssessmentFormSchema::isNzPartnerResidence($visa, $lead->inz_visa_type)) {
+            return '/family-interest';
+        }
+
+        $category = $visa?->category;
         if (! $category) {
             return null;
         }

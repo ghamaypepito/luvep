@@ -5,7 +5,9 @@ namespace App\Support;
 use App\Models\FamilyIntake;
 use App\Models\ResidentIntake;
 use App\Models\StudentIntake;
+use App\Models\VisaType;
 use App\Models\VisitorIntake;
+use Illuminate\Support\Str;
 use App\Models\WorkIntake;
 
 /**
@@ -73,6 +75,15 @@ class AssessmentFormSchema
             ],
             default => [],
         };
+    }
+
+    /** Partnership residence uses the Family form regardless of catalogue category. */
+    public static function isNzPartnerResidence(?VisaType $visa, ?string $label): bool
+    {
+        $name = Str::lower(Str::squish((string) $label));
+
+        return strcasecmp((string) $visa?->code, 'PARTNER_RES') === 0
+            || in_array($name, ['partner of a new zealander resident visa', 'partner of nzer resident visa'], true);
     }
 
     /** Flat, ordered list of every field key for a visa type. */

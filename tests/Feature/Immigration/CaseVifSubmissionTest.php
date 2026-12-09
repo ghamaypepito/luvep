@@ -73,6 +73,42 @@ class CaseVifSubmissionTest extends TestCase
         $this->get($vif['preview_url'])->assertOk();
     }
 
+    public function test_partner_residence_card_and_vif_use_family_even_with_a_work_catalogue_category(): void
+    {
+        $this->withoutVite();
+        Mail::fake();
+        Notification::fake();
+        $name = 'Partner of a New Zealander Resident Visa';
+        $visa = VisaType::create(['code' => 'PARTNER_RES', 'name' => $name, 'category' => 'Work']);
+        $lead = $this->caseRecord(['inz_visa_type' => $name, 'portal_invitation_status' => 'accepted']);
+        $client = User::factory()->create(['role' => 'lead', 'lead_id' => $lead->id]);
+        $staff = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($client)->get('/portal/lead/forms')->assertOk()
+            ->assertInertia(fn ($page) => $page->where('cards.0.href', '/family-interest'));
+        $work = \App\Models\WorkIntake::create([
+            'intake_id' => 'WI-VIF-TEST', 'first_name' => 'Test', 'family_name' => 'Applicant',
+            'email' => $lead->email, 'dob' => '1993-06-11', 'status' => 'Submitted',
+        ]);
+        $workVisa = VisaType::create(['code' => 'AEWV', 'name' => 'Accredited Employer Work Visa', 'category' => 'Work']);
+        Assessment::createForIntake($work, $workVisa);
+        $this->assertNull($this->actingAs($staff)->vif($lead));
+
+        $this->actingAs($client)->post('/family-interest', [
+            'first_name' => 'Test', 'family_name' => 'Applicant', 'dob' => '1993-06-11',
+            'email' => $lead->email, 'phone' => '+64215550000', 'applying_as' => 'Partner',
+            'visa_type' => $name, 'declaration_accepted' => true,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $family = FamilyIntake::sole();
+        $this->assertSame($family->id, $this->actingAs($staff)->vif($lead)['id']);
+        $this->assertSame('family', $this->vif($lead)['type']);
+
+        $invitedCase = $this->caseRecord(['email' => 'invited@example.test', 'inz_visa_type' => $visa->name]);
+        $this->post("/portal/immigration/cases/{$invitedCase->id}/assessment-invitation")
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertInstanceOf(FamilyIntake::class, Assessment::findOrFail($invitedCase->fresh()->assessment_id)->intakeable);
+    }
+
     public function test_preview_recovers_an_existing_submission_only_for_its_verified_case(): void
     {
         $this->withoutVite();
