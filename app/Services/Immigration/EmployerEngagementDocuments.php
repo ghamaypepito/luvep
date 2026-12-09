@@ -56,33 +56,38 @@ final class EmployerEngagementDocuments
         ])->setPaper('a4')->output();
     }
 
-    public function issue(Builder $writableJobs, int $id, array $settings, User $staff): void
+    public function issue(Builder $writableJobs, int $id, array $settings, User $staff, ?array $reviewedSnapshot = null, bool $withInvoice = true): ImmigrationEmployerEngagement
     {
         $written = [];
         try {
-            DB::transaction(function () use ($writableJobs, $id, $settings, $staff, &$written) {
+            return DB::transaction(function () use ($writableJobs, $id, $settings, $staff, $reviewedSnapshot, $withInvoice, &$written) {
                 $job = $writableJobs->with('employer')->lockForUpdate()->findOrFail($id);
                 $current = $job->engagements()->first();
-                $snapshot = $this->snapshot($job, $settings);
+                $snapshot = $reviewedSnapshot ?? $this->snapshot($job, $settings);
                 // A double submission of the same data must not issue a new invoice.
-                if ($current && $current->snapshot == $snapshot) {
-                    return;
+                if ($current && $current->snapshot == $snapshot && (bool) $current->invoice_document_id === $withInvoice) {
+                    return $current;
                 }
                 if ($current) {
                     throw ValidationException::withMessages(['engagement' => 'Documents have already been issued for this Job Check.']);
                 }
                 $pack = $job->engagements()->create(['snapshot' => $snapshot, 'issued_by' => $staff->id]);
                 $agreement = $this->render('agreement', $snapshot, $pack->invoiceNumber());
-                $invoice = $this->render('invoice', $snapshot, $pack->invoiceNumber());
+                $invoice = $withInvoice ? $this->render('invoice', $snapshot, $pack->invoiceNumber()) : null;
                 $pack->update([
                     'agreement_sha256' => hash('sha256', $agreement),
                     'agreement_document_id' => $this->storePdf($job, $staff, 'engagement', $pack->invoiceNumber().'-engagement.pdf', $agreement, $written),
-                    'invoice_document_id' => $this->storePdf($job, $staff, 'invoice', $pack->invoiceNumber().'-invoice.pdf', $invoice, $written),
+                    'invoice_document_id' => $invoice === null ? null : $this->storePdf($job, $staff, 'invoice', $pack->invoiceNumber().'-invoice.pdf', $invoice, $written),
                 ]);
-                $job->update(['details' => array_replace($job->details ?? [], ['engagement_status' => 'sent'])]);
+                $job->update([
+                    'details' => array_replace($job->details ?? [], ['engagement_status' => 'sent']),
+                    'engagement_pricing' => $snapshot['pricing'],
+                ]);
                 ActivityLog::record('immigration_employer.engagement_issued', ['properties' => [
                     'employer_id' => $job->employer_id, 'job_check_id' => $job->id, 'engagement_id' => $pack->id,
                 ]]);
+
+                return $pack;
             });
         } catch (\Throwable $error) {
             Storage::disk(self::DISK)->delete($written);
@@ -146,6 +151,21 @@ final class EmployerEngagementDocuments
                     'employer_id' => $job->employer_id, 'engagement_id' => $current->id,
                     'signer_name' => $signature['signer_name'], 'signer_title' => $signature['signer_title'], 'agreement_sha256' => $reviewedHash,
                 ]]);
+            });
+        } catch (\Throwable $error) {
+            Storage::disk(self::DISK)->delete($written);
+            throw $error;
+        }
+    }
+
+    public function issueStandaloneInvoice(ImmigrationJobCheck $job, \App\Models\ImmigrationEmployerDocumentDraft $draft, User $staff): void
+    {
+        $written = [];
+        try {
+            DB::transaction(function () use ($job, $draft, $staff, &$written) {
+                $number = $draft->invoiceNumber();
+                $bytes = $this->render('invoice', $draft->snapshot, $number);
+                $draft->update(['invoice_document_id' => $this->storePdf($job, $staff, 'invoice', $number.'-invoice.pdf', $bytes, $written)]);
             });
         } catch (\Throwable $error) {
             Storage::disk(self::DISK)->delete($written);

@@ -969,6 +969,8 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/portal/employer/password', [$employerPortal, 'changePassword'])->name('employer-portal.password');
     Route::get('/portal/employer/engagements/{pack}/{document}', [$employerPortal, 'engagementPdf'])
         ->whereNumber('pack')->whereIn('document', ['agreement', 'invoice', 'signed'])->name('employer-portal.engagement.pdf');
+    Route::get('/portal/employer/invoices/{invoice}', [$employerPortal, 'standaloneInvoice'])
+        ->whereNumber('invoice')->name('employer-portal.invoice.pdf');
     Route::post('/portal/employer/engagements/{pack}/sign', [$employerPortal, 'signEngagement'])
         ->whereNumber('pack')->name('employer-portal.engagement.sign');
 
@@ -2157,6 +2159,14 @@ Route::middleware(['auth'])->group(function () {
                 ->whereNumber('jobCheck')->name('employers.job-checks.show');
             Route::get('/employers/documents/{section}', [$employerCases, 'documentIndex'])
                 ->whereIn('section', array_keys(\App\Models\ImmigrationEmployerDocument::SECTIONS))->name('employers.documents.index');
+            Route::get('/employers/composer/{kind}/jobs', [$employerCases, 'composerSearch'])->whereIn('kind', ['engagement', 'invoice']);
+            Route::group(['prefix' => '/employers/composer/{kind}/{jobCheck}', 'where' => ['kind' => 'engagement|invoice', 'jobCheck' => '[0-9]+']], function () use ($employerCases) {
+                Route::get('/', [$employerCases, 'composerDraft']);
+                Route::put('/', [$employerCases, 'saveComposerDraft']);
+                Route::post('/preview', [$employerCases, 'previewComposerDocument']);
+                Route::get('/review', [$employerCases, 'reviewComposerEmail']);
+                Route::post('/send', [$employerCases, 'sendComposerEmail'])->middleware('throttle:12,1');
+            });
             Route::get('/employers/files/{document}', [$employerCases, 'downloadDocument'])->whereNumber('document')->name('employers.documents.download');
             Route::post('/employers/{employer}/documents', [$employerCases, 'storeEmployerDocument'])->whereNumber('employer')->name('employers.documents.store');
             Route::get('/employer-job-checks', [$employerCases, 'index'])->name('employer-job-checks.index');

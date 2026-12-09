@@ -46,7 +46,6 @@ export default function ImmigrationLayout({ children }) {
             icon: <Building2 size={20} />,
             children: [
                 { name: "List of Employers", href: "/portal/immigration/employers", icon: <Building2 size={16} /> },
-                { name: "Job Checks", href: "/portal/immigration/employers/job-checks", icon: <ClipboardCheck size={16} /> },
                 { name: "Engagement", href: "/portal/immigration/employers/documents/engagement", icon: <FileSignature size={16} /> },
                 { name: "Invoice", href: "/portal/immigration/employers/documents/invoice", icon: <ReceiptText size={16} /> },
                 { name: "INZ Forms", href: "/portal/immigration/employers/documents/inz-forms", icon: <FileText size={16} /> },

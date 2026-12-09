@@ -234,7 +234,7 @@ function EngagementDocuments({ jobCheck, engagement, advisers, dates, hasFees })
             <p>{engagement.invoice_number} · {engagement.signed_at ? "Signed by employer" : "Awaiting employer signature"}</p>
             <div className="flex flex-wrap gap-4 font-semibold text-teal-800">
                 <a href={fileUrl(engagement.agreement_document_id)}>Download issued agreement</a>
-                <a href={fileUrl(engagement.invoice_document_id)}>Download invoice</a>
+                {engagement.invoice_document_id && <a href={fileUrl(engagement.invoice_document_id)}>Download invoice</a>}
                 {engagement.signed_document_id && <a href={fileUrl(engagement.signed_document_id)}>Download signed agreement</a>}
             </div>
             <button type="button" className={primaryClass} disabled={email.processing} onClick={() => {

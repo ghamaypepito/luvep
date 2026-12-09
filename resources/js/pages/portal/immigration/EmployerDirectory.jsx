@@ -311,6 +311,7 @@ export default function EmployerDirectory(props) {
     return <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
         <Head title={title} />
         <h1 className="text-2xl font-bold text-gray-900">{title}</h1>
+        {!props.employer && <Link href={`${employerWorkspace}/job-checks`} className={`${link} inline-block text-sm`}>Job Checks</Link>}
         {auth?.modules?.includes("employer_portal_invitation") &&
             <Link href="/admin/portal-invitations/employers" className={`${link} inline-block text-sm`}>Employer Portal Invitations</Link>}
         {props.employer ? <Profile key={props.employer.id} {...props} /> : <Directory {...props} />}

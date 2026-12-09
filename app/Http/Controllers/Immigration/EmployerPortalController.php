@@ -133,12 +133,35 @@ class EmployerPortalController extends Controller
 
         return inertia('EmployerClientDashboard', [
             'employer' => $record->only(['legal_name', 'accreditation_expires_on']),
-            'jobChecks' => $record->jobChecks()->with('engagements')->orderByDesc('id')->paginate(25, ['id', 'role_title', 'stage'])
-                ->through(fn (ImmigrationJobCheck $job) => [
+            'jobChecks' => $record->jobChecks()->with([
+                'engagements',
+                'documentDrafts' => fn ($drafts) => $drafts->where('kind', 'invoice')->whereNotNull('invoice_document_id')
+                    ->select('id', 'job_check_id'),
+            ])->orderByDesc('id')->paginate(25, ['id', 'role_title', 'stage'])->through(function (ImmigrationJobCheck $job) {
+                $invoice = $job->documentDrafts->first();
+
+                return [
                     ...$job->only(['id', 'role_title', 'stage']),
                     'engagement' => $job->engagements->first()?->summary(),
-                ]),
+                    'standalone_invoice' => $invoice ? ['id' => $invoice->id, 'number' => $invoice->invoiceNumber()] : null,
+                ];
+            }),
             'stages' => ImmigrationJobCheck::STAGES,
+        ]);
+    }
+
+    public function standaloneInvoice(Request $request, int $invoice, EmployerEngagementDocuments $documents)
+    {
+        $employer = $this->ownEmployer($request);
+        $draft = \App\Models\ImmigrationEmployerDocumentDraft::query()
+            ->whereIn('job_check_id', $employer->jobChecks()->select('id'))
+            ->where('kind', 'invoice')->whereNotNull('invoice_document_id')->findOrFail($invoice);
+
+        return response($documents->bytes($draft->invoice_document_id), 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="'.$draft->invoiceNumber().'-invoice.pdf"',
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 
