@@ -24,8 +24,12 @@ jobs:
           key='/tmp/luvep-mzbncj-mail-39e4fe6d-5097-4a62-b905-ad8fb70d25a1/key'
           ssh_cmd=(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$STAGING_SSH_USER@$STAGING_SSH_HOST")
           if [ ! -f .github/staging-tests/mzbncj-recipient.enc ]; then
-            "${ssh_cmd[@]}" "set -eu; umask 077; mkdir -- $(dirname '$key'); openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out '$key' 2>/dev/null; openssl pkey -in '$key' -pubout"
-            exit
+            for attempt in 1 2 3; do
+              if "${ssh_cmd[@]}" "set -eu; umask 077; mkdir -p -- '${key%/*}'; if [ ! -s '$key' ]; then openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out '$key' 2>/dev/null; fi; openssl pkey -in '$key' -pubout"; then
+                exit 0
+              fi
+            done
+            exit 1
           fi
           cipher=$(cat .github/staging-tests/mzbncj-recipient.enc)
           [[ "$cipher" =~ ^[A-Za-z0-9+/=]{344}$ ]]
