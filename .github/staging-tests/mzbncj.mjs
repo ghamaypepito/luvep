@@ -16,9 +16,10 @@ try {
     await page.waitForURL(fixture.origin + '/portal/immigration/**');
 
     const sendRequests = [];
-    await page.route('**/employers/composer/*/*/send', route => {
-        sendRequests.push(route.request().url());
-        return route.abort();
+    page.on('request', request => {
+        if (request.method() === 'POST' && request.url().includes('/employers/composer/') && request.url().endsWith('/send')) {
+            sendRequests.push(request.url());
+        }
     });
     function pdfResponse(kind) {
         return page.waitForResponse(response => response.url().endsWith('/composer/' + kind + '/' + fixture.jobId + '/preview'));
@@ -39,8 +40,10 @@ try {
         await composer.getByRole('button', { name: new RegExp(fixture.company) }).click();
         const amount = composer.getByLabel(field, { exact: true });
         await amount.fill('425.75');
-        if (kind === 'engagement') await composer.getByLabel('Signing adviser').selectOption(String(fixture.adviser));
-        else {
+        if (kind === 'engagement') {
+            await composer.getByLabel('Signing adviser').selectOption(String(fixture.adviser));
+            await composer.getByLabel('Include invoice with the Letter of Engagement').uncheck();
+        } else {
             await composer.getByLabel('Description 1', { exact: true }).fill('Synthetic Job Check professional fee');
             await composer.getByLabel('Quantity', { exact: true }).fill('2');
         }
@@ -62,7 +65,7 @@ try {
             }
             return false;
         })).toBe(true);
-        await composer.screenshot({ path: 'proof/TKT-MZBNCJ-' + kind + '-preview.png', animations: 'disabled' });
+
 
         await composer.getByRole('button', { name: 'Save as Draft', exact: true }).click();
         await expect(composer.getByText('Draft saved.', { exact: true })).toBeVisible();
@@ -73,15 +76,22 @@ try {
         await expect(composer.getByLabel(field, { exact: true })).toHaveValue('425.75');
         await composer.getByRole('button', { name: 'Verify & Email', exact: true }).click();
         await expect(composer.getByRole('heading', { name: 'Review email' })).toBeVisible();
-        await expect(composer.getByText(fixture.recipient, { exact: false })).toBeVisible();
+        const reviewText = await composer.getByRole('region', { name: 'Email review' }).innerText();
+        if (!reviewText.split('\n').some(line => line.trim() === 'To ' + fixture.recipient)) {
+            throw new Error('Staging email review did not match the approved test address.');
+        }
         const attachments = composer.getByRole('heading', { name: 'PDF attachments' }).locator('..').getByRole('listitem');
-        await expect(attachments).toHaveCount(kind === 'engagement' ? 2 : 1);
+        await expect(attachments).toHaveText([kind === 'engagement' ? 'Letter of Engagement' : 'Invoice']);
         await expect(composer.getByRole('button', { name: 'Send email' })).toBeEnabled();
         await expect(page).toHaveURL(register);
-        await composer.screenshot({ path: 'proof/TKT-MZBNCJ-' + kind + '-review.png', animations: 'disabled' });
-        console.log(action + ' stayed on its register, rendered the PDF, reopened the saved draft, and displayed the expected email review.');
+        const sending = page.waitForResponse(response => response.url().endsWith('/composer/' + kind + '/' + fixture.jobId + '/send'));
+        await composer.getByRole('button', { name: 'Send email', exact: true }).click();
+        const sent = await sending;
+        if (!sent.ok()) throw new Error(kind + ' send returned HTTP ' + sent.status() + '.');
+        await expect(page.getByRole('status').filter({ hasText: 'Documents emailed to the employer.' })).toBeVisible();
+        console.log(action + ' rendered its PDF, reopened the saved draft, and the staging provider accepted its separate email.');
     }
-    assert.deepEqual(sendRequests, []);
+    assert.equal(sendRequests.length, 2);
 } finally {
     await browser.close();
 }
