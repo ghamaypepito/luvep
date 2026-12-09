@@ -168,6 +168,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/portal/english/dtr', [\App\Http\Controllers\DtrController::class, 'show'])->name('portal.english.dtr');
     Route::get('/portal/immigration/dtr', [\App\Http\Controllers\DtrController::class, 'show'])->name('portal.immigration.dtr');
     Route::get('/portal/accommodation/dtr', [\App\Http\Controllers\DtrController::class, 'show'])->name('portal.accommodation.dtr');
+    Route::post('/portal/accommodation/dtr/notes', [\App\Http\Controllers\DtrController::class, 'storeAccommodationNote'])->name('portal.accommodation.dtr.notes.store');
     Route::post('/portal/accommodation/dtr/shared-tasks', [\App\Http\Controllers\AccommodationDtrTaskController::class, 'store']);
     Route::patch('/portal/accommodation/dtr/shared-tasks/{id}', [\App\Http\Controllers\AccommodationDtrTaskController::class, 'update'])->whereNumber('id');
     Route::post('/portal/accommodation/dtr/shared-tasks/{id}/complete', [\App\Http\Controllers\AccommodationDtrTaskController::class, 'complete'])->whereNumber('id');
