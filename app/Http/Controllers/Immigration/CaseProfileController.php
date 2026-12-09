@@ -13,9 +13,11 @@ use App\Models\StudentIntake;
 use App\Models\User;
 use App\Models\VisitorIntake;
 use App\Models\WorkIntake;
+use App\Services\Immigration\AssessmentCaseLink;
 use App\Services\Immigration\CaseChecklistService;
 use App\Services\Immigration\RecentVisaDocuments;
 use App\Services\Immigration\VisaProgressService;
+use App\Support\AssessmentFormSchema;
 use App\Support\CaseRecordAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -87,7 +89,7 @@ class CaseProfileController extends Controller
             'engagement' => $this->engagementMeta($lead),
             // The Visa Information Form (official assessment PDF) — surfaced only
             // when the case's visa checklist connects a VIF item.
-            'vif' => $hasVifItem ? $this->resolveVif($intakeType, $intake) : null,
+            'vif' => $hasVifItem ? $this->resolveSubmittedVif($lead) : null,
             // Build 11.D Phase 4 — checklist resolution delegated to
             // CaseChecklistService. `items` is the flat list (kept for
             // backward-compat with the existing table view); `grouped`
@@ -1740,6 +1742,54 @@ class CaseProfileController extends Controller
         $note = app(\App\Services\CerebrasService::class)->assessmentGapNote($labels, $stats['pct']);
 
         return response()->json(['note' => $note]);
+    }
+
+    private function resolveSubmittedVif(Lead $lead): ?array
+    {
+        // Prefer the assessment explicitly attached to this case.
+        $linked = $lead->assessment_id ? Assessment::with('intakeable')->find($lead->assessment_id) : null;
+        if ($linked && ($vif = $this->submittedVif($linked, $lead))) {
+            return Lead::withTrashed()->where('assessment_id', $linked->id)->whereKeyNot($lead->id)->exists()
+                ? null : $vif;
+        }
+
+        // Older public submissions may have no FK. Reuse Immigration's case
+        // resolution so a shared email or ambiguous identity cannot attach a VIF.
+        $email = mb_strtolower(trim((string) $lead->email));
+        if ($email === '') {
+            return null;
+        }
+        $candidates = Assessment::with('intakeable')
+            ->whereRaw('LOWER(TRIM(applicant_email)) = ?', [$email])
+            ->whereNotNull('intakeable_type')
+            ->where('status', '!=', 'draft')
+            ->latest('id')
+            ->get();
+
+        $caseLinks = null;
+        foreach ($candidates as $assessment) {
+            $vif = $this->submittedVif($assessment, $lead);
+            if ($vif) {
+                $caseLinks ??= new AssessmentCaseLink;
+                if ($caseLinks->resolve($assessment->intakeable, $assessment)['case_id'] === $lead->id) {
+                    return $vif;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function submittedVif(Assessment $assessment, Lead $lead): ?array
+    {
+        $intake = $assessment->intakeable;
+        if (! $intake || strcasecmp((string) $assessment->status, 'draft') === 0
+            || strcasecmp((string) $intake->status, 'draft') === 0
+            || AssessmentCaseLink::hasApplicantConflict($intake, $lead)) {
+            return null;
+        }
+
+        return $this->resolveVif(AssessmentFormSchema::typeForClass($intake::class), ['id' => $intake->id]);
     }
 
     private function resolveVif(?string $type, ?array $intake): ?array
