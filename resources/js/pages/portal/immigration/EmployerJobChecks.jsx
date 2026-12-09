@@ -1,9 +1,8 @@
 import { Head, Link, router, useForm } from "@inertiajs/react";
 import { useState } from "react";
-import { EmployerDocuments, EmployerDocumentUpload } from "../../../components/immigration/EmployerDocuments";
+import { EmployerDocuments, EmployerDocumentUpload, employerDocumentActions, employerWorkspace as workspace } from "../../../components/immigration/EmployerDocuments";
 
 const path = "/portal/immigration/employer-job-checks";
-const workspace = "/portal/immigration/employers";
 const inputClass = "w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm";
 const panelClass = "rounded-xl border border-gray-200 bg-white p-5";
 const primaryClass = "rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50";
@@ -103,18 +102,26 @@ export function EmployerForm({ employer, stages = {}, priorities }) {
     );
 }
 
-function CaseList({ cases, employers, staff, canManage, stages, search, employerStages }) {
+function CaseList({ cases, employers, staff, canManage, stages, search, employerStages, documentType }) {
     const [query, setQuery] = useState(search);
+    const documentQuery = documentType ? `?document=${documentType}` : "";
+    const searchPath = documentType ? `${workspace}/job-checks` : path;
     const form = useForm({ employer_id: "", role_title: "", ...(canManage ? { assigned_to: "" } : {}) });
     const bind = key => ({ value: form.data[key], error: form.errors[key], onChange: value => form.setData(key, value) });
 
     return (
         <div className="space-y-4">
-            {canManage && <details className={panelClass}>
+            {documentType && <div className="space-y-2">
+                <Link href={`${workspace}/documents/${documentType}`} className="text-sm font-semibold text-teal-800 hover:underline">
+                    Back to {documentType === "invoice" ? "Employer Invoices" : "Employer Engagement"}
+                </Link>
+                <p className="text-sm text-gray-700">Choose an employer and Job Check. The agreement and invoice are issued together.</p>
+            </div>}
+            {!documentType && canManage && <details className={panelClass}>
                 <summary className="cursor-pointer font-semibold">Add employer</summary>
                 <EmployerForm stages={employerStages} />
             </details>}
-            {employers.length > 0 && <details className={panelClass}>
+            {!documentType && employers.length > 0 && <details className={panelClass}>
                 <summary className="cursor-pointer font-semibold">Create Job Check</summary>
                 <form className="mt-4 space-y-4" onSubmit={event => { event.preventDefault(); form.post(path); }}>
                     <div className="grid gap-4 sm:grid-cols-2">
@@ -129,12 +136,21 @@ function CaseList({ cases, employers, staff, canManage, stages, search, employer
             <section className={panelClass}>
                 <form className="mb-4 flex flex-wrap items-end gap-2" onSubmit={event => {
                     event.preventDefault();
-                    router.get(path, query.trim() ? { search: query.trim() } : {}, { preserveState: true });
+                    router.get(searchPath, {
+                        ...(query.trim() ? { search: query.trim() } : {}),
+                        ...(documentType ? { document: documentType } : {}),
+                    }, { preserveState: true });
                 }}>
                     <Field label="Search by employer or role" type="search" value={query} onChange={setQuery} />
                     <button className={primaryClass}>Search</button>
                 </form>
-                {cases.data.length === 0 ? <p className="text-sm text-gray-600">No matching Job Checks.</p> : (
+                {cases.data.length === 0 ? (
+                    <p className="text-sm text-gray-600">
+                        {documentType ? <>No eligible Job Checks match. Try clearing your search or open <Link
+                            className="font-semibold text-teal-800 hover:underline" href={`${workspace}/job-checks`}>Employer Job Checks</Link> to create one.</>
+                            : "No matching Job Checks."}
+                    </p>
+                ) : (
                     <div className="overflow-x-auto">
                         <table className="w-full text-left text-sm">
                             <thead className="border-b text-gray-500"><tr>
@@ -142,7 +158,7 @@ function CaseList({ cases, employers, staff, canManage, stages, search, employer
                             </tr></thead>
                             <tbody className="divide-y divide-gray-100">
                                 {cases.data.map(jobCheck => <tr key={jobCheck.id}>
-                                    <td className="p-3"><Link className="font-semibold text-teal-800 hover:underline" href={`${workspace}/job-checks/${jobCheck.id}`}>{jobCheck.role_title}</Link></td>
+                                    <td className="p-3"><Link className="font-semibold text-teal-800 hover:underline" href={`${workspace}/job-checks/${jobCheck.id}${documentQuery}`}>{jobCheck.role_title}</Link></td>
                                     <td className="p-3">{jobCheck.employer.legal_name}</td>
                                     <td className="p-3">{stages[jobCheck.stage]}</td>
                                     <td className="p-3">{jobCheck.assignee?.name ?? "Unassigned"}</td>
@@ -318,15 +334,26 @@ function CaseDetail({ jobCheck, stages, canManage, canEditJobCheck, staff, emplo
 }
 
 export default function EmployerJobChecks(props) {
-    const title = props.jobCheck?.role_title ?? "Employer Job Checks";
+    const { jobCheck, documentType } = props;
+    const action = employerDocumentActions[documentType];
+    const title = action ?? jobCheck?.role_title ?? "Employer Job Checks";
 
     return (
         <div className="mx-auto max-w-6xl space-y-4 px-4 py-6">
             <Head title={title} />
             <h1 className="text-2xl font-bold text-gray-900">{title}</h1>
-            {props.jobCheck
-                ? <CaseDetail key={props.jobCheck.id} {...props} />
-                : <CaseList {...props} />}
+            {jobCheck && action ? (
+                <div key={jobCheck.id} className="space-y-4">
+                    <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">
+                        <Link className="font-semibold text-teal-800 hover:underline" href={`${workspace}/job-checks?document=${documentType}`}>Choose another Job Check</Link>
+                        <Link className="font-semibold text-teal-800 hover:underline" href={`${workspace}/job-checks/${jobCheck.id}`}>View full Job Check</Link>
+                    </div>
+                    <p className="text-sm text-gray-700">{jobCheck.employer.legal_name} · {jobCheck.role_title}</p>
+                    <EngagementPricing jobCheck={jobCheck} totals={props.engagementTotals} canEdit={!props.engagement} />
+                    <EngagementDocuments jobCheck={jobCheck} engagement={props.engagement} advisers={props.engagementAdvisers}
+                        dates={props.engagementDates} hasFees={Boolean(props.engagementTotals)} />
+                </div>
+            ) : jobCheck ? <CaseDetail key={jobCheck.id} {...props} /> : <CaseList key={documentType ?? "cases"} {...props} />}
         </div>
     );
 }

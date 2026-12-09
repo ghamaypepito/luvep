@@ -55,6 +55,45 @@ class EmployerWorkspaceTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['action' => 'immigration_employer.stage_changed', 'user_id' => $manager->id]);
     }
 
+    public function test_document_picker_opens_an_eligible_job_check_without_issuing_or_emailing_documents(): void
+    {
+        $this->withoutVite();
+        \Illuminate\Support\Facades\Mail::fake();
+        $staff = User::factory()->create(['role' => 'immigration']);
+        $other = User::factory()->create(['role' => 'immigration']);
+        $manager = User::factory()->create(['role' => 'immigration_manager']);
+        $employer = $this->employer('Open Employer');
+        $eligible = $this->job($employer, $staff, 'Eligible Cook');
+        $restricted = $this->job($employer, $other, 'Restricted Designer');
+        $issued = $this->job($employer, $staff, 'Already Issued');
+        $issued->engagements()->create(['snapshot' => ['issued_date' => '2026-12-09']]);
+        $archived = $this->employer('Archived Employer');
+        $archived->forceFill(['archived_at' => now()])->save();
+        $archivedJob = $this->job($archived, $staff, 'Archived Cook');
+
+        foreach (['engagement', 'invoice'] as $document) {
+            $this->actingAs($staff)->get(self::PATH.'/documents/'.$document)->assertOk()->assertInertia(
+                fn (Assert $page) => $page->component('portal/immigration/EmployerDocumentIndex')->where('section', $document)->etc());
+            $this->get(self::PATH.'/job-checks?document='.$document)->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->where('documentType', $document)->has('cases.data', 1)->where('cases.data.0.id', $eligible->id));
+            $this->get(self::PATH.'/job-checks?document='.$document.'&search=Designer')->assertOk()->assertInertia(
+                fn (Assert $page) => $page->has('cases.data', 0)->where('search', 'Designer'));
+            $this->get(self::PATH.'/job-checks/'.$eligible->id.'?document='.$document)->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->where('documentType', $document)->where('jobCheck.id', $eligible->id)->where('canEditJobCheck', true)->where('engagement', null));
+            $this->get(self::PATH.'/job-checks/'.$restricted->id.'?document='.$document)->assertNotFound();
+            $this->get(self::PATH.'/job-checks/'.$archivedJob->id.'?document='.$document)->assertNotFound();
+            $this->get(self::PATH.'/job-checks/'.$issued->id.'?document='.$document)->assertOk()->assertInertia(
+                fn (Assert $page) => $page->where('jobCheck.id', $issued->id)->has('engagement'));
+            $this->actingAs($manager)->get(self::PATH.'/job-checks?document='.$document)->assertOk()->assertInertia(
+                fn (Assert $page) => $page->has('cases.data', 2));
+        }
+        $this->get(self::PATH.'/job-checks')->assertOk()->assertInertia(
+            fn (Assert $page) => $page->where('documentType', null)->has('cases.data', 4));
+        $this->assertDatabaseCount('immigration_employer_engagements', 1);
+        $this->assertDatabaseCount('immigration_employer_documents', 0);
+        \Illuminate\Support\Facades\Mail::assertNothingSent();
+    }
+
     public function test_employer_stages_preserve_existing_values_and_do_not_change_job_check_stages(): void
     {
         $this->withoutVite();
