@@ -60,7 +60,7 @@ class CaseVifSubmissionTest extends TestCase
         $this->assertSame('submitted', $assessment->fresh()->status);
         $this->assertSame('Submitted', $assessment->intakeable->fresh()->status);
         $document = LeadDocument::where('lead_id', $lead->id)->where('source_variant', 'vif')->sole();
-        $this->assertSame(LeadDocument::STATUS_SUBMITTED, $document->status);
+        $this->assertSame(LeadDocument::STATUS_CHECKED, $document->status);
         Storage::disk('local')->assertExists($document->file_path);
         $this->get('/portal/lead/vif')->assertForbidden();
         $this->post($url, ['field_values' => [], 'submit_assessment' => true])
