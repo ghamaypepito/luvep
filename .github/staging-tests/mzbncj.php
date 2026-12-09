@@ -19,7 +19,7 @@ if (rtrim((string) config('app.url'), '/') !== $origin || DB::connection()->getD
     exit(1);
 }
 $email = "qa-mzbncj-{$run}@example.test";
-$recipient = "qa-mzbncj-recipient-{$run}@example.test";
+$recipient = trim((string) getenv('MZBNCJ_QA_EMAIL'));
 $identifier = "QA-MZBNCJ-{$run}";
 $company = "Staging QA Employer {$run}";
 $role = 'Synthetic Job Check';
@@ -28,16 +28,19 @@ $record = fn () => ImmigrationEmployer::where('employer_identifier', $identifier
 
 try {
     if ($mode === 'cleanup') {
-        DB::transaction(function () use ($staff, $record, $role, $recipient) {
-            User::query()->where('email', $recipient)->where('role', User::ROLE_EMPLOYER)
-                ->update(['is_active' => false, 'remember_token' => null]);
+        DB::transaction(function () use ($staff, $record, $role, $run) {
             if ($user = $staff()->first()) {
                 $user->forceFill(['is_active' => false, 'remember_token' => null, 'password' => Str::random(56)])->saveQuietly();
                 DB::table('sessions')->where('user_id', $user->id)->delete();
             }
             if ($employer = $record()->first()) {
+                $drafts = $employer->jobChecks()->first()?->documentDrafts()->whereNotNull('sent_at')->pluck('kind')->all() ?? [];
+                echo 'Confirmed sent drafts before cleanup: '.implode(', ', $drafts).PHP_EOL;
+                $employer->portalAccount()->where('role', User::ROLE_EMPLOYER)->update([
+                    'is_active' => false, 'remember_token' => null, 'email' => "retired-mzbncj-{$run}@example.test",
+                ]);
                 if (ImmigrationEmployerDocument::where('employer_id', $employer->id)->exists()) {
-                    $employer->forceFill(['archived_at' => now()])->saveQuietly();
+                    $employer->forceFill(['archived_at' => now(), 'contact_email' => null])->saveQuietly();
                 } else {
                     $employer->jobChecks()->where('role_title', $role)->delete();
                     $employer->delete();
@@ -50,21 +53,38 @@ try {
     if ($mode === 'verify') {
         $employer = $record()->sole();
         $job = $employer->jobChecks()->sole();
-        if ($job->engagements()->exists()
-            || ImmigrationEmployerDocument::where('employer_id', $employer->id)->exists()
-            || ActivityLog::where('action', 'immigration_employer.engagement_email_sent')
-                ->where('properties->employer_id', $employer->id)->exists()) {
-            throw new RuntimeException('A document or email was unexpectedly issued.');
+        $drafts = $job->documentDrafts()->whereNotNull('sent_at')->get()->keyBy('kind');
+        $pack = $job->engagements()->first();
+        if ($drafts->count() !== 1 || !$drafts->has('engagement') || !$pack?->agreement_document_id || !$pack->invoice_document_id
+            || ActivityLog::where('action', 'immigration_employer.composer_email_sent')
+                ->where('properties->job_check_id', $job->id)->count() !== 1) {
+            throw new RuntimeException('Expected one combined engagement send.');
         }
-        if ($job->documentDrafts()->whereNull('sent_at')->count() !== 2) {
-            throw new RuntimeException('Expected independent unsent drafts for both document types.');
+        echo 'Subject: Job Check engagement and invoice - '.$pack->invoiceNumber().PHP_EOL;
+        foreach (['engagement' => $pack->agreement_document_id, 'invoice' => $pack->invoice_document_id] as $kind => $documentId) {
+            $file = ImmigrationEmployerDocument::where('job_check_id', $job->id)->where('category', $kind)->findOrFail($documentId);
+            echo 'Attachment: '.$file->original_name.PHP_EOL;
         }
-        echo "Verified two independent saved drafts. No documents were issued and no email was sent.\n";
         exit;
     }
     if ($mode !== 'setup' || $staff()->withTrashed()->exists() || $record()->exists()
         || ! hash_equals(getenv('MZBNCJ_QA_HASH') ?: '', hash_file('sha256', 'resources/js/components/immigration/EmployerDocumentComposer.jsx'))) {
         throw new RuntimeException('Expected staging revision and a fresh fixture.');
+    }
+
+    $mailer = config('mail.mailers.'.config('mail.default'), []);
+    $host = strtolower((string) (parse_url((string) ($mailer['url'] ?? ''), PHP_URL_HOST) ?: ($mailer['host'] ?? '')));
+    if (($mailer['transport'] ?? null) !== 'smtp' || in_array($host, ['', 'localhost', '127.0.0.1', '::1'], true)) {
+        echo '';
+        fwrite(STDERR, "Staging does not use an external SMTP provider.\n");
+        exit(1);
+    }
+    if (!filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
+        throw new RuntimeException('Missing approved test address.');
+    }
+    if (User::withTrashed()->whereRaw('LOWER(email) = ?', [strtolower($recipient)])->exists()) {
+        fwrite(STDERR, "The test address already belongs to a staging account. No account was modified.\n");
+        exit(1);
     }
 
     $fixture = DB::transaction(function () use ($origin, $email, $identifier, $company, $role, $recipient) {
@@ -76,7 +96,7 @@ try {
         ]);
         $employer = ImmigrationEmployer::createQuietly([
             'legal_name' => $company, 'employer_identifier' => $identifier, 'stage' => 'for_assessment',
-            'contact_name' => 'Staging QA Contact', 'contact_email' => "qa-{$identifier}@example.test",
+            'contact_name' => 'Staging QA Contact', 'contact_email' => $recipient,
         ]);
         $employer->portalAccount()->createQuietly([
             'name' => 'Staging QA recipient', 'email' => $recipient, 'password' => Str::random(48),
