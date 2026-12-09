@@ -1,0 +1,60 @@
+name: TKT-DFCXUK staging screenshots
+on:
+  push:
+    branches: [codex/verify-dfcxuk-logos]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Wait for the deployed catalog
+        run: |
+          for attempt in $(seq 1 30); do
+            if curl -fsS 'https://staging.epathways.co.nz/images/school-logos/yoobee-colleges.webp' -o /tmp/dfcxuk-yoobee.webp &&
+              cmp -s /tmp/dfcxuk-yoobee.webp public/images/school-logos/yoobee-colleges.webp; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Install staging-only fixtures
+        id: fixtures
+        run: |
+          SSH="${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}"
+          ssh -o StrictHostKeyChecking=accept-new "$SSH" 'bash -s' <<'REMOTE'
+          set -eu
+          database_name() {
+            (
+              cd "$1"
+              php -r 'require "vendor/autoload.php"; $app = require "bootstrap/app.php"; $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); echo $app->make("db")->connection()->getDatabaseName();'
+            )
+          }
+          staging_db=$(database_name /var/www/epathways-staging)
+          production_db=$(database_name /var/www/epathways-production)
+          test -n "$staging_db"
+          test -n "$production_db"
+          test "$staging_db" != "$production_db"
+          REMOTE
+          ssh -o StrictHostKeyChecking=accept-new "$SSH" 'cd /var/www/epathways-staging && php' < dfcxuk-staging-fixture.php
+      - run: node dfcxuk-staging-proof.cjs
+      - name: Remove staging-only fixtures
+        if: always() && steps.fixtures.outcome == 'success'
+        run: |
+          SSH="${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}"
+          ssh -o StrictHostKeyChecking=accept-new "$SSH" 'cd /var/www/epathways-staging && php -- cleanup' < dfcxuk-staging-fixture.php
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dfcxuk-staging-screenshots
+          path: dfcxuk-proof/
+          if-no-files-found: ignore
