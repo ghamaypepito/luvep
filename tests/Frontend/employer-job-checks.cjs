@@ -61,11 +61,14 @@ function load(page) {
     const file = path.resolve('resources/js/pages/portal/immigration', `${page}.jsx`);
     const compiled = buildSync({
         entryPoints: [file], bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic',
-        external: ['react', 'react/jsx-runtime', '@inertiajs/react', 'axios'],
+        external: ['react', 'react/jsx-runtime', '@inertiajs/react', 'axios', './PdfDocumentPreview'],
     }).outputFiles[0].text;
     const loaded = new Module(file, module);
     loaded.paths = module.paths;
-    loaded.require = name => ({ '@inertiajs/react': inertia, axios }[name] ?? module.require(name));
+    loaded.require = name => ({
+        '@inertiajs/react': inertia, axios,
+        './PdfDocumentPreview': ({ title, url }) => React.createElement('section', { 'aria-label': title, 'data-preview-url': url }),
+    }[name] ?? module.require(name));
     loaded._compile(compiled, file);
     return loaded.exports.default;
 }
@@ -239,7 +242,7 @@ async function render(props, Component = JobChecks) {
         if (documentType === 'invoice') await change('Unit price (NZD)', '200');
         else await change('Professional fee (NZD)', '200');
         await click(documentType === 'invoice' ? 'Generate invoice' : 'Generate');
-        assert.ok(document.querySelector('iframe[title$="PDF preview"]'));
+        assert.match(document.querySelector('[aria-label$="PDF preview"]').dataset.previewUrl, /^blob:/);
         assert.equal(requests.pop().url, `${workspace}/composer/${documentType}/15/preview`);
         await click('Save as Draft');
         assert.equal(requests.pop().method, 'put');
