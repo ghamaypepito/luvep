@@ -13,9 +13,12 @@ use App\Models\ResidentIntake;
 use App\Models\User;
 use App\Models\UserReview;
 use App\Services\Immigration\AssessmentCaseLink;
+use App\Services\Reports\ImmigrationLeadFollowUps;
 use App\Services\Reports\ReportPeriod;
+use App\Services\Immigration\VisaProgressService;
 use App\Services\Reports\ReportWeek;
 use App\Support\CaseRecordAccess;
+use App\Support\SmcIntakeDocuments;
 use App\Traits\BuildsLeadRow;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -326,8 +329,11 @@ class ImmigrationController extends Controller
      */
     public function cases()
     {
-        return inertia('portal/immigration/Cases', $this->casesPayload() + [
-            'canManageCaseArchive' => CaseRecordAccess::canManage(request()),
+        $canManageArchive = CaseRecordAccess::canManage(request());
+
+        return inertia('portal/immigration/Cases', $this->casesPayload(fullList: true) + [
+            'canManageCaseArchive' => $canManageArchive,
+            'archivedCaseCount' => $canManageArchive ? Lead::onlyTrashed()->immigrationCase()->count() : null,
             'canCorrectCaseNames' => CaseRecordAccess::canCorrectNames(request()),
         ]);
     }
@@ -338,8 +344,10 @@ class ImmigrationController extends Controller
      * same List of Cases UI. An optional $scope closure narrows the case query
      * (and its total) — e.g. to a single owner for "My Cases".
      */
-    public function casesPayload(?\Closure $scope = null): array
+    public function casesPayload(?\Closure $scope = null, bool $fullList = false): array
     {
+        $stages = $this->caseListStages();
+
         try {
             // Preload each visa type's checklist so per-case document
             // progress can be measured against the required checklist items
@@ -359,22 +367,11 @@ class ImmigrationController extends Controller
             // Unlicensed opens never count. Staff-only signal.
             $attentionByLead = \App\Models\CaseView::latestLicensedOpens();
 
-            // The full immigration-case count, for an honest "showing X of Y"
-            // and to detect the (rare) case where we hit the safety ceiling.
-            $total = Lead::immigrationCase()->when($scope, $scope)->count();
-
-            // Safety ceiling only — NOT a page size. The old hard `limit(200)`
-            // silently dropped the least-recently-active cases: "For Assessment"
-            // cases sit untouched at the start of the pipeline, so every stage
-            // change on another case pushed them further down and, past 200,
-            // out of the list entirely — with client-side search unable to reach
-            // them. Load the whole queue (the scope already bounds it) so the
-            // board, its counts and its search see every case. If a tenant ever
-            // exceeds this ceiling the frontend warns rather than hiding cases
-            // silently, and that's the trigger to move to server-side paging.
+            // The manager's List of Cases loads all matching IDs in batches.
+            // Keep the existing safety ceiling for the other portal views.
             $cap = 2000;
-
-            $cases = Lead::with([
+            $total = $fullList ? null : Lead::immigrationCase()->when($scope, $scope)->count();
+            $caseQuery = Lead::with([
                 'documents',
                 'dependents',
                 'tiedAsDependent.lead:id,lead_id,first_name,last_name',
@@ -388,12 +385,12 @@ class ImmigrationController extends Controller
                 'agent:id,name',
             ])
                 ->immigrationCase()
-                ->when($scope, $scope)
-                // Newest staff activity first, falling back to the raw
-                // timestamp for rows stamped before the column existed.
-                ->orderByRaw('COALESCE(last_activity_at, updated_at) DESC')
-                ->limit($cap)
-                ->get()
+                ->when($scope, $scope);
+            $rows = $fullList
+                ? $caseQuery->lazyById(250)
+                : $caseQuery->orderByRaw('COALESCE(last_activity_at, updated_at) DESC')->limit($cap)->get();
+
+            $cases = $rows
                 ->map(function ($l) use ($visaChecklists, $awaitingByLead, $attentionByLead) {
                     // Staleness is measured on the last *activity*, not on how
                     // long the owner has held the case: a case actively worked
@@ -532,13 +529,18 @@ class ImmigrationController extends Controller
                         // this case (null = not opened). No durations, staff-only.
                         'attention_opened_at' => optional($attentionByLead[$l->id] ?? null)?->toIso8601String(),
                     ];
-                });
+                })->collect();
+
+            if ($fullList) {
+                // Preserve the most-recent match used by search's tab navigation.
+                $cases = $cases->sortByDesc(fn ($case) => $case['updated_at'] === null ? PHP_INT_MIN : strtotime($case['updated_at']))->values();
+            }
 
             // Distribution payload for the stacked-bar graph that replaces
             // the old summary cards. Counts how many cases sit in each
             // canonical immigration_stage value plus an "Unassigned"
             // bucket for cases that haven't been put on the ladder yet.
-            $distribution = collect(Lead::IMMIGRATION_STAGES)
+            $distribution = collect($stages)
                 ->map(fn ($stage) => [
                     'stage' => $stage,
                     'count' => $cases->where('immigration_stage', $stage)->count(),
@@ -594,14 +596,14 @@ class ImmigrationController extends Controller
                 'cases' => $cases,
                 'distribution' => $distribution,
                 'priorities' => $priorities,
-                'stages' => Lead::IMMIGRATION_STAGES,
+                'stages' => $stages,
                 'visaTypes' => $visaTypes,
                 'me_id' => auth()->id(),
                 'staff' => $staff,
                 'agents' => $agents,
                 // True queue size vs. how many we loaded — the UI shows an honest
                 // count and warns if the safety ceiling ever truncated the list.
-                'total' => $total,
+                'total' => $total ?? $cases->count(),
                 'loaded' => $cases->count(),
             ];
         } catch (\Throwable $e) {
@@ -611,7 +613,7 @@ class ImmigrationController extends Controller
                 'cases' => [],
                 'distribution' => [],
                 'priorities' => ['urgent' => 0, 'high' => 0, 'medium' => 0, 'low' => 0, 'done' => 0, 'none' => 0],
-                'stages' => Lead::IMMIGRATION_STAGES,
+                'stages' => $stages,
                 'visaTypes' => [],
                 'agents' => [],
                 'total' => 0,
@@ -642,6 +644,18 @@ class ImmigrationController extends Controller
                 'immigration_stage' => $l->immigration_stage,
             ])
             ->values();
+    }
+
+    private function caseListStages(): array
+    {
+        // Workflow presentation only. CaseStepService uses the existing stage ranks for automation.
+        $stages = Lead::IMMIGRATION_STAGES;
+        $preparation = array_search('For Agreement & Invoice', $stages, true);
+        array_splice($stages, $preparation, 1);
+        $sent = array_search('Agreement Sent', $stages, true);
+        array_splice($stages, $sent, 0, ['For Agreement & Invoice']);
+
+        return $stages;
     }
 
     /**
@@ -1097,6 +1111,12 @@ class ImmigrationController extends Controller
     public function invoice(string $page = 'portal/immigration/Invoice')
     {
         try {
+            $drafts = \App\Models\CaseInvoiceDraft::query()
+                ->whereNull('sent_at')
+                ->whereIn('lead_id', Lead::immigrationCase()->select('id'))
+                ->latest('updated_at')
+                ->get(['draft_key', 'lead_id', 'revision', 'options', 'client_name', 'total', 'updated_at']);
+
             // Visa fees drive the invoice's default line items, so the
             // picker can pre-fill amounts (and flag visas with none set).
             $visaFees = \App\Models\VisaType::query()
@@ -1113,12 +1133,13 @@ class ImmigrationController extends Controller
                     'inz_application_fee_offshore' => $v->inz_application_fee_offshore !== null ? (float) $v->inz_application_fee_offshore : null,
                 ]]);
 
-            $cases = Lead::immigrationCase()
+            $caseQuery = Lead::immigrationCase()
                 ->with('faceImage')
-                ->withCount('dependents')
-                ->orderByDesc('updated_at')
-                ->limit(300)
-                ->get(['id', 'lead_id', 'first_name', 'last_name', 'email', 'phone', 'residence_country', 'inz_visa_type', 'immigration_stage'])
+                ->select(['id', 'lead_id', 'first_name', 'last_name', 'email', 'phone', 'residence_country', 'inz_visa_type', 'immigration_stage'])
+                ->withCount('dependents');
+            $recentCases = (clone $caseQuery)->latest('updated_at')->limit(300)->get();
+            $cases = $recentCases
+                ->merge($caseQuery->whereIn('id', $drafts->pluck('lead_id')->diff($recentCases->modelKeys()))->get())
                 ->map(function ($l) use ($visaFees) {
                     $fees = $visaFees[$l->inz_visa_type] ?? null;
 
@@ -1261,12 +1282,13 @@ class ImmigrationController extends Controller
                 'generated' => $generated,
                 'suggestions' => $suggestions,
                 'proofs' => $proofs,
-                'nextNumber' => app(\App\Services\Immigration\InvoiceGenerator::class)->nextInvoiceNumber(),
+                'drafts' => $drafts,
+                'nextNumber' => app(\App\Services\Immigration\InvoiceGenerator::class)->nextInvoiceNumber(includeDrafts: true),
             ]);
         } catch (\Throwable $e) {
             Log::error('Immigration invoice page failed', ['error' => $e->getMessage()]);
 
-            return inertia($page, ['cases' => [], 'generated' => [], 'suggestions' => [], 'proofs' => [], 'nextNumber' => null]);
+            return inertia($page, ['cases' => [], 'generated' => [], 'suggestions' => [], 'proofs' => [], 'drafts' => [], 'nextNumber' => null]);
         }
     }
 
@@ -1435,6 +1457,7 @@ class ImmigrationController extends Controller
 
         $data = $request->validate([
             'immigration_stage' => ['nullable', \Illuminate\Validation\Rule::in(Lead::IMMIGRATION_STAGES)],
+            'effective_on' => VisaProgressService::effectiveDateRules(),
             'immigration_assignee' => ['nullable', \Illuminate\Validation\Rule::in(Lead::IMMIGRATION_STAGE_ASSIGNEES)],
             // Optional note captured when moving to stages like "Request to
             // Lodged" or "Withdrawn". Recorded as an internal case note.
@@ -1442,6 +1465,7 @@ class ImmigrationController extends Controller
         ]);
 
         $newStage = $data['immigration_stage'] ?? null;
+        $progress = app(VisaProgressService::class);
         $stageMoved = ($lead->immigration_stage ?? null) !== $newStage;
         $stageNote = trim((string) ($data['stage_note'] ?? ''));
 
@@ -1478,6 +1502,7 @@ class ImmigrationController extends Controller
                 if ($newStage === 'Approved Visa' && $lead->immigration_priority !== 'done') {
                     $lead->immigration_priority = 'done';
                 }
+                $progress->dateCurrentStage($lead, $newStage, $data['effective_on'] ?? null);
                 if ($lead->isDirty()) {
                     $lead->save();
                 }
@@ -1514,7 +1539,10 @@ class ImmigrationController extends Controller
             }
         }
 
-        if ($stageMoved || $lead->isDirty('immigration_assignee')) {
+        if ($newStage !== null) {
+            $progress->dateCurrentStage($lead, $newStage, $data['effective_on'] ?? null);
+        }
+        if ($stageMoved || $lead->isDirty(['immigration_assignee', 'stage_history'])) {
             $lead->save();
         }
 
@@ -1555,6 +1583,7 @@ class ImmigrationController extends Controller
 
         $data = $request->validate([
             'note' => ['nullable', 'string', 'max:2000'],
+            'effective_on' => VisaProgressService::effectiveDateRules(),
             'document' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:10240'],
             'notify' => ['nullable', 'boolean'],
         ]);
@@ -1577,6 +1606,7 @@ class ImmigrationController extends Controller
         if (! empty($data['note'])) {
             $lead->declined_visa_details = $data['note'];
         }
+        app(VisaProgressService::class)->dateCurrentStage($lead, $stage, $data['effective_on'] ?? null);
         $lead->save();
 
         // Optional decline letter — StaffShared so it surfaces on the Documents
@@ -1649,6 +1679,7 @@ class ImmigrationController extends Controller
 
         $data = $request->validate([
             'stage' => ['required', 'string', \Illuminate\Validation\Rule::in(['Approved Visa', 'Interim Visa Issued', 'Approved in Principle'])],
+            'effective_on' => VisaProgressService::effectiveDateRules(),
             'note' => ['nullable', 'string', 'max:2000'],
             'document' => ['nullable', 'file', 'mimes:pdf,doc,docx,jpg,jpeg,png', 'max:10240'],
             'notify' => ['nullable', 'boolean'],
@@ -1670,6 +1701,7 @@ class ImmigrationController extends Controller
         if ($stage === 'Approved Visa' && $lead->immigration_priority !== 'done') {
             $lead->immigration_priority = 'done';
         }
+        app(VisaProgressService::class)->dateCurrentStage($lead, $stage, $data['effective_on'] ?? null);
         $lead->save();
 
         // Optional document — StaffShared so it surfaces on the Documents tab and
@@ -1812,6 +1844,7 @@ class ImmigrationController extends Controller
 
         $data = $request->validate([
             'deadline' => ['required', 'date'],
+            'effective_on' => VisaProgressService::effectiveDateRules(),
             'note' => ['nullable', 'string', 'max:2000'],
             'documents' => [$medical ? 'required' : 'nullable', 'array', $medical ? 'min:1' : 'min:0', 'max:20'],
             'documents.*' => ['file', 'mimes:pdf', 'max:10240'],
@@ -1863,6 +1896,7 @@ class ImmigrationController extends Controller
             }
             $history[$idx][$deadlineKey] = $deadline->toDateString();
             $lead->stage_history = $history;
+            app(VisaProgressService::class)->dateCurrentStage($lead, $stage, $data['effective_on'] ?? null);
             $lead->save();
 
             // Store each RFI PDF (StaffShared so it shows on the Documents tab and the
@@ -3573,6 +3607,9 @@ class ImmigrationController extends Controller
             'english_test' => 'English Proficiency Test Result', 'ird_earnings' => 'IRD Earnings Summary',
         ];
         $documents = [];
+        if ($type === 'resident') {
+            $docLabels += SmcIntakeDocuments::labels();
+        }
         foreach ($docFiles as $key => $entry) {
             $paths = array_values(is_array($entry) ? $entry : [$entry]);
             $label = $docLabels[$key] ?? ucwords(str_replace('_', ' ', (string) $key));
@@ -4306,6 +4343,9 @@ class ImmigrationController extends Controller
             'english_test' => 'English Proficiency Test Result', 'ird_earnings' => 'IRD Earnings Summary',
         ];
         $present = [];
+        if ($type === 'resident') {
+            $labels += SmcIntakeDocuments::labels();
+        }
         foreach (array_keys($files) as $k) {
             if ($k === 'other') {
                 continue;
@@ -4318,7 +4358,8 @@ class ImmigrationController extends Controller
             'ticked' => $intake->documents ?? (object) [],
             'files' => $files,
             'other_label' => 'Other supporting documents',
-            'base' => "/admin/immigration/intakes/{$type}/{$intake->id}/documents",
+            'base' => $type === 'resident' ? "/admin/immigration/resident-intakes/{$intake->id}/documents"
+                : "/admin/immigration/intakes/{$type}/{$intake->id}/documents",
         ];
     }
 
@@ -4808,29 +4849,74 @@ class ImmigrationController extends Controller
             }
         }
         $stageEvents = [];
-        foreach ($inCase()->whereNotNull('stage_history')->select(['id', 'first_name', 'last_name', 'inz_visa_type', 'immigration_assignee', 'stage_history'])->lazyById() as $case) {
+        $visaStatusDates = [];
+        $datedCases = $inCase()->where(fn ($query) => $query->whereNotNull('stage_history')
+            ->orWhereNotNull('visa_progress->application_status_history'));
+        foreach ($datedCases->select(['id', 'first_name', 'last_name', 'inz_visa_type', 'immigration_assignee', 'stage_history', 'visa_progress'])->lazyById() as $case) {
             $previousStage = null;
+            $decisionIndex = null;
+            $caseEvents = [];
             foreach ($case->stage_history ?? [] as $event) {
                 $stage = $event['stage'] ?? null;
                 if (($event['department'] ?? null) !== 'immigration' || ! is_string($stage) || trim($stage) === '') {
                     continue;
                 }
-                $date = ReportPeriod::eventDate($event['at'] ?? null);
-                if ($date && $date->gt($now)) {
+                $recorded = ReportPeriod::eventDate($event['at'] ?? null);
+                if ($recorded && $recorded->gt($now)) {
                     continue;
                 }
                 // Clearing/restoring an outcome is not a new decision; retain state from before the reporting window.
                 $restoredDecision = in_array($stage, $terminalStages, true) && $stage === $previousStage;
                 $previousStage = $stage;
-                if ($restoredDecision || ! $date || ! $date->betweenIncluded($earliest, $now)) {
-                    continue;
+                if (! $restoredDecision) {
+                    $decisionIndex = null;
                 }
-                if (($event['pathway_intake'] ?? false) || isset($pathwayIntakes[$case->id][$stage][$date->timestamp])) {
-                    unset($pathwayIntakes[$case->id][$stage][$date->timestamp]);
+                $effective = in_array($stage, VisaProgressService::VISA_STAGES, true)
+                    ? ReportPeriod::eventDate($event['effective_on'] ?? null)
+                    : null;
+                if (($event['pathway_intake'] ?? false) || ($recorded && isset($pathwayIntakes[$case->id][$stage][$recorded->timestamp]))) {
+                    if ($recorded) {
+                        unset($pathwayIntakes[$case->id][$stage][$recorded->timestamp]);
+                    }
 
                     continue;
                 }
-                $stageEvents[$stage][] = $reportRow($case, $date->utc()->toIso8601String());
+                $dateHistory = $event['effective_date_history'] ?? [];
+                $datedAt = $effective ? (ReportPeriod::eventDate(end($dateHistory)['at'] ?? null) ?? $recorded) : null;
+                if ($restoredDecision && $decisionIndex !== null) {
+                    $lastDated = $caseEvents[$decisionIndex]['datedAt'];
+                    if ($effective && (! $caseEvents[$decisionIndex]['effective'] || ! $lastDated || ($datedAt && $datedAt->gte($lastDated)))) {
+                        $caseEvents[$decisionIndex]['effective'] = $effective;
+                        $caseEvents[$decisionIndex]['datedAt'] = $datedAt;
+                    }
+                    continue;
+                }
+                if ($restoredDecision && ! $effective) {
+                    continue;
+                }
+                $caseEvents[] = compact('stage', 'effective', 'recorded', 'datedAt');
+                if (in_array($stage, $terminalStages, true)) {
+                    $decisionIndex = array_key_last($caseEvents);
+                }
+            }
+            foreach ($caseEvents as ['stage' => $stage, 'effective' => $effective, 'recorded' => $recorded]) {
+                $date = $effective ?? $recorded;
+                if (! $date || ! $date->betweenIncluded($earliest, $now)) {
+                    continue;
+                }
+                $row = $reportRow($case, $date->utc()->toIso8601String());
+                $stageEvents[$stage][] = $row;
+                if ($effective && $effective->betweenIncluded($from, $to)) {
+                    $visaStatusDates[] = $row + ['status' => $stage, 'recorded_at' => $recorded?->utc()->toIso8601String()];
+                }
+            }
+            foreach ($case->visa_progress['application_status_history'] ?? [] as $event) {
+                $date = ReportPeriod::eventDate($event['effective_on'] ?? null);
+                $recorded = ReportPeriod::eventDate($event['at'] ?? null);
+                if ($date && $date->betweenIncluded($from, $to) && $date->lte($now) && $recorded && $recorded->lte($now)) {
+                    $visaStatusDates[] = $reportRow($case, $date->utc()->toIso8601String())
+                        + ['status' => $event['status'], 'recorded_at' => $recorded->utc()->toIso8601String()];
+                }
             }
         }
         $rowsInPeriod = function (array $stages, Carbon $start, Carbon $end) use ($stageEvents) {
@@ -5015,10 +5101,12 @@ class ImmigrationController extends Controller
         ];
 
         return inertia('portal/immigration/Reports', [
+            'leadFollowUps' => ImmigrationLeadFollowUps::forPeriod($request->user(), $rangeFrom, $rangeTo),
             'pipeline' => $pipeline,
             'namedIntake' => $namedIntake,
             'submissions' => $submissions,
             'outcomes' => $outcomes,
+            'visaStatusDates' => collect($visaStatusDates)->sortByDesc('date')->values(),
             'conclusion' => $conclusion,
             'range' => [
                 'preset' => $preset,

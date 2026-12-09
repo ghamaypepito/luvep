@@ -140,6 +140,15 @@ export const fmtDateShort = (iso) =>
 export const fmtTime = (iso) =>
     iso ? new Date(iso).toLocaleTimeString("en-NZ", { hour: "2-digit", minute: "2-digit" }) : "";
 
+function localDateKey(timestamp) {
+    if (!timestamp) return "";
+    const date = new Date(timestamp);
+    if (Number.isNaN(date.getTime())) return "";
+    // Use the same browser-local calendar day displayed in the Updated column.
+    return [String(date.getFullYear()).padStart(4, "0"), String(date.getMonth() + 1).padStart(2, "0"),
+        String(date.getDate()).padStart(2, "0")].join("-");
+}
+
 // General lead priority — mirrors the Cases board (urgent | medium | low).
 // null / "" renders as an unset "Set" placeholder.
 const PRIORITY_OPTIONS = [
@@ -257,10 +266,15 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
     const [expandedId, setExpandedId] = useState(null);
     const [showFilters, setShowFilters] = useState(false);
     const EMPTY_ADV = { goal_status: "", pre_screened_by: "", program: "", portal: "", tag: "" };
+    const EMPTY_DATE_RANGE = { from: "", to: "" };
     const [adv, setAdv] = useState(EMPTY_ADV);
-    const activeAdvCount = Object.values(adv).filter(Boolean).length + (statusFilter !== "All" ? 1 : 0);
-    const clearAdv = () => { setAdv(EMPTY_ADV); setStatusFilter("All"); setPage(1); };
+    const [dateRange, setDateRange] = useState(EMPTY_DATE_RANGE);
+    const showDateRange = portal === "education";
+    const hasDateRange = showDateRange && Boolean(dateRange.from || dateRange.to);
+    const activeAdvCount = Object.values(adv).filter(Boolean).length + Number(statusFilter !== "All") + Number(hasDateRange);
+    const clearAdv = () => { setAdv(EMPTY_ADV); setDateRange(EMPTY_DATE_RANGE); setStatusFilter("All"); setPage(1); };
     const setAdvFilter = (k) => (e) => { setAdv((a) => ({ ...a, [k]: e.target.value })); setPage(1); };
+    const changeDateRange = (key, date) => { setDateRange((range) => ({ ...range, [key]: date })); setPage(1); };
 
     const toggleExpand = (id) => setExpandedId(expandedId === id ? null : id);
 
@@ -280,7 +294,11 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
             const matchProgram = !adv.program || l.program_offered === adv.program;
             const matchPortal  = !adv.portal || (l.portal_invitation_status || "none") === adv.portal;
             const matchTag     = !adv.tag || (l.tags || []).includes(adv.tag);
-            return matchSearch && matchStatus && matchGoal && matchPre && matchProgram && matchPortal && matchTag;
+            if (!(matchSearch && matchStatus && matchGoal && matchPre && matchProgram && matchPortal && matchTag)) return false;
+            if (!hasDateRange) return true;
+            const updatedDay = localDateKey(l.updated_at);
+            return Boolean(updatedDay && (!dateRange.from || updatedDay >= dateRange.from)
+                && (!dateRange.to || updatedDay <= dateRange.to));
         });
 
         const dir = sortDir === "asc" ? 1 : -1;
@@ -304,7 +322,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
             if (av > bv) return 1 * dir;
             return 0;
         });
-    }, [leads, search, statusFilter, adv, sortKey, sortDir, view]);
+    }, [leads, search, statusFilter, adv, sortKey, sortDir, view, hasDateRange, dateRange]);
 
     // Tag filter options — union of the full dictionary from the server
     // (`allTagNames`) and any tags attached to leads currently in the list.
@@ -512,6 +530,8 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                             programs={programs}
                             staffOptions={staffOptions}
                             tagOptions={tagOptions}
+                            dateRange={showDateRange ? dateRange : null}
+                            onDateRangeChange={changeDateRange}
                         />
                         <button
                             type="button"
@@ -2305,7 +2325,7 @@ const PORTAL_FILTER_OPTIONS = [
     { v: "revoked", label: "Revoked" },
 ];
 
-function FiltersPopover({ open, onToggle, onClose, activeCount, adv, setAdvFilter, clearAdv, statuses = [], statusFilter = "All", onStatusChange, programs = [], staffOptions = [], tagOptions = [] }) {
+function FiltersPopover({ open, onToggle, onClose, activeCount, adv, setAdvFilter, clearAdv, statuses = [], statusFilter = "All", onStatusChange, programs = [], staffOptions = [], tagOptions = [], dateRange, onDateRangeChange }) {
     const ref = useRef(null);
 
     useEffect(() => {
@@ -2319,6 +2339,7 @@ function FiltersPopover({ open, onToggle, onClose, activeCount, adv, setAdvFilte
 
     const cls = "w-full px-2.5 py-1.5 border border-gray-200 rounded-md text-xs bg-white outline-none focus:border-gray-900";
     const lbl = "block text-[10px] font-bold uppercase tracking-[0.18em] text-gray-500 mb-1";
+    const rangeInvalid = Boolean(dateRange?.from && dateRange?.to && dateRange.from > dateRange.to);
 
     return (
         <div ref={ref} className="relative">
@@ -2339,7 +2360,7 @@ function FiltersPopover({ open, onToggle, onClose, activeCount, adv, setAdvFilte
             </button>
 
             {open && (
-                <div className="absolute left-0 mt-2 w-72 bg-white border border-gray-200 rounded-xl shadow-lg z-30 p-4 space-y-3">
+                <div className={`absolute left-0 mt-2 w-72 bg-white border border-gray-200 rounded-xl shadow-lg z-30 p-4 space-y-3 ${dateRange ? "max-h-[min(32rem,60dvh)] overflow-y-auto" : ""}`}>
                     <div className="flex items-center justify-between">
                         <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-500">Advanced filters</p>
                         {activeCount > 0 && (
@@ -2348,6 +2369,25 @@ function FiltersPopover({ open, onToggle, onClose, activeCount, adv, setAdvFilte
                             </button>
                         )}
                     </div>
+
+                    {dateRange && <fieldset>
+                        <legend className={lbl}>Updated date range</legend>
+                        <div className="grid grid-cols-2 gap-2">
+                            <label className="min-w-0 text-xs text-gray-600">
+                                From
+                                <input type="date" aria-label="Updated from" value={dateRange.from}
+                                    max={dateRange.to || undefined} aria-invalid={rangeInvalid} className={cls}
+                                    onChange={(e) => onDateRangeChange("from", e.target.value)} />
+                            </label>
+                            <label className="min-w-0 text-xs text-gray-600">
+                                To
+                                <input type="date" aria-label="Updated to" value={dateRange.to}
+                                    min={dateRange.from || undefined} aria-invalid={rangeInvalid} className={cls}
+                                    onChange={(e) => onDateRangeChange("to", e.target.value)} />
+                            </label>
+                        </div>
+                        {rangeInvalid && <p role="alert" className="mt-1 text-xs text-rose-700">The To date must be on or after the From date.</p>}
+                    </fieldset>}
 
                     <div>
                         <label className={lbl}>Stage</label>

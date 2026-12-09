@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -37,6 +38,40 @@ class TenantDocumentTest extends TestCase
             ->has('documents', 1)->where('documents.0.name', 'passport.pdf')->missing('documents.0.path'));
         $this->get("/portal/accommodation/tenants/{$tenant->id}/documents/{$doc->id}")->assertDownload('passport.pdf');
         $this->get("/portal/accommodation/tenants/{$other->id}/documents/{$doc->id}")->assertNotFound();
+    }
+
+    public function test_visa_and_move_in_condition_report_are_saved_as_distinct_document_types(): void
+    {
+        Storage::fake('tenant_private');
+        Storage::fake('local');
+        $tenant = $this->tenant();
+        $this->actingAs(User::factory()->create(['role' => 'accommodation']));
+        $path = "/portal/accommodation/tenants/{$tenant->id}";
+        $folderId = $this->postJson('/media-drive/api/folders', [
+            'client_type' => 'tenant', 'client_id' => $tenant->id, 'name' => 'Tenant files',
+        ])->assertCreated()->json('folder.id');
+
+        foreach (['visa', 'move_in_condition_report'] as $category) {
+            $file = UploadedFile::fake()->create("{$category}.pdf", 10, 'application/pdf');
+            $this->post($path.'/documents', ['category' => $category, 'file' => $file])
+                ->assertRedirect($path)->assertSessionHasNoErrors();
+            $fileId = $this->postJson("/media-drive/api/folders/{$folderId}/files", [
+                'upload_key' => (string) Str::uuid(), 'file' => $file,
+            ])->assertCreated()->json('file.id');
+            $this->postJson('/media-drive/api/attach', [
+                'client_type' => 'tenant', 'client_id' => $tenant->id, 'category' => $category, 'file_ids' => [$fileId],
+            ])->assertOk();
+            $docs = $tenant->documents()->where('category', $category)->get();
+            $this->assertCount(2, $docs);
+            foreach ($docs as $doc) {
+                $this->get($path.'/documents/'.$doc->id)->assertDownload("{$category}.pdf");
+            }
+        }
+
+        $this->get($path)->assertInertia(fn (Assert $page) => $page->has('documents', 4)
+            ->where('documents', fn ($documents) => collect($documents)->pluck('category')->countBy()->sortKeys()->all() === [
+                'move_in_condition_report' => 2, 'visa' => 2,
+            ]));
     }
 
     public function test_external_users_with_portal_grants_cannot_list_upload_or_download_tenant_documents(): void

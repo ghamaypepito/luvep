@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Head, Link } from "@inertiajs/react";
+import PropertyRecords from '@/components/accommodation/PropertyRecords';
 import RoomVerification from '@/components/accommodation/RoomVerification';
 import {
     ArrowLeft, Pencil, Home, Users, Activity, MapPin, Wallet, Plug,
@@ -48,12 +49,13 @@ function Card({ title, icon, internal = false, children }) {
     );
 }
 
-export default function PropertyDetail({ property, tenants = [], historicalTenants = [], roomSummary = null, canVerifyRooms = false }) {
+export default function PropertyDetail({ property, tenants = [], historicalTenants = [], roomSummary = null, canVerifyRooms = false, canViewPropertyRecords = false }) {
     const [tab, setTab] = useState("overview");
     const tabs = [
         { key: "overview", label: "Overview", icon: <Home size={16} /> },
         { key: "tenants", label: "Tenants", icon: <Users size={16} /> },
         { key: "activity", label: "Activity", icon: <Activity size={16} /> },
+        ...(canViewPropertyRecords ? [{ key: "property-details", label: "Property Details", icon: <FileText size={16} /> }] : []),
     ];
 
     return (
@@ -108,12 +110,12 @@ export default function PropertyDetail({ property, tenants = [], historicalTenan
                 {roomSummary.vacancy_notes && <p className="mt-2 text-sm text-gray-700">Vacant rooms: {roomSummary.vacancy_notes}</p>}
                 <Link href={`/portal/accommodation/properties/${property.id}/edit`} className="mt-3 inline-block text-sm font-semibold text-blue-700 underline">Edit the room register</Link>
             </Card> : <RoomVerification key={roomSummary?.version} propertyId={property.id} summary={roomSummary} canVerify={canVerifyRooms} />}
-            <div className="flex gap-1 border-b border-gray-100">
+            <div className="flex gap-1 overflow-x-auto border-b border-gray-100">
                 {tabs.map((t) => (
                     <button
                         key={t.key}
                         onClick={() => setTab(t.key)}
-                        className={`flex items-center gap-2 px-4 py-3 text-sm font-semibold border-b-2 -mb-px transition-colors ${
+                        className={`flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-3 text-sm font-semibold border-b-2 -mb-px transition-colors ${
                             tab === t.key
                                 ? "border-[#1F5A8B] text-[#1F5A8B]"
                                 : "border-transparent text-gray-500 hover:text-gray-900"
@@ -126,6 +128,8 @@ export default function PropertyDetail({ property, tenants = [], historicalTenan
                     </button>
                 ))}
             </div>
+
+            {tab === "property-details" && <PropertyRecords key={property.id} propertyId={property.id} />}
 
             {/* Overview */}
             {tab === "overview" && (

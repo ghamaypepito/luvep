@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { AvatarPhoto } from "@/components/ui/Avatar";
 import CaseFilesModal from "@/components/immigration/CaseFilesModal";
+import VisaEffectiveDateField from "@/components/immigration/VisaEffectiveDateField";
 import RowMenu from "@/components/immigration/RowMenu";
 import { priorityRing, priorityRank } from "@/utils/priority";
 import { immBase, isAgentCasePortal } from "@/lib/caseRoutes";
@@ -33,7 +34,7 @@ const caseProfileHref = (id, tab) => {
 /**
  * Distribution palette — colour per immigration stage. Kept distinct from
  * the global app palette so the bar chart reads as its own object. Order
- * matches Lead::IMMIGRATION_STAGES + the trailing "Unassigned" bucket.
+ * matches the Cases workflow + the trailing "Unassigned" bucket.
  */
 const STAGE_COLORS = {
     'Endorsed':                'bg-sky-500',
@@ -145,7 +146,49 @@ const tabKeyForStage = (stage) => {
     return hit ? hit.key : 'applications';
 };
 
-export default function ImmigrationCases({ cases = [], distribution = [], priorities = {}, stages = [], visaTypes = [], agents = [], me_id = null, staff = [], total: totalCount = null, loaded = null, readOnly = false, canManageCaseArchive = false, canCorrectCaseNames = false }) {
+const caseTextOrder = new Intl.Collator('en-NZ', { sensitivity: 'base' });
+const caseTimestamp = (value) => {
+    const time = Date.parse(value);
+    return Number.isFinite(time) ? time : null;
+};
+
+function sortCaseRows(cases, stages, sort, tab) {
+    if (!sort) {
+        // Keep the existing triage order until staff explicitly sort a column.
+        const pinned = (row) => tab === 'advisers' && row.immigration_stage === 'Request to Lodge' ? 0 : 1;
+        return [...cases].sort((a, b) => pinned(a) - pinned(b)
+            || priorityRank(a.immigration_priority) - priorityRank(b.immigration_priority)
+            || (caseTimestamp(b.updated_at) ?? Number.MIN_SAFE_INTEGER) - (caseTimestamp(a.updated_at) ?? Number.MIN_SAFE_INTEGER)
+            || b.id - a.id);
+    }
+
+    const stageRanks = new Map(stages.map((stage, index) => [stage, index]));
+    const text = (value) => value?.trim() || null;
+    const sortValues = {
+        name: (row) => text(row.name),
+        stage: (row) => stageRanks.get(row.immigration_stage) ?? null,
+        visa: (row) => text(row.inz_visa_type),
+        country: (row) => text(row.country),
+        updated_at: (row) => caseTimestamp(row.updated_at),
+    };
+    const direction = sort.dir === 'asc' ? 1 : -1;
+    const getValue = sortValues[sort.key];
+
+    return cases.map((row) => ({ row, value: getValue(row) })).sort((a, b) => {
+        // Keep unset values together at the end in either direction.
+        if (a.value == null || b.value == null) {
+            return Number(a.value == null) - Number(b.value == null) || a.row.id - b.row.id;
+        }
+
+        const comparison = typeof a.value === 'number'
+            ? a.value - b.value
+            : caseTextOrder.compare(a.value, b.value);
+
+        return direction * comparison || a.row.id - b.row.id;
+    }).map(({ row }) => row);
+}
+
+export default function ImmigrationCases({ cases = [], distribution = [], priorities = {}, stages = [], visaTypes = [], agents = [], me_id = null, staff = [], total: totalCount = null, loaded = null, readOnly = false, canManageCaseArchive = false, archivedCaseCount = null, canCorrectCaseNames = false }) {
     // True queue size vs. how many the server actually loaded. When these
     // differ, the safety ceiling truncated the list — warn loudly rather than
     // silently hiding cases (the "For Assessment cases vanished" bug).
@@ -156,8 +199,7 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
     const [search, setSearch] = useState("");
     const [stageFilter, setStageFilter] = useState(null); // click a bar/legend → filter
     const [custodyFilter, setCustodyFilter] = useState('all'); // all | mine | unassigned
-    const [sortKey, setSortKey] = useState("updated_at");
-    const [sortDir, setSortDir] = useState("desc");
+    const [sort, setSort] = useState(null);
     const [openStageMenuId, setOpenStageMenuId] = useState(null);
     const [expandedId, setExpandedId] = useState(null);
     const [creating, setCreating] = useState(false);
@@ -213,46 +255,14 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
         if (first) setTab(tabKeyForStage(first.immigration_stage));
     }, [search, cases]); // eslint-disable-line react-hooks/exhaustive-deps
 
-    const sorted = useMemo(() => {
-        const arr = [...filtered];
-        arr.sort((a, b) => {
-            // In the Advisers tab, "Request to Lodge" cases are pinned to the
-            // very top — that's the queue the adviser acts on next.
-            if (tab === 'advisers') {
-                const ra = a.immigration_stage === 'Request to Lodge' ? 0 : 1;
-                const rb = b.immigration_stage === 'Request to Lodge' ? 0 : 1;
-                if (ra !== rb) return ra - rb;
-            }
+    const sorted = useMemo(() => sortCaseRows(filtered, stages, sort, tab), [filtered, stages, sort, tab]);
 
-            // Priority always leads: urgent → medium → low → no-priority,
-            // regardless of the active column sort.
-            const pr = priorityRank(a.immigration_priority) - priorityRank(b.immigration_priority);
-            if (pr !== 0) return pr;
-
-            const pull = (row) => {
-                if (sortKey === 'name') return (row.name || '').toLowerCase();
-                if (sortKey === 'stage') return row.immigration_stage || 'zzzz';
-                if (sortKey === 'visa') return row.inz_visa_type || '';
-                if (sortKey === 'country') return row.country || '';
-                if (sortKey === 'lodged_at') return row.inz_lodged_at || '';
-                return row.updated_at || '';
-            };
-            const av = pull(a), bv = pull(b);
-            if (av < bv) return sortDir === 'asc' ? -1 : 1;
-            if (av > bv) return sortDir === 'asc' ? 1 : -1;
-            return 0;
-        });
-        return arr;
-    }, [filtered, sortKey, sortDir, tab]);
-
-    const toggleSort = (key) => {
-        if (sortKey === key) {
-            setSortDir(sortDir === 'asc' ? 'desc' : 'asc');
-        } else {
-            setSortKey(key);
-            setSortDir('desc');
-        }
-    };
+    const toggleSort = (key) => setSort((current) => ({
+        key,
+        dir: current?.key === key
+            ? (current.dir === 'asc' ? 'desc' : 'asc')
+            : (key === 'updated_at' ? 'desc' : 'asc'),
+    }));
 
     const total = distribution.reduce((sum, d) => sum + (d.count || 0), 0);
 
@@ -331,7 +341,10 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
                             </button>
                         );
                     })}
-                    {canManageCaseArchive && <Link href="/portal/immigration/cases/archived" className="inline-flex items-center gap-2 px-4 py-3 text-[13px] font-semibold whitespace-nowrap text-gray-500 hover:text-gray-800">Archived Cases</Link>}
+                    {canManageCaseArchive && <Link href="/portal/immigration/cases/archived" className="inline-flex items-center gap-2 px-4 py-3 text-[13px] font-semibold whitespace-nowrap text-gray-500 hover:text-gray-800">
+                        <span>Archived Cases</span>
+                        <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[10px] font-bold text-gray-600">{archivedCaseCount ?? 0}</span>
+                    </Link>}
                 </div>
 
                 <div className="px-4 sm:px-5 py-2.5 flex items-center gap-3 border-b border-gray-100">
@@ -393,13 +406,13 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
                         <thead>
                             <tr className="bg-gray-50/60 border-b border-gray-200 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
                                 <th className="pl-4 pr-2 py-3 w-6" />
-                                <SortableTh label="Case"        sortKey="name"      current={sortKey} dir={sortDir} onSort={toggleSort} />
-                                <SortableTh label="Stage"       sortKey="stage"     current={sortKey} dir={sortDir} onSort={toggleSort} />
-                                <SortableTh label="Visa"        sortKey="visa"      current={sortKey} dir={sortDir} onSort={toggleSort} />
-                                <SortableTh label="Country"     sortKey="country"   current={sortKey} dir={sortDir} onSort={toggleSort} />
+                                <SortableTh label="Case"        sortKey="name"      current={sort?.key} dir={sort?.dir} onSort={toggleSort} />
+                                <SortableTh label="Stage"       sortKey="stage"     current={sort?.key} dir={sort?.dir} onSort={toggleSort} />
+                                <SortableTh label="Visa"        sortKey="visa"      current={sort?.key} dir={sort?.dir} onSort={toggleSort} />
+                                <SortableTh label="Country"     sortKey="country"   current={sort?.key} dir={sort?.dir} onSort={toggleSort} />
                                 <th className="px-3 py-3">Docs</th>
                                 <th className="px-3 py-3">Refer</th>
-                                <SortableTh label="Updated" sortKey="updated_at" current={sortKey} dir={sortDir} onSort={toggleSort} />
+                                <SortableTh label="Updated" sortKey="updated_at" current={sort?.key} dir={sort?.dir} onSort={toggleSort} />
                                 <th className="px-3 py-3 text-right pr-4">Actions</th>
                             </tr>
                         </thead>
@@ -1656,7 +1669,7 @@ function StagePicker({ caseId, stages, value, fallback, open, onToggle, onClose,
             return;
         }
         // "Request to Lodge" / "Withdrawn" — offer an optional note before moving.
-        if (stage === "Request to Lodge" || stage === "Withdrawn") {
+        if (["Request to Lodge", "Visa Lodged", "RFI Responded", "Withdrawn"].includes(stage)) {
             onClose();
             setNoteStage(stage);
             return;
@@ -1781,6 +1794,7 @@ function StagePicker({ caseId, stages, value, fallback, open, onToggle, onClose,
 // note; leaving it blank simply moves the stage.
 function StageNoteModal({ caseId, stage, onClose }) {
     const [note, setNote] = useState("");
+    const [effectiveOn, setEffectiveOn] = useState("");
     const [saving, setSaving] = useState(false);
 
     useEffect(() => {
@@ -1794,7 +1808,7 @@ function StageNoteModal({ caseId, stage, onClose }) {
         setSaving(true);
         router.post(
             `${immBase()}/cases/${caseId}/stage`,
-            { immigration_stage: stage, stage_note: note },
+            { immigration_stage: stage, stage_note: note, ...(effectiveOn ? { effective_on: effectiveOn } : {}) },
             {
                 preserveScroll: true,
                 preserveState: true,
@@ -1818,7 +1832,8 @@ function StageNoteModal({ caseId, stage, onClose }) {
                     <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={16} /></button>
                 </header>
 
-                <div className="px-5 py-4">
+                <div className="px-5 py-4 space-y-3">
+                    {stage !== "Request to Lodge" && <VisaEffectiveDateField value={effectiveOn} onChange={setEffectiveOn} />}
                     <label className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">Note (optional)</label>
                     <textarea
                         autoFocus
@@ -1856,6 +1871,7 @@ function StageNoteModal({ caseId, stage, onClose }) {
 function DeclineVisaModal({ caseId, onClose }) {
     const [file, setFile] = useState(null);
     const [note, setNote] = useState("");
+    const [effectiveOn, setEffectiveOn] = useState("");
     const [notify, setNotify] = useState(true);
     const [saving, setSaving] = useState(false);
 
@@ -1870,7 +1886,7 @@ function DeclineVisaModal({ caseId, onClose }) {
         setSaving(true);
         router.post(
             `${immBase()}/cases/${caseId}/decline`,
-            { document: file, note, notify: notify ? 1 : 0 },
+            { document: file, note, notify: notify ? 1 : 0, ...(effectiveOn ? { effective_on: effectiveOn } : {}) },
             {
                 forceFormData: true,
                 preserveScroll: true,
@@ -1895,6 +1911,7 @@ function DeclineVisaModal({ caseId, onClose }) {
                 </header>
 
                 <div className="px-5 py-4 space-y-4">
+                    <VisaEffectiveDateField value={effectiveOn} onChange={setEffectiveOn} />
                     {/* Document upload */}
                     <div>
                         <label className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">Decline letter (optional)</label>
@@ -1959,6 +1976,7 @@ function DeclineVisaModal({ caseId, onClose }) {
 function OutcomeModal({ caseId, stage, onClose }) {
     const [file, setFile] = useState(null);
     const [note, setNote] = useState("");
+    const [effectiveOn, setEffectiveOn] = useState("");
     const [notify, setNotify] = useState(true);
     const [saving, setSaving] = useState(false);
 
@@ -1973,7 +1991,7 @@ function OutcomeModal({ caseId, stage, onClose }) {
         setSaving(true);
         router.post(
             `${immBase()}/cases/${caseId}/outcome`,
-            { stage, document: file, note, notify: notify ? 1 : 0 },
+            { stage, document: file, note, notify: notify ? 1 : 0, ...(effectiveOn ? { effective_on: effectiveOn } : {}) },
             {
                 forceFormData: true,
                 preserveScroll: true,
@@ -1998,6 +2016,7 @@ function OutcomeModal({ caseId, stage, onClose }) {
                 </header>
 
                 <div className="px-5 py-4 space-y-4">
+                    <VisaEffectiveDateField value={effectiveOn} onChange={setEffectiveOn} />
                     {/* Document upload */}
                     <div>
                         <label className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">Document (optional)</label>
@@ -2063,10 +2082,12 @@ function OutcomeModal({ caseId, stage, onClose }) {
 // automation (PDFs attached to the email) when "notify" is ticked.
 export function RequestInfoModal({ caseId, onClose, medical = false }) {
     const STAGE = medical ? "Request for Medical" : "Request for Information";
+    const deadlineId = React.useId();
     const today = new Date().toISOString().slice(0, 10);
     const [files, setFiles] = useState([]);
     const [deadline, setDeadline] = useState("");
     const [note, setNote] = useState("");
+    const [effectiveOn, setEffectiveOn] = useState("");
     const [notify, setNotify] = useState(true);
     const [saving, setSaving] = useState(false);
     const [notificationRetry, setNotificationRetry] = useState(false);
@@ -2147,7 +2168,8 @@ export function RequestInfoModal({ caseId, onClose, medical = false }) {
         setSaving(true);
         router.post(
             `${immBase()}/cases/${caseId}/${medical ? "medical" : "rfi"}`,
-            notificationRetry ? { retry_notification: 1 } : { deadline, note, notify: notify ? 1 : 0, documents: files, ...(medical ? {} : { requested_documents }) },
+            notificationRetry ? { retry_notification: 1 } : { deadline, note, notify: notify ? 1 : 0, documents: files,
+                ...(effectiveOn ? { effective_on: effectiveOn } : {}), ...(medical ? {} : { requested_documents }) },
             {
                 forceFormData: true,
                 preserveScroll: true,
@@ -2202,6 +2224,7 @@ export function RequestInfoModal({ caseId, onClose, medical = false }) {
                     {/* Right pane — the form + extracted documents. */}
                     <div className={`px-5 py-4 space-y-4 overflow-y-auto min-h-0 flex-1 ${files.length ? "md:w-1/2" : ""}`}>
                     {notificationRetry && <p role="alert" className="text-sm text-amber-800">The medical request and notice are saved. The email could not be queued. Check the client email and active Request for Medical template, then retry notification. This will not upload the notice again.</p>}
+                    {!notificationRetry && <VisaEffectiveDateField value={effectiveOn} onChange={setEffectiveOn} />}
                     {/* Sequence: 1) upload the letter, 2) deadline (auto-filled
                         from it), 3) the documents it requests. */}
 
@@ -2231,12 +2254,13 @@ export function RequestInfoModal({ caseId, onClose, medical = false }) {
 
                     {/* 2 — Deadline (auto-filled from the letter when found) */}
                     <div>
-                        <label className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
+                        <label htmlFor={deadlineId} className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
                             Response deadline <span className="text-rose-500">*</span>
                         </label>
                         <div className="relative">
                             <Calendar size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                             <input
+                                id={deadlineId}
                                 type="date"
                                 value={deadline}
                                 min={today}
@@ -2510,7 +2534,7 @@ function SortableTh({ label, sortKey, current, dir, onSort }) {
     const active = current === sortKey;
     const Icon = !active ? ArrowUpDown : dir === 'asc' ? ArrowUp : ArrowDown;
     return (
-        <th className="px-3 py-3">
+        <th scope="col" aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : undefined} className="px-3 py-3">
             <button
                 type="button"
                 onClick={() => onSort(sortKey)}

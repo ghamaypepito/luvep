@@ -167,7 +167,7 @@ class CaseProfileController extends Controller
             // Dated timeline of every immigration stage this case moved through —
             // drives the Stages tab (the current stage expands into the tracker).
             'stageTimeline' => collect($lead->stage_history ?? [])
-                ->where('department', 'immigration')->values()->all(),
+                ->where('department', 'immigration')->map(fn ($event, $index) => $event + ['history_index' => $index])->values()->all(),
         ]);
     }
 
@@ -1067,7 +1067,10 @@ class CaseProfileController extends Controller
             'note' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $progress->setActivityStatus($lead, $data['activity'], $data['status'], $data['note'] ?? null, $user);
+        \Illuminate\Support\Facades\DB::transaction(function () use ($lead, $progress, $data, $user) {
+            $case = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
+            $progress->setActivityStatus($case, $data['activity'], $data['status'], $data['note'] ?? null, $user);
+        });
 
         return back()->with('success', 'Visa progress updated.');
     }
@@ -1084,16 +1087,28 @@ class CaseProfileController extends Controller
         abort_unless($lead->is_immigration_case, 404);
 
         $data = $request->validate([
-            'application_status' => ['nullable', 'string', 'max:120'],
+            'application_status' => ['nullable', Rule::requiredIf($request->filled('effective_on') && ! $request->filled('stage_event_index')),
+                'prohibits:stage_event_index', 'string', 'max:120'],
             'lodged_at' => ['nullable', 'date'],
+            'effective_on' => [...VisaProgressService::effectiveDateRules(), 'required_with:stage_event_index'],
+            'stage_event_index' => ['nullable', 'integer', 'min:0'],
         ]);
 
-        if ($request->has('lodged_at')) {
-            $lead->inz_lodged_at = $data['lodged_at'] ?: null;
-            $lead->save();
-        }
+        \Illuminate\Support\Facades\DB::transaction(function () use ($lead, $progress, $data, $user) {
+            $case = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
+            if (isset($data['stage_event_index'])) {
+                if (! $progress->dateStageEvent($case, (int) $data['stage_event_index'], $data['effective_on'])) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['effective_on' => 'Choose a recorded Immigration visa stage.']);
+                }
+                $case->save();
 
-        $progress->setApplicationStatus($lead, $data['application_status'] ?? null);
+                return;
+            }
+            if (array_key_exists('lodged_at', $data)) {
+                $case->inz_lodged_at = $data['lodged_at'] ?: null;
+            }
+            $progress->setApplicationStatus($case, $data['application_status'] ?? null, $data['effective_on'] ?? null, $user);
+        });
 
         return back()->with('success', 'Visa application status updated.');
     }
@@ -1619,12 +1634,7 @@ class CaseProfileController extends Controller
         return back();
     }
 
-    /** Same policy as Build 10's case-analysis gate. */
-    /**
-     * POST /portal/immigration/cases/{lead}/next-visa — start the client's next
-     * visa application: a fresh case carrying their details + the documents the
-     * new visa also needs, with this (approved) application closed/locked.
-     */
+    /** Open another case in this client's visa history. */
     public function startNextVisa(\Illuminate\Http\Request $request, Lead $lead, \App\Services\Immigration\VisaApplicationService $visas)
     {
         $user = auth()->user();
@@ -1635,13 +1645,17 @@ class CaseProfileController extends Controller
         $data = $request->validate([
             'visa_type_id' => 'nullable|exists:visa_types,id',
             'visa_label' => 'required_without:visa_type_id|string|max:120',
+            'expected_latest_sequence' => 'sometimes|required|integer|min:1',
         ]);
 
         $label = $data['visa_label']
             ?? \App\Models\VisaType::find($data['visa_type_id'])?->name
             ?? 'New visa application';
 
-        $new = $visas->startNextVisa($lead, $label, $data['visa_type_id'] ?? null, $user);
+        $new = $visas->startNextVisa(
+            $lead, $label, $data['visa_type_id'] ?? null, $user,
+            isset($data['expected_latest_sequence']) ? (int) $data['expected_latest_sequence'] : null,
+        );
 
         $base = $request->is('portal/agent/*') ? '/portal/agent' : '/portal/immigration';
 
@@ -2065,7 +2079,7 @@ class CaseProfileController extends Controller
         }
 
         return DB::table('message_logs')
-            ->where(fn ($source) => $source->whereNull('source')->orWhere('source', '!=', 'partner-tracker'))
+            ->where(fn ($source) => $source->whereNull('source')->orWhereNotIn('source', ['partner-tracker', \App\Models\MessageLog::SOURCE_SCHOOL_CORRESPONDENCE]))
             ->where(function ($q) use ($lead) {
                 $q->where(function ($qq) use ($lead) {
                     $qq->where('recipient_type', 'lead')

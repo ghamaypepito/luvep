@@ -103,6 +103,29 @@ class SharingTest extends TestCase
         $this->assertDatabaseCount('media_files', 2);
     }
 
+    public function test_moves_preserve_share_boundaries_and_reject_mixed_batches_atomically(): void
+    {
+        [$share, $root, $child, $outside, $file, $secret] = $this->share('viewer');
+        $nested = $this->postJson('/media-drive/api/folders', ['parent_id' => $child, 'name' => 'Passports'])->assertCreated()->json('folder.id');
+        $this->patchJson("/media-drive/api/folders/{$nested}/files/move", ['file_ids' => [$file, $secret]])->assertUnprocessable();
+        $this->assertSame($child, MediaFile::findOrFail($file)->folder_id);
+        $this->assertSame($outside, MediaFile::findOrFail($secret)->folder_id);
+        $this->patchJson("/media-drive/api/folders/{$outside}/files/move", ['file_ids' => [$file]])->assertUnprocessable();
+        $this->patchJson("/media-drive/api/folders/{$nested}/files/move", ['file_ids' => [$file]])->assertOk()->assertJsonPath('moved', 1);
+        $this->patchJson("/media-drive/api/files/{$file}", ['name' => 'Family passport.pdf'])->assertOk();
+        $otherLead = Lead::create(['first_name' => 'Another', 'last_name' => 'Client']);
+        $foreign = $this->postJson('/media-drive/api/folders', ['client_type' => 'lead', 'client_id' => $otherLead->id, 'name' => 'Another client'])->assertCreated()->json('folder.id');
+        $this->patchJson("/media-drive/api/folders/{$foreign}/files/move", ['file_ids' => [$file]])->assertUnprocessable();
+        $this->actingAs(User::factory()->create(['role' => 'lead']));
+        $this->patchJson("/media-drive/api/files/{$file}", ['name' => 'Blocked.pdf'])->assertForbidden();
+        $this->patchJson("/media-drive/api/folders/{$root}/files/move", ['file_ids' => [$file]])->assertForbidden();
+        $this->verify($share);
+        $base = $this->base($share);
+        $this->getJson("{$base}/contents?folder_id={$nested}&search=Family%20passport")->assertOk()->assertJsonPath('files.data.0.id', $file);
+        $this->get("{$base}/files/{$file}")->assertDownload('Family passport.pdf');
+        $this->get("{$base}/files/{$secret}")->assertNotFound();
+    }
+
     public function test_editor_uploads_are_awaiting_review_and_only_in_the_shared_subtree(): void
     {
         [$share,$root,$child,$outside] = $this->share();

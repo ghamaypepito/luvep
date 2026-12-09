@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Head, Link, router, useForm } from "@inertiajs/react";
-import { ArrowLeft, Trash2, UserCog, Home, StickyNote, History, UserCheck, X, Mail, ClipboardList, Copy, Check, Download, FileSignature, Eye } from "lucide-react";
+import { Archive, ArrowLeft, RotateCcw, Trash2, UserCog, Home, StickyNote, History, UserCheck, X, Mail, ClipboardList, Copy, Check, Download, FileSignature, Eye } from "lucide-react";
 import TransitionModal from "@/components/onboarding/TransitionModal";
 import ConvertTenantModal from "@/components/onboarding/ConvertTenantModal";
 import StageEmailModal from "@/components/onboarding/StageEmailModal";
@@ -206,8 +206,9 @@ function AgreementPanel({ agreement, onPreview }) {
 }
 
 export default function ApplicationDetails({ submission, options = {}, allowedTransitions = [], agreement = null,
-    stageLabel, history = [], onboardingComposeUrl = null }) {
+    stageLabel, history = [], onboardingComposeUrl = null, canManageRecord = false, hasLinkedRecords = false }) {
     const [modal, setModal] = useState(null);          // 'assign' | 'link' | 'note' | 'convert'
+    const [recordBusy, setRecordBusy] = useState(false);
     const [transitionTo, setTransitionTo] = useState(null);
     const [emailTarget, setEmailTarget] = useState(null);  // stage with a static email preview
     const [stagePreview, setStagePreview] = useState(null); // reached stage being previewed (read-only)
@@ -281,9 +282,13 @@ export default function ApplicationDetails({ submission, options = {}, allowedTr
         router.patch(`/portal/accommodation/applications/${submission.id}/status`, { status: target }, { preserveScroll: true });
     };
 
+    const archived = Boolean(submission.archived_at);
+    const recordPath = `/portal/accommodation/applications/${submission.id}`;
+    const recordVisit = { preserveScroll: true, onStart: () => setRecordBusy(true), onFinish: () => setRecordBusy(false) };
+    const toggleArchive = () => router.patch(`${recordPath}/${archived ? "restore" : "archive"}`, {}, recordVisit);
     const handleDelete = () => {
-        if (confirm(`Delete application from "${submission.full_legal_name}"?`)) {
-            router.delete(`/portal/accommodation/applications/${submission.id}`);
+        if (window.confirm(`Delete the test application for "${submission.full_legal_name}"? To retain an application, choose Archive.`)) {
+            router.delete(recordPath, { ...recordVisit, data: { test_record: true } });
         }
     };
 
@@ -311,7 +316,7 @@ export default function ApplicationDetails({ submission, options = {}, allowedTr
         <div className="space-y-6 max-w-5xl mx-auto">
             <Head title={`Onboarding — ${submission.full_legal_name}`} />
 
-            <Link href="/portal/accommodation/onboarding" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-[#1F5A8B]">
+            <Link href={`/portal/accommodation/onboarding${archived ? "?view=archived" : ""}`} className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-[#1F5A8B]">
                 <ArrowLeft size={15} /> Back to onboarding
             </Link>
 
@@ -323,11 +328,17 @@ export default function ApplicationDetails({ submission, options = {}, allowedTr
                         {tempBadge(submission.lead_temperature || submission.form_type) && <span>{tempBadge(submission.lead_temperature || submission.form_type)}</span>}
                         <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${STATUS_STYLES[submission.status]}`}>{stageLabel || statusLabel(submission.status)}</span>
                         <span className={daysStyle(submission.days_at_current_stage)}>{submission.days_at_current_stage ?? 0}d at stage</span>
+                        {archived && <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold">Archived</span>}
                     </p>
                 </div>
-                <button onClick={handleDelete} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-100 bg-rose-50 px-3 py-1.5 text-sm font-medium text-rose-600 hover:bg-rose-100">
-                    <Trash2 size={14} /> Delete
-                </button>
+                {canManageRecord && <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={toggleArchive} disabled={recordBusy} className="inline-flex items-center gap-1.5 rounded-xl border border-gray-200 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 disabled:opacity-50">
+                        {archived ? <RotateCcw size={14} /> : <Archive size={14} />} {archived ? "Restore" : "Archive"}
+                    </button>
+                    {!hasLinkedRecords && <button type="button" onClick={handleDelete} disabled={recordBusy} className="inline-flex items-center gap-1.5 rounded-xl border border-rose-100 bg-rose-50 px-3 py-1.5 text-sm font-medium text-rose-600 hover:bg-rose-100 disabled:opacity-50">
+                        <Trash2 size={14} /> Delete test record
+                    </button>}
+                </div>}
             </div>
 
             {/* Stage stepper */}

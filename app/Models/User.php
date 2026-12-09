@@ -373,6 +373,16 @@ class User extends Authenticatable
         return $this->canUseSocialMarketing() && $this->isAdmin();
     }
 
+    public function canApproveArticles(): bool
+    {
+        return $this->canUseSocialMarketing() && $this->canSeeModule('article_approval');
+    }
+
+    public function canPublishArticles(): bool
+    {
+        return $this->canUseSocialMarketing() && $this->canSeeModule('article_publishing');
+    }
+
     /**
      * Whether this user is an admin (full access to /admin and every portal).
      * Super-admins implicitly satisfy any admin check.

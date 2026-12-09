@@ -33,10 +33,15 @@ trait HasPaymentLedger
         return round((float) $this->amount - $this->amount_paid, 2);
     }
 
-    /** Whole days the entry is past its due date (0 if not yet due). */
+    public function isOutstanding(): bool
+    {
+        return ! in_array($this->status, ['draft', 'void'], true) && $this->balance > 0.005;
+    }
+
+    /** Whole days the entry is past its due date. Drafts do not age. */
     public function getDaysPastDueAttribute(): int
     {
-        if (! $this->due_date) {
+        if ($this->status === 'draft' || ! $this->due_date) {
             return 0;
         }
         $diff = Carbon::today()->diffInDays(Carbon::parse($this->due_date)->startOfDay(), false);
@@ -44,11 +49,11 @@ trait HasPaymentLedger
         return $diff < 0 ? (int) abs($diff) : 0;
     }
 
-    /** void | paid | partial | overdue | open — derived from the ledger + due date. */
+    /** draft | void | paid | partial | overdue | open */
     public function getPaymentStatusAttribute(): string
     {
-        if ($this->status === 'void') {
-            return 'void';
+        if (in_array($this->status, ['draft', 'void'], true)) {
+            return $this->status;
         }
         if ((float) $this->amount > 0 && $this->balance <= 0.005) {
             return 'paid';
