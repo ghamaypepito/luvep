@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Program;
+use App\Models\School;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -155,6 +156,42 @@ class ProgramControllerTest extends TestCase
             ->has('programs', 1)
             ->where('programs.0.title', 'Published')
         );
+    }
+
+    public function test_public_catalog_resolves_school_logos_without_exposing_school_records(): void
+    {
+        $yoobee = School::create([
+            'name' => 'Yoobee Colleges',
+            'slug' => 'yoobee-colleges',
+            'portal_password' => 'private-test-value',
+        ]);
+        $wintec = School::create([
+            'name' => 'Wintec',
+            'logo_path' => 'schools/wintec.png',
+        ]);
+        Program::create($this->payload(['title' => 'First Yoobee programme', 'institution' => null, 'school_id' => $yoobee->id]));
+        Program::create($this->payload(['title' => 'Second Yoobee programme', 'institution' => null, 'school_id' => $yoobee->id]));
+        Program::create($this->payload(['title' => 'Wintec programme', 'institution' => 'Wintec']));
+        Program::create($this->payload(['title' => 'Massey Diploma in Agriculture', 'institution' => null]));
+        Program::create($this->payload(['title' => 'Name only', 'institution' => 'Unlisted provider']));
+        Program::create($this->payload(['title' => 'Unknown provider', 'institution' => null]));
+
+        $response = $this->get('/programs-levels')->assertOk();
+        $response->assertInertia(fn ($page) => $page->has('programs', 6));
+        $response->assertDontSee('private-test-value');
+
+        $programs = collect($response->viewData('page')['props']['programs'])->keyBy('title');
+        $yoobeeUrl = asset('images/school-logos/yoobee-colleges.webp');
+
+        $this->assertSame($yoobeeUrl, $programs['First Yoobee programme']['school_logo_url']);
+        $this->assertSame($yoobeeUrl, $programs['Second Yoobee programme']['school_logo_url']);
+        $this->assertSame('Yoobee Colleges', $programs['First Yoobee programme']['school_name']);
+        $this->assertSame($wintec->logo_url, $programs['Wintec programme']['school_logo_url']);
+        $this->assertSame(asset('images/school-logos/massey-university.webp'), $programs['Massey Diploma in Agriculture']['school_logo_url']);
+        $this->assertSame('Unlisted provider', $programs['Name only']['school_name']);
+        $this->assertNull($programs['Name only']['school_logo_url']);
+        $this->assertNull($programs['Unknown provider']['school_name']);
+        $this->assertFileExists(public_path('images/school-logos/yoobee-colleges.webp'));
     }
 
     public function test_public_show_returns_404_for_non_published(): void

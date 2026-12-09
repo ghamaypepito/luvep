@@ -1,58 +1,6 @@
 import React, { useRef, useState, useEffect } from "react";
-import { Link } from "@inertiajs/react";
 import { ArrowRight, ArrowLeft } from "react-feather";
-import placeholderImg from "@assets/Services/education.png";
-
-/**
- * A single programme card — same editorial treatment used on the Programs grid,
- * lifted out so the category carousels can reuse it verbatim.
- */
-function ProgramCard({ program }) {
-    return (
-        <Link
-            href={`/program-details/${program.slug}`}
-            className="bg-white border border-gray-200 hover:border-gray-400 hover:shadow-[0_30px_60px_-15px_rgba(0,0,0,0.15)] transition-all duration-500 flex flex-col h-full group cursor-pointer"
-        >
-            <div className="relative h-56 w-full overflow-hidden">
-                <img
-                    src={program.image_url || placeholderImg}
-                    alt={program.title}
-                    loading="lazy"
-                    onError={(e) => { e.currentTarget.src = placeholderImg; }}
-                    className="w-full h-full object-cover transform group-hover:scale-105 transition-transform duration-[1500ms] ease-out"
-                />
-                <span className="absolute top-3 left-3 bg-white/95 backdrop-blur-sm text-[#282728] text-[9px] font-bold tracking-[0.18em] uppercase px-2 py-0.5 shadow-sm">
-                    Level {program.level}
-                </span>
-            </div>
-
-            <div className="p-7 flex flex-col flex-grow">
-                <p className="text-[10px] font-medium text-gray-500 tracking-[0.25em] uppercase mb-3">
-                    {program.intake_months || "Intake TBA"}
-                    {program.duration_months && <span className="mx-2 text-gray-300">·</span>}
-                    {program.duration_months && `${program.duration_months} months`}
-                </p>
-
-                <h4 className="text-xl font-medium text-[#282728] leading-snug tracking-tight mb-3">
-                    {program.title}
-                </h4>
-
-                {program.description && (
-                    <p className="text-sm text-gray-500 leading-relaxed line-clamp-2 mb-6">
-                        {program.description}
-                    </p>
-                )}
-
-                <div className="mt-auto pt-5 border-t border-gray-200">
-                    <span className="text-[11px] font-bold text-[#282728] uppercase tracking-[0.22em] flex items-center gap-2 group-hover:gap-3 transition-all duration-300">
-                        Explore Programme
-                        <ArrowRight size={14} strokeWidth={2} className="group-hover:translate-x-1 transition-transform duration-300" />
-                    </span>
-                </div>
-            </div>
-        </Link>
-    );
-}
+import ProgramCard from "./ProgramCard";
 
 /**
  * A titled, horizontally-scrolling row of programme cards with left/right
