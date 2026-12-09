@@ -14,10 +14,10 @@ const React = require('react');
 const { createRoot } = require('react-dom/client');
 const requests = [];
 const composerDrafts = new Map();
-const composerJob = { id: 15, employer: { id: 2, legal_name: 'Example Employer' }, role_title: 'Cook' };
+const composerEmployer = { id: 9, legal_name: 'Company Without a Job Check' };
 const axios = {
     async get(url) {
-        if (url.endsWith('/jobs')) return { data: [composerJob] };
+        if (url.endsWith('/jobs')) return { data: [{ id: 'employer-9', employer: composerEmployer }] };
         if (url.endsWith('/review')) return { data: {
             recipient: 'employer@example.test', subject: 'Job Check document', attachments: ['PDF'],
             totals: { total_cents: 20000 }, token: 'reviewed',
@@ -237,25 +237,25 @@ async function render(props, Component = JobChecks) {
         assert.equal(document.querySelector('dialog fieldset').disabled, true);
         assert.ok(field(documentType === 'invoice' ? 'Invoice date' : 'Signing adviser'));
         await React.act(async () => new Promise(resolve => setTimeout(resolve, 240)));
-        await click('Example EmployerCook');
+        await click('Company Without a Job CheckEmployer record');
         assert.equal(requests.length, before, 'Opening a composer should send no write request');
         if (documentType === 'invoice') await change('Unit price (NZD)', '200');
         else await change('Professional fee (NZD)', '200');
         await click(documentType === 'invoice' ? 'Generate invoice' : 'Generate');
         assert.match(document.querySelector('[aria-label$="PDF preview"]').dataset.previewUrl, /^blob:/);
-        assert.equal(requests.pop().url, `${workspace}/composer/${documentType}/15/preview`);
+        assert.equal(requests.pop().url, `${workspace}/composer/${documentType}/employer-9/preview`);
         await click('Save as Draft');
         assert.equal(requests.pop().method, 'put');
         await click('Close');
         assert.equal(document.querySelector('dialog'), null);
-        await render({ ...composerProps, drafts: { data: [{ id: 5, job_check: composerJob }] } }, DocumentIndex);
+        await render({ ...composerProps, drafts: { data: [{ id: 5, employer: composerEmployer, job_check: null }] } }, DocumentIndex);
         await click('Open draft');
         assert.equal(field(documentType === 'invoice' ? 'Unit price (NZD)' : 'Professional fee (NZD)').value, '200');
         await click('Verify & Email');
         assert.match(document.querySelector('dialog').textContent, /employer@example\.test/);
         assert.equal(requests.length, before, 'Review must send no email');
         await click('Send email');
-        assert.deepEqual(requests.pop(), { method: 'post', url: `${workspace}/composer/${documentType}/15/send`, data: { token: 'reviewed' } });
+        assert.deepEqual(requests.pop(), { method: 'post', url: `${workspace}/composer/${documentType}/employer-9/send`, data: { token: 'reviewed' } });
         assert.equal(document.querySelector('dialog'), null);
 
         await render({ documentType, cases: { data: [] }, employers: [], staff: [], stages, search: '' });

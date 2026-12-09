@@ -3,7 +3,7 @@
 @section('content')
     <p>{{ \Illuminate\Support\Carbon::parse($record['issued_date'])->format('j F Y') }}</p>
     <h1>Letter of Engagement</h1>
-    <p><strong>{{ $record['employer_name'] }}</strong><br>Job Check for {{ $record['role_title'] }}</p>
+    <p><strong>{{ $record['employer_name'] }}</strong>@if($record['role_title'])<br>Job Check for {{ $record['role_title'] }}@endif</p>
     <p>This letter is to confirm our understanding of the terms of our engagement and the nature and extent of the services we will provide. The terms recorded in this letter will remain in place until varied by us in writing to you, or until cancelled by either of us in writing to the other.</p>
     <h2>Services</h2>
     <p><strong>Consulting fee of NZD &#36;{{ number_format($record['pricing']['professional_fee_cents'] / 100, 2) }}{{ $record['pricing']['include_gst'] ? ' plus GST' : '' }} per Job Check application</strong></p>
