@@ -1,0 +1,51 @@
+name: Test both Employer emails from staging
+on:
+  push:
+    branches: [codex/verify-mzbncj-live-mail]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      MZBNCJ_QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Prepare a one-use public key or test both mail sends
+        run: |
+          set -euo pipefail
+          umask 077
+          key='/tmp/luvep-mzbncj-mail-39e4fe6d-5097-4a62-b905-ad8fb70d25a1/key'
+          ssh_cmd=(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$STAGING_SSH_USER@$STAGING_SSH_HOST")
+          if [ ! -f .github/staging-tests/mzbncj-recipient.enc ]; then
+            "${ssh_cmd[@]}" "set -eu; umask 077; mkdir -- $(dirname '$key'); openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out '$key' 2>/dev/null; openssl pkey -in '$key' -pubout"
+            exit
+          fi
+          cipher=$(cat .github/staging-tests/mzbncj-recipient.enc)
+          [[ "$cipher" =~ ^[A-Za-z0-9+/=]{344}$ ]]
+          fixture=$(mktemp)
+          hash=$(sha256sum resources/js/components/immigration/EmployerDocumentComposer.jsx | cut -d ' ' -f 1)
+          run_fixture() {
+            "${ssh_cmd[@]}" "cd /var/www/epathways-staging && MZBNCJ_QA_MODE=$1 MZBNCJ_QA_RUN=$MZBNCJ_QA_RUN MZBNCJ_QA_HASH=$hash php" < .github/staging-tests/mzbncj.php
+          }
+          cleanup() {
+            status=$?
+            rm -f -- "$fixture"
+            run_fixture cleanup || status=1
+            exit "$status"
+          }
+          trap cleanup EXIT
+          mkdir /tmp/mzbncj-mail-browser
+          npm --prefix /tmp/mzbncj-mail-browser install --no-save --package-lock=false @playwright/test@1.59.1
+          /tmp/mzbncj-mail-browser/node_modules/.bin/playwright install --with-deps chromium
+          ln -s /tmp/mzbncj-mail-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+          "${ssh_cmd[@]}" "set -eu; test \$((\$(date +%s) - \$(stat -c %Y '$key'))) -lt 1800; mv -- '$key' '$key.used'; trap 'rm -f -- $key.used; rmdir -- $(dirname "$key")' EXIT; recipient=\$(printf %s '$cipher' | base64 -d | openssl pkeyutl -decrypt -inkey '$key.used' -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256); cd /var/www/epathways-staging; MZBNCJ_QA_EMAIL=\$recipient MZBNCJ_QA_MODE=setup MZBNCJ_QA_RUN=$MZBNCJ_QA_RUN MZBNCJ_QA_HASH=$hash php" \
+            < .github/staging-tests/mzbncj.php > "$fixture"
+          node .github/staging-tests/mzbncj.mjs "$fixture"
+          run_fixture verify
