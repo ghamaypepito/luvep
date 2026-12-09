@@ -36,18 +36,14 @@ jobs:
           umask 077
           temp=$(mktemp -d)
           host="$STAGING_SSH_USER@$STAGING_SSH_HOST"
-          remote_dir=$(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$host" 'mktemp -d /tmp/employer-mail-XXXXXXXX')
-          [[ "$remote_dir" =~ ^/tmp/employer-mail-[a-zA-Z0-9]+$ ]]
           cleanup() {
-            ssh "$host" "rm -f -- '$remote_dir/mailpit' '$remote_dir/employer-mail.php' '$remote_dir/employer-mail-remote.sh' '$remote_dir/inbox.db' '$remote_dir/inbox.db-shm' '$remote_dir/inbox.db-wal' '$remote_dir/mailpit.log' '$remote_dir/expected.json' && rmdir '$remote_dir'"
-            rm -f -- "$temp/mailpit" "$temp/expected.json" "$temp/staging-inbox.json"
+            rm -f -- "$temp/expected.json" "$temp/staging-inbox.json"
             rmdir "$temp"
           }
           trap cleanup EXIT
-          docker cp employer-qa-inbox:/mailpit "$temp/mailpit"
-          scp -q "$temp/mailpit" .github/staging-tests/employer-mail.php .github/staging-tests/employer-mail-remote.sh "$host:$remote_dir/"
-          hashes=$(python .github/staging-tests/employer-mail-inbox.py hashes)
-          ssh "$host" "cd '$remote_dir' && bash employer-mail-remote.sh '$hashes'" > "$temp/staging-inbox.json"
+          python .github/staging-tests/employer-mail-inbox.py payload \
+            | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$host" \
+                "python3 -c '$(cat .github/staging-tests/employer-mail-smtp.py)'" > "$temp/staging-inbox.json"
           python .github/staging-tests/employer-mail-inbox.py replay "$temp/staging-inbox.json" "$temp/expected.json"
           python .github/staging-tests/employer-mail-inbox.py "$temp/expected.json"
           mkdir proof

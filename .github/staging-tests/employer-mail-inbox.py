@@ -22,9 +22,10 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-if sys.argv[1] == "hashes":
+if sys.argv[1] == "payload":
     checks = {path: sha(pathlib.Path(path).read_bytes()) for path in sources}
-    print(base64.b64encode(json.dumps(checks).encode()).decode())
+    php = pathlib.Path(".github/staging-tests/employer-mail.php").read_bytes()
+    print(json.dumps({"hashes": base64.b64encode(json.dumps(checks).encode()).decode(), "php": base64.b64encode(php).decode()}))
     sys.exit(0)
 
 if sys.argv[1] == "replay":
