@@ -205,8 +205,6 @@ function JobComposer({ engagement, advisers, dates, job, picker, url, chooseAnot
                     <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(settings.include_gst)}
                         onChange={event => edit("include_gst", event.target.checked)} /> Add GST to taxable fees</label>
                     {engagement ? <>
-                        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={Boolean(settings.with_invoice)}
-                            onChange={event => edit("with_invoice", event.target.checked)} /> Include invoice with the Letter of Engagement</label>
                         {Object.entries(feeFields).map(([key, label]) => <Input key={key} label={label + " (NZD)"} type="number"
                             min="0" step="0.01" value={settings[key]} onChange={event => edit(key, event.target.value)} />)}
                     </> : <div className="space-y-3">
@@ -240,10 +238,26 @@ function JobComposer({ engagement, advisers, dates, job, picker, url, chooseAnot
                         {review.attachments.map(attachment => <li key={attachment}>{attachment}</li>)}
                     </ul></div>
                 </div> : <>
-                    {engagement && settings?.with_invoice && <div className="flex gap-2 border-b border-gray-200 bg-white p-3">
-                        {[["agreement", "Written agreement"], ["invoice", "Invoice"]].map(([value, label]) =>
-                            <button key={value} type="button" aria-pressed={document === value} className={document === value ? primary : secondary}
-                                disabled={!job || busy} onClick={() => generate(value)}>{label}</button>)}
+                    {engagement && settings && <div role="group" aria-label="Documents to include"
+                        className="flex flex-wrap gap-2 border-b border-gray-200 bg-white p-3">
+                        {[["agreement", "Written Agreement"], ["invoice", "Invoice"]].map(([value, label]) => {
+                            const required = value === "agreement";
+                            const included = required || Boolean(settings.with_invoice);
+                            const active = document === value;
+                            return <div key={value} className={`inline-flex items-center rounded-full border text-sm font-semibold ${
+                                active ? "border-slate-900 bg-slate-900 text-white" : "border-gray-200 bg-gray-50 text-gray-800"
+                            }`}>
+                                <label className="flex min-h-8 items-center pl-3 pr-1">
+                                    <input type="checkbox" aria-label={required ? "Include Written Agreement (required)" : "Include Invoice"}
+                                        className="size-4 accent-teal-700"
+                                        checked={included} disabled={required || !job || busy || locked}
+                                        onChange={event => edit("with_invoice", event.target.checked)} />
+                                </label>
+                                <button type="button" aria-label={"Preview " + label} aria-pressed={active}
+                                    className="min-h-8 rounded-r-full py-1 pl-1 pr-3 text-left disabled:opacity-60"
+                                    disabled={!job || busy || !included} onClick={() => generate(value)}>{label}</button>
+                            </div>;
+                        })}
                     </div>}
                     {preview ? <PdfDocumentPreview key={preview} title={document === "agreement" ? "Agreement PDF preview" : "Invoice PDF preview"}
                         url={preview} className="min-h-80 w-full flex-1" /> : <div className="flex flex-1 items-center justify-center p-4 text-sm text-gray-600">

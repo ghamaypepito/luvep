@@ -239,13 +239,37 @@ async function render(props, Component = JobChecks) {
         await React.act(async () => new Promise(resolve => setTimeout(resolve, 240)));
         await click('Company Without a Job CheckEmployer record');
         assert.equal(requests.length, before, 'Opening a composer should send no write request');
+        const includeInvoice = document.querySelector('[aria-label="Include Invoice"]');
+        if (documentType === 'engagement') {
+            const toolbar = document.querySelector('[aria-label="Documents to include"]');
+            const includeAgreement = toolbar.querySelector('[aria-label="Include Written Agreement (required)"]');
+            const previewInvoice = toolbar.querySelector('[aria-label="Preview Invoice"]');
+            assert.equal(includeAgreement.checked, true);
+            assert.equal(includeAgreement.disabled, true);
+            assert.equal(includeInvoice.checked, true);
+            await React.act(async () => previewInvoice.click());
+            assert.equal(requests.pop().data.document, 'invoice');
+            await React.act(async () => includeInvoice.click());
+            assert.equal(includeInvoice.checked, false);
+            assert.equal(previewInvoice.disabled, true);
+            assert.equal(document.querySelector('[aria-label$="PDF preview"]'), null);
+            assert.equal(toolbar.querySelector('[aria-label="Preview Written Agreement"]').getAttribute('aria-pressed'), 'true');
+            await React.act(async () => includeInvoice.click());
+            assert.equal(includeInvoice.checked, true);
+            assert.equal(previewInvoice.disabled, false);
+            assert.equal(requests.length, before, 'Changing selection should send no request');
+        } else {
+            assert.equal(includeInvoice, null);
+        }
         if (documentType === 'invoice') await change('Unit price (NZD)', '200');
         else await change('Professional fee (NZD)', '200');
         await click(documentType === 'invoice' ? 'Generate invoice' : 'Generate');
         assert.match(document.querySelector('[aria-label$="PDF preview"]').dataset.previewUrl, /^blob:/);
         assert.equal(requests.pop().url, `${workspace}/composer/${documentType}/employer-9/preview`);
         await click('Save as Draft');
-        assert.equal(requests.pop().method, 'put');
+        const save = requests.pop();
+        assert.equal(save.method, 'put');
+        if (documentType === 'engagement') assert.equal(save.data.with_invoice, true);
         await click('Close');
         assert.equal(document.querySelector('dialog'), null);
         await render({ ...composerProps, drafts: { data: [{ id: 5, employer: composerEmployer, job_check: null }] } }, DocumentIndex);
