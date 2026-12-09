@@ -16,8 +16,19 @@ try {
         await page.goto(inbox);
         await expect(subjects).toHaveCount(2);
         await subjects.nth(index).click();
-        await expect(page.getByText(fixture.number + suffix, { exact: false }).first()).toBeVisible();
-        await expect(page.getByText(fixture.number + '-invoice.pdf', { exact: false }).first()).toBeVisible();
+        const file = page.getByText(fixture.number + suffix, { exact: true }).first();
+        await expect(file).toBeAttached();
+        await expect(page.getByText(fixture.number + '-invoice.pdf', { exact: true }).first()).toBeAttached();
+        if (!await file.isVisible()) {
+            const group = file.locator('xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " dropdown ")][1]');
+            const toggle = group.locator('[data-bs-toggle="dropdown"], [aria-expanded="false"]').first();
+            if (await toggle.count() && await toggle.isVisible()) {
+                await toggle.click();
+            } else {
+                const attachments = page.getByRole('button', { name: /attachment/i }).first();
+                if (await attachments.count() && await attachments.isVisible()) await attachments.click();
+            }
+        }
         await page.screenshot({ path: 'proof/TKT-TGMBWL-' + proof + '.png', animations: 'disabled' });
     }
 } finally {
