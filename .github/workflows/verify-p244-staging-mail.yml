@@ -1,0 +1,60 @@
+name: Verify Employer mail delivery on staging
+on:
+  push:
+    branches: [codex/verify-p244-staging-mail]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Start the isolated SMTP test inbox
+        run: |
+          docker run -d --rm --name employer-qa-inbox -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.27.8
+          curl --fail --silent --show-error --retry 12 --retry-delay 1 --retry-all-errors http://127.0.0.1:8025/api/v1/messages >/dev/null
+      - name: Install browser runner
+        run: |
+          mkdir /tmp/employer-qa-browser
+          cd /tmp/employer-qa-browser
+          npm install --no-save --package-lock=false @playwright/test@1.59.1
+          npx playwright install --with-deps chromium
+          ln -s /tmp/employer-qa-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Send employer emails from staging and verify inbox receipts
+        run: |
+          set -euo pipefail
+          umask 077
+          temp=$(mktemp -d)
+          host="$STAGING_SSH_USER@$STAGING_SSH_HOST"
+          socket="$temp/ssh"
+          cleanup() {
+            ssh -S "$socket" -O exit "$host" >/dev/null 2>&1 || true
+            rm -f -- "$temp/expected.json"
+            rmdir "$temp"
+          }
+          trap cleanup EXIT
+          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -M -S "$socket" -fNT "$host"
+          port=$(ssh -S "$socket" -O forward -o ExitOnForwardFailure=yes -R 127.0.0.1:0:127.0.0.1:1025 "$host")
+          [[ "$port" =~ ^[0-9]+$ ]]
+          hashes=$(python .github/staging-tests/employer-mail-inbox.py hashes)
+          ssh -S "$socket" "$host" "cd /var/www/epathways-staging && EMPLOYER_QA_SMTP_PORT=$port EMPLOYER_QA_HASHES=$hashes php" \
+            < .github/staging-tests/employer-mail.php > "$temp/expected.json"
+          python .github/staging-tests/employer-mail-inbox.py "$temp/expected.json"
+          mkdir proof
+          node .github/staging-tests/employer-mail-inbox.mjs "$temp/expected.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TKT-TGMBWL-employer-staging-email-screenshots
+          path: proof/*.png
+          if-no-files-found: error
+          retention-days: 14
