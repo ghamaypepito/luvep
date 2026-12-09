@@ -3,6 +3,7 @@ import hashlib
 import json
 import pathlib
 import re
+import smtplib
 import sys
 import urllib.request
 from email import policy
@@ -24,6 +25,16 @@ def sha(data):
 if sys.argv[1] == "hashes":
     checks = {path: sha(pathlib.Path(path).read_bytes()) for path in sources}
     print(base64.b64encode(json.dumps(checks).encode()).decode())
+    sys.exit(0)
+
+if sys.argv[1] == "replay":
+    proof = json.loads(pathlib.Path(sys.argv[2]).read_text())
+    recipient = proof["expected"]["recipient"]
+    assert recipient.endswith("@example.test")
+    with smtplib.SMTP("127.0.0.1", 1025, timeout=15) as smtp:
+        for message in proof["messages"]:
+            smtp.sendmail("staging-qa@example.test", [recipient], base64.b64decode(message))
+    pathlib.Path(sys.argv[3]).write_text(json.dumps(proof["expected"]))
     sys.exit(0)
 
 expected = json.loads(pathlib.Path(sys.argv[1]).read_text())

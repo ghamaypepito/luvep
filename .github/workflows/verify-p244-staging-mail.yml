@@ -36,19 +36,19 @@ jobs:
           umask 077
           temp=$(mktemp -d)
           host="$STAGING_SSH_USER@$STAGING_SSH_HOST"
-          socket="$temp/ssh"
+          remote_dir=$(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$host" 'mktemp -d /tmp/employer-mail-XXXXXXXX')
+          [[ "$remote_dir" =~ ^/tmp/employer-mail-[a-zA-Z0-9]+$ ]]
           cleanup() {
-            ssh -S "$socket" -O exit "$host" >/dev/null 2>&1 || true
-            rm -f -- "$temp/expected.json"
+            ssh "$host" "rm -f -- '$remote_dir/mailpit' '$remote_dir/employer-mail.php' '$remote_dir/employer-mail-remote.sh' '$remote_dir/inbox.db' '$remote_dir/inbox.db-shm' '$remote_dir/inbox.db-wal' '$remote_dir/mailpit.log' '$remote_dir/expected.json' && rmdir '$remote_dir'"
+            rm -f -- "$temp/mailpit" "$temp/expected.json" "$temp/staging-inbox.json"
             rmdir "$temp"
           }
           trap cleanup EXIT
-          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -M -S "$socket" -fNT "$host"
-          port=$(ssh -S "$socket" -O forward -o ExitOnForwardFailure=yes -R 127.0.0.1:0:127.0.0.1:1025 "$host")
-          [[ "$port" =~ ^[0-9]+$ ]]
+          docker cp employer-qa-inbox:/mailpit "$temp/mailpit"
+          scp -q "$temp/mailpit" .github/staging-tests/employer-mail.php .github/staging-tests/employer-mail-remote.sh "$host:$remote_dir/"
           hashes=$(python .github/staging-tests/employer-mail-inbox.py hashes)
-          ssh -S "$socket" "$host" "cd /var/www/epathways-staging && EMPLOYER_QA_SMTP_PORT=$port EMPLOYER_QA_HASHES=$hashes php" \
-            < .github/staging-tests/employer-mail.php > "$temp/expected.json"
+          ssh "$host" "cd '$remote_dir' && bash employer-mail-remote.sh '$hashes'" > "$temp/staging-inbox.json"
+          python .github/staging-tests/employer-mail-inbox.py replay "$temp/staging-inbox.json" "$temp/expected.json"
           python .github/staging-tests/employer-mail-inbox.py "$temp/expected.json"
           mkdir proof
           node .github/staging-tests/employer-mail-inbox.mjs "$temp/expected.json"

@@ -72,6 +72,7 @@ function sessionRequest(string $path, User $actor): Request
     $request->setUserResolver(fn () => $actor);
     Auth::setUser($actor);
     app()->instance('request', $request);
+    app('redirect')->setSession($request->session());
 
     return $request;
 }
