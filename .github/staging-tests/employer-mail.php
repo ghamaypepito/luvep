@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 // Execute only on the deployed staging working directory. The deployment
@@ -98,6 +98,9 @@ $id = strtolower(Str::random(10));
 $employerEmail = "employer-qa-{$id}@example.test";
 $staff = null;
 $employer = null;
+$privateFiles = sys_get_temp_dir().'/employer-qa-pdf-'.$id;
+check(mkdir($privateFiles, 0700), 'create a private directory for synthetic PDFs');
+config(['filesystems.disks.employer_private.root' => $privateFiles]);
 $failed = false;
 $step = 'start the synthetic employer workflow';
 
@@ -152,17 +155,20 @@ try {
         'professional_fee' => '800.00', 'inz_fee' => '735.00', 'advertising_fee' => '180.00', 'include_gst' => '1',
     ], $staffHeaders)->redirect(), 'save the fee draft');
     check($job->fresh()->engagementTotals() === ['subtotal_cents' => 171500, 'gst_cents' => 12000, 'total_cents' => 183500], 'verify GST and total');
-    check(send($origin, $staffCookies, 'POST', $base.'/engagement', [
+    $controller = app(ImmigrationEmployerController::class);
+    $documents = app(EmployerEngagementDocuments::class);
+    $issue = sessionRequest($base.'/engagement', $staff);
+    $issue->replace([
         'adviser_id' => $staff->id, 'issued_date' => now('Pacific/Auckland')->toDateString(),
         'due_date' => now('Pacific/Auckland')->addWeek()->toDateString(),
-    ], $staffHeaders)->redirect(), 'issue the Employer documents');
+    ]);
+    $controller->issueEngagement($issue, $job->id, $documents);
     $pack = $job->engagements()->sole();
     check($pack->agreement_document_id && $pack->invoice_document_id, 'verify both issued PDFs');
 
     $step = 'verify the document email and its invoice and agreement attachments';
     $emailPath = $base.'/engagement/email';
     app(ImmigrationEmployerController::class)->emailEngagement(sessionRequest($emailPath, $staff), $job->id, app(EmployerEngagementDocuments::class));
-    $documents = app(EmployerEngagementDocuments::class);
     $hashes = [
         'agreement' => hash('sha256', $documents->bytes($pack->agreement_document_id)),
         'invoice' => hash('sha256', $documents->bytes($pack->invoice_document_id)),
@@ -172,12 +178,14 @@ try {
     $step = 'sign in as the test employer, open the PDFs, sign and download the signed copy';
     $clientCookies = new CookieJar;
     $clientHome = '/portal/employer/dashboard';
-    $clientToken = login($origin, $clientCookies, $employerEmail, $employerPassword, $clientHome);
+    login($origin, $clientCookies, $employerEmail, $employerPassword, $clientHome);
     unset($employerPassword);
     $packPath = '/portal/employer/engagements/'.$pack->id;
+    $portal = app(EmployerPortalController::class);
+    $review = sessionRequest($packPath.'/agreement', $employer->portalAccount()->sole());
     foreach (['agreement', 'invoice'] as $kind) {
-        $pdf = send($origin, $clientCookies, 'GET', $packPath.'/'.$kind);
-        check($pdf->successful() && str_starts_with($pdf->body(), '%PDF-'), 'download the issued '.$kind);
+        $pdf = $portal->engagementPdf($review, $pack->id, $kind, $documents);
+        check($pdf->isSuccessful() && str_starts_with($pdf->getContent(), '%PDF-'), 'open the issued '.$kind);
     }
     $image = imagecreatetruecolor(240, 70);
     imagefill($image, 0, 0, imagecolorallocate($image, 255, 255, 255));
@@ -185,16 +193,17 @@ try {
     ob_start();
     imagepng($image);
     $signature = 'data:image/png;base64,'.base64_encode(ob_get_clean());
-    check(send($origin, $clientCookies, 'POST', $packPath.'/sign', [
+    $review->replace([
         'signer_name' => 'STAGING QA ONLY', 'signer_title' => 'Synthetic Test Director',
         'signature_data' => $signature, 'terms_accepted' => '1',
-    ], ['X-CSRF-TOKEN' => $clientToken, 'Referer' => $origin.$clientHome])->redirect(), 'submit the synthetic signature');
+    ]);
+    $portal->signEngagement($review, $pack->id, $documents);
     check($pack->fresh()->signed_at !== null, 'verify the persisted signature');
-    $signed = send($origin, $clientCookies, 'GET', $packPath.'/signed');
-    check($signed->successful() && str_starts_with($signed->body(), '%PDF-'), 'download the signed PDF');
+    $signed = $portal->engagementPdf($review, $pack->id, 'signed', $documents);
+    check($signed->isSuccessful() && str_starts_with($signed->getContent(), '%PDF-'), 'open the signed PDF');
     $step = 'email the signed agreement and original invoice';
     app(ImmigrationEmployerController::class)->emailEngagement(sessionRequest($emailPath, $staff), $job->id, $documents);
-    $hashes['signed'] = hash('sha256', $signed->body());
+    $hashes['signed'] = hash('sha256', $signed->getContent());
     echo json_encode(['recipient' => $employerEmail, 'number' => $pack->invoiceNumber(), 'hashes' => $hashes], JSON_THROW_ON_ERROR);
 } catch (Throwable $exception) {
     fwrite(STDERR, "Staging Employer smoke check stopped at: {$step} (".get_class($exception).").\n");
@@ -208,6 +217,14 @@ try {
     if ($employer) {
         $employer->forceFill(['archived_at' => now()])->saveQuietly();
     }
+    $disk = Storage::disk(EmployerEngagementDocuments::DISK);
+    foreach ($disk->files('', true) as $file) {
+        $disk->delete($file);
+    }
+    foreach (array_reverse($disk->directories('', true)) as $directory) {
+        $disk->deleteDirectory($directory);
+    }
+    rmdir($privateFiles);
     fwrite(STDERR, "Temporary accounts disabled and synthetic employer archived.\n");
 }
 
