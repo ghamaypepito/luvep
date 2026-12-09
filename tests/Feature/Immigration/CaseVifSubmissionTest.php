@@ -92,6 +92,11 @@ class CaseVifSubmissionTest extends TestCase
         $this->assertNull($lead->fresh()->assessment_id);
         $this->assertNull($this->vif($differentApplicant));
 
+        $workVisa = VisaType::create(['code' => 'TEST-WORK', 'name' => 'Test Work Visa', 'category' => 'Work']);
+        $lead->update(['inz_visa_type' => $workVisa->name]);
+        $this->assertNull($this->vif($lead));
+        $lead->update(['inz_visa_type' => $visa->name]);
+
         $duplicate = $this->caseRecord();
         $this->assertNull($this->vif($lead));
         $this->assertNull($this->vif($duplicate));

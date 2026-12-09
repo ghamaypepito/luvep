@@ -513,7 +513,8 @@ class LeadPortalController extends Controller
                 $assessment = \App\Models\Assessment::whereKey($lead->assessment_id)
                     ->where('intakeable_type', $current::class)->where('intakeable_id', $current->id)
                     ->lockForUpdate()->firstOrFail();
-                if (\App\Models\Lead::withTrashed()->where('assessment_id', $assessment->id)->whereKeyNot($lead->id)->exists()) {
+                if (Lead::withTrashed()->where('assessment_id', $assessment->id)->whereKeyNot($lead->id)->exists()
+                    || \App\Services\Immigration\AssessmentCaseLink::hasApplicantConflict($current, $lead)) {
                     throw \Illuminate\Validation\ValidationException::withMessages(['assessment' => 'Ask your adviser to verify the case linked to this assessment.']);
                 }
                 $current->forceFill(['status' => 'Submitted'])->save();
