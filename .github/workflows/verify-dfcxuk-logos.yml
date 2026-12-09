@@ -51,7 +51,7 @@ jobs:
         if: always() && steps.fixtures.outcome == 'success'
         run: |
           SSH="${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}"
-          ssh -o StrictHostKeyChecking=accept-new "$SSH" 'cd /var/www/epathways-staging && php -- cleanup' < dfcxuk-staging-fixture.php
+          ssh -o StrictHostKeyChecking=accept-new "$SSH" 'cd /var/www/epathways-staging && php -f /dev/stdin -- cleanup' < dfcxuk-staging-fixture.php
       - uses: actions/upload-artifact@v4
         if: always()
         with:

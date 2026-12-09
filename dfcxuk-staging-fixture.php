@@ -32,9 +32,10 @@ DB::transaction(function () use ($records, $cleanup): void {
                 ['slug' => $schoolSlug],
                 ['name' => $name, 'description' => 'DFCXUK staging fixture only'],
             ) : null;
-            Program::create([
+            Program::updateOrCreate([
                 'slug' => $slug,
                 'title' => $title,
+            ], [
                 'school_id' => $school?->id,
                 'institution' => $institution,
                 'category' => 'bachelors',

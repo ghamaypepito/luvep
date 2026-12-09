@@ -43,9 +43,10 @@ async function run() {
         await bachelorRow.scrollIntoViewIfNeeded();
         await desktop.screenshot({ path: 'dfcxuk-proof/desktop-carousel.png' });
 
+        await search(desktop).fill('Yoobee');
+        await card(desktop, 'nursing').waitFor({ state: 'detached' });
         await bachelorRow.getByRole('button', { name: 'See More >' }).click();
         await desktop.getByRole('button', { name: 'All Programmes', exact: true }).waitFor();
-        await search(desktop).fill('Yoobee');
         assert.equal(await loadedLogo(card(desktop, 'animation')), animation);
         assert.equal(await loadedLogo(card(desktop, 'software')), animation);
         assert.equal(await card(desktop, 'nursing').count(), 0);
