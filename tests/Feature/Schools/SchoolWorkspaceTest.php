@@ -73,6 +73,48 @@ class SchoolWorkspaceTest extends TestCase
         $this->assertSame('intake', $this->get($this->url('?tab=intake'))->inertiaProps()['initialSection']);
     }
 
+    public function test_student_profile_shows_the_linked_school_programme_and_dates_and_edits_the_same_record(): void
+    {
+        $this->student->update(['education_stage' => 'School Enrolment', 'immigration_stage' => 'Visa Lodged']);
+        $this->student->studyPlans()->create(['preferred_course' => 'Planned course', 'preferred_intake' => 'June 2027', 'qualification_level' => '']);
+        $profile = "/portal/education/leads/{$this->student->id}?nav=students";
+        $write = "/portal/education/students/{$this->student->id}/enrolments";
+        $this->get($profile)->assertOk()->assertInertia(fn ($p) => $p
+            ->has('studentEnrolmentProfile.records', 0)
+            ->where('studentEnrolmentProfile.plan.program', 'Planned course'));
+        $this->post($this->url('/enrolment'), $this->enrolment())->assertSessionHasNoErrors();
+        $record = SchoolWorkspaceRecord::sole();
+        $this->get($profile)->assertOk()->assertInertia(fn ($p) => $p
+            ->where('studentEnrolmentProfile.records.0.id', $record->id)
+            ->where('studentEnrolmentProfile.records.0.school', 'Synthetic School')
+            ->where('studentEnrolmentProfile.records.0.program', 'Synthetic Course')
+            ->where('studentEnrolmentProfile.records.0.intake', 'February 2027')
+            ->where('studentEnrolmentProfile.records.0.starts_on', '2027-02-01')
+            ->where('studentEnrolmentProfile.records.0.ends_on', '2028-02-01')
+            ->where('lead.education_stage', 'School Enrolment'));
+
+        $school = School::create(['name' => 'Second Synthetic School', 'portal_password' => 'private-fixture']);
+        $program = Program::create(['school_id' => $school->id, 'title' => 'Second Synthetic Course', 'level' => 7,
+            'category' => 'bachelors', 'status' => 'published']);
+        $data = $this->enrolment(['school_id' => $school->id, 'program_id' => $program->id,
+            'version' => $record->version, 'starts_on' => '2027-02-02', 'ends_on' => '2028-02-02']);
+        $this->postJson($write.'/'.$record->id, [...$data, 'program_id' => $this->program->id])->assertJsonValidationErrors('program_id');
+        $this->postJson($write.'/'.$record->id, [...$data, 'ends_on' => '2026-01-01'])->assertJsonValidationErrors('ends_on');
+        $this->from($profile)->post($write.'/'.$record->id, $data)->assertRedirect($profile)->assertSessionHasNoErrors();
+        $this->assertDatabaseCount('school_workspace_records', 1);
+        $this->assertEquals($school->id, $record->fresh()->school_id);
+        $this->assertEquals($program->id, $record->fresh()->program_id);
+        $this->assertSame('2028-02-02', $record->fresh()->data['ends_on']);
+        $this->assertSame('School Enrolment', $this->student->fresh()->education_stage);
+        $this->assertSame('Visa Lodged', $this->student->fresh()->immigration_stage);
+        $this->assertSame('Planned course', $this->student->studyPlans()->sole()->preferred_course);
+        $this->postJson($write.'/'.$record->id, $data)->assertJsonValidationErrors('record');
+        $this->postJson($write, $data)->assertJsonValidationErrors('record');
+        $other = Lead::create(['first_name' => 'Other', 'last_name' => 'Student', 'is_student' => true]);
+        $this->postJson("/portal/education/students/{$other->id}/enrolments/{$record->id}", $data)->assertNotFound();
+        $this->actingAs(User::factory()->create(['role' => 'sales']))->postJson($write, $data)->assertForbidden();
+    }
+
     public function test_school_notes_persist_in_order_with_their_author_and_stay_with_their_school(): void
     {
         $profile = "/portal/education/schools/{$this->school->id}/profile";
