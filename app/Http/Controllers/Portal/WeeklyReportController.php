@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Portal;
 
 use App\Http\Controllers\Controller;
+use App\Services\Accommodation\WeeklyTenancyActivity;
 use App\Services\Reports\ReportWeek;
 use Illuminate\Http\Request;
 
@@ -30,8 +31,16 @@ class WeeklyReportController extends Controller
                 'inventoryError' => 'The portfolio and viewing figures could not be loaded. Retry to refresh them.'];
         }
 
+        try {
+            $tenancyActivity = WeeklyTenancyActivity::forWeek($week);
+        } catch (\Throwable $exception) {
+            report($exception);
+            $tenancyActivity = null;
+        }
+
         return inertia('portal/accommodation/Reports', [
             ...$insights,
+            'tenancyActivity' => $tenancyActivity,
             'preset' => $week->preset,
             'weeklyReport' => $week->notes('accommodation') + ['tasks' => $week->tasks('accommodation')],
         ]);
