@@ -297,6 +297,7 @@ class LeadPortalController extends Controller
                 'read_only_fields' => $this->assessmentReadOnlyFields($intake, $lead),
                 'stats' => \App\Support\AssessmentFormSchema::stats($intake, $type),
                 'save_url' => '/portal/lead/visa-assessment',
+                'can_submit' => $lead->is_immigration_case && strcasecmp((string) $intake->status, 'draft') === 0,
             ];
         }
 
@@ -318,7 +319,12 @@ class LeadPortalController extends Controller
         if (! $lead->inz_visa_type) {
             return null;
         }
-        $category = \App\Models\VisaType::where('name', $lead->inz_visa_type)->value('category');
+        $visa = app(\App\Services\Immigration\CaseChecklistService::class)->resolveVisaType($lead);
+        if (\App\Support\AssessmentFormSchema::isNzPartnerResidence($visa, $lead->inz_visa_type)) {
+            return '/family-interest';
+        }
+
+        $category = $visa?->category;
         if (! $category) {
             return null;
         }
@@ -501,6 +507,7 @@ class LeadPortalController extends Controller
         $data = $request->validate([
             'field_values' => 'present|array',
             'field_values.*' => 'nullable',
+            'submit_assessment' => 'sometimes|boolean',
         ]);
         if ($intake instanceof \App\Models\ResidentIntake) {
             $request->validate([
@@ -510,7 +517,7 @@ class LeadPortalController extends Controller
             ]);
         }
 
-        $vifChanged = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $lead, $intake, $type, $data) {
+        [$vifChanged, $submitted] = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $lead, $intake, $type, $data) {
             $current = $intake->newQuery()->whereKey($intake->id)->lockForUpdate()->firstOrFail();
             $before = $this->vifContent($type, $current);
             $workCategory = $current->vif_answers['work_visa_category'] ?? null;
@@ -544,16 +551,38 @@ class LeadPortalController extends Controller
                 \App\Support\IntakeVisaTypeMap::syncWorkCategory($current, 'field_values.vif_answers.work_visa_category');
             }
 
+            $submitted = false;
+            if ($request->boolean('submit_assessment') && $lead->is_immigration_case
+                && strcasecmp((string) $current->status, 'draft') === 0) {
+                $assessment = \App\Models\Assessment::whereKey($lead->assessment_id)
+                    ->where('intakeable_type', $current::class)->where('intakeable_id', $current->id)
+                    ->lockForUpdate()->firstOrFail();
+                if (Lead::withTrashed()->where('assessment_id', $assessment->id)->whereKeyNot($lead->id)->exists()
+                    || \App\Services\Immigration\AssessmentCaseLink::hasApplicantConflict($current, $lead)) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['assessment' => 'Ask your adviser to verify the case linked to this assessment.']);
+                }
+                $current->forceFill(['status' => 'Submitted'])->save();
+                $assessment->update(['status' => 'submitted']);
+                $submitted = true;
+            }
+
             $vifChanged = $before !== $this->vifContent($type, $current);
-            if ($vifChanged) {
+            $needsFirstVif = $submitted && ! LeadDocument::where('lead_id', $lead->id)
+                ->where('source_variant', 'vif')->exists();
+            if ($vifChanged || $needsFirstVif) {
                 // Publish while the same intake lock protects both answers and document.
                 $this->buildAndStoreVif($lead, $type, $current);
+            }
+            if ($vifChanged || $submitted) {
                 \Illuminate\Support\Facades\DB::afterCommit(fn () => $this->notifyAssessmentUpdated($lead, $type, $current));
             }
 
-            return $vifChanged;
+            return [$vifChanged, $submitted];
         });
 
+        if ($submitted) {
+            return back()->with('success', 'Your assessment has been submitted for adviser review.');
+        }
         if (! $vifChanged) {
             return back()->with('success', 'Your assessment is up to date.');
         }
