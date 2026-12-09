@@ -53,7 +53,7 @@ for message in messages:
         received = BytesParser(policy=policy.default).parsebytes(response.read())
     if received["Subject"] == "Your EP Employer Portal login details":
         body = received.get_body().get_content()
-        assert re.search(r"^Password: [A-Za-z0-9]+$", body, re.MULTILINE)
+        assert any(re.fullmatch(r"Password: [A-Za-z0-9]+", line.strip()) for line in body.splitlines()), "Missing invitation password line"
         assert "https://staging.epathways.co.nz/login" in body
         attachments_seen.add("invitation")
         continue
