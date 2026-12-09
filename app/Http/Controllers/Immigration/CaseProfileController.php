@@ -1746,9 +1746,12 @@ class CaseProfileController extends Controller
 
     private function resolveSubmittedVif(Lead $lead): ?array
     {
+        $visa = app(CaseChecklistService::class)->resolveVisaType($lead);
+        $partnerResidence = AssessmentFormSchema::isNzPartnerResidence($visa, $lead->inz_visa_type);
+
         // Prefer the assessment explicitly attached to this case.
         $linked = $lead->assessment_id ? Assessment::with('intakeable')->find($lead->assessment_id) : null;
-        if ($linked && ($vif = $this->submittedVif($linked, $lead))) {
+        if ($linked && ($vif = $this->submittedVif($linked, $lead)) && (! $partnerResidence || $vif['type'] === 'family')) {
             return Lead::withTrashed()->where('assessment_id', $linked->id)->whereKeyNot($lead->id)->exists()
                 ? null : $vif;
         }
@@ -1766,8 +1769,8 @@ class CaseProfileController extends Controller
             ->latest('id')
             ->get();
 
-        $category = strtolower((string) app(CaseChecklistService::class)->resolveVisaType($lead)?->category);
-        $expectedType = $category === 'partnership' ? 'family' : $category;
+        $category = strtolower((string) $visa?->category);
+        $expectedType = $partnerResidence || $category === 'partnership' ? 'family' : $category;
         $caseLinks = null;
         foreach ($candidates as $assessment) {
             $vif = $this->submittedVif($assessment, $lead);

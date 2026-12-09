@@ -36,7 +36,9 @@ class CaseAssessmentInvitationController extends Controller
                 $this->require(! Lead::withTrashed()->where('assessment_id', $assessment->id)->whereKeyNot($lead->id)->exists(), 'This assessment is linked to another case. Review the case link first.');
             } else {
                 $visa = VisaType::where('name', $lead->inz_visa_type)->first();
-                $class = match (strtolower($visa?->category ?? '')) {
+                $category = AssessmentFormSchema::isNzPartnerResidence($visa, $lead->inz_visa_type)
+                    ? 'family' : strtolower($visa?->category ?? '');
+                $class = match ($category) {
                     'resident' => ResidentIntake::class,
                     'work' => WorkIntake::class,
                     'student' => StudentIntake::class,
@@ -44,7 +46,7 @@ class CaseAssessmentInvitationController extends Controller
                     'family', 'partnership' => FamilyIntake::class,
                     default => null,
                 };
-                $this->require($class !== null, 'Choose a visa type with a supported assessment category before sending the form.');
+                $this->require($visa !== null && $class !== null, 'Choose a visa type with a supported assessment category before sending the form.');
                 $intake = $class::create([
                     'intake_id' => 'CASE-'.Str::uuid(),
                     'status' => 'Draft',
