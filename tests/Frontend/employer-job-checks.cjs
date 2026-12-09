@@ -191,6 +191,39 @@ async function render(props, Component = JobChecks) {
     assert.equal(document.querySelector('a[href="/portal/employer/engagements/4/invoice"]').textContent, 'View invoice');
     await render(employerView('2026-12-01T12:00:00Z'), EmployerDashboard);
     assert.equal(document.querySelector('a[href="/portal/employer/engagements/4/signed"]').textContent, 'View signed agreement');
+    for (const [documentType, action] of [['engagement', 'New engagement'], ['invoice', 'New invoice']]) {
+        const before = requests.length;
+        await render({ section: documentType, categories: {}, documents: { data: [] } }, DocumentIndex);
+        const entry = [...document.querySelectorAll('a')].find(link => link.textContent === action);
+        assert.equal(entry?.getAttribute('href'), `${workspace}/job-checks?document=${documentType}`);
+
+        await render({ documentType, cases: { data: [] }, employers: [], staff: [], stages, search: '' });
+        assert.match(document.body.textContent, /No eligible Job Checks match/);
+        assert.match(document.body.textContent, /Choose an employer and Job Check/);
+        assert.doesNotMatch(document.body.textContent, /Create Job Check/);
+
+        await render({ documentType, cases: { data: [jobCheck] }, employers: [], staff: [], stages, search: '' });
+        assert.equal(document.querySelector('h1').textContent, action);
+        const choice = document.querySelector(`a[href="${workspace}/job-checks/15?document=${documentType}"]`);
+        assert.equal(choice?.textContent, 'Cook');
+        await change('Search by employer or role', 'Cook');
+        await submit('Search');
+        assert.deepEqual(requests.pop(), { method: 'get', url: `${workspace}/job-checks`, data: { search: 'Cook', document: documentType } });
+
+        await render({
+            documentType, jobCheck, engagementDates: { issued_date: '2026-12-09', due_date: '2026-12-16' },
+            engagementTotals: { subtotal_cents: 171500, gst_cents: 12000, total_cents: 183500 },
+            engagementAdvisers: [{ id: 7, name: 'Example Adviser', iaa_licence_number: '12345' }],
+        });
+        assert.match(document.body.textContent, /Example Employer · Cook/);
+        assert.match(document.body.textContent, /Engagement and invoice fee draft/);
+        assert.equal(field('Role title'), undefined);
+        await change('Signing adviser', '7');
+        const previewName = documentType === 'invoice' ? 'Preview invoice' : 'Preview agreement';
+        const previewLink = [...document.querySelectorAll('a')].find(link => link.textContent === previewName);
+        assert.equal(new URL(previewLink.href).pathname, `${basePath}/15/engagement/preview/${documentType === 'invoice' ? 'invoice' : 'agreement'}`);
+        assert.equal(requests.length, before, 'Choosing or opening a document draft should send no write request');
+    }
     await render({ section: 'inz-forms', categories: { inz1279: 'INZ 1279 declaration' }, documents: { data: [] } }, DocumentIndex);
     assert.match(document.querySelector('a[target="_blank"]').getAttribute('href'), /immigration\.govt\.nz.*inz1279\.pdf$/);
     assert.match(document.body.textContent, /No documents uploaded/);
@@ -211,10 +244,10 @@ async function render(props, Component = JobChecks) {
     const employerIndex = nav.findIndex(item => item.name === 'Employer');
     assert.equal(nav[employerIndex - 1].name, 'Case');
     assert.equal(nav[employerIndex + 1].name, 'Students');
-    assert.deepEqual(nav[employerIndex].children.map(item => item.name), ['List of Employers', 'Engagement', 'Invoice', 'INZ Forms']);
+    assert.deepEqual(nav[employerIndex].children.map(item => item.name), ['List of Employers', 'Job Checks', 'Engagement', 'Invoice', 'INZ Forms']);
     role = 'lead';
     await render({}, Layout);
     assert.equal(nav.some(item => item.name === 'Employer'), false);
     await React.act(async () => root.unmount());
-    console.log('PASS: Employer directory, private document links, and existing Job Check workflow.');
+    console.log('PASS: Employer directory, private document links, and both document entry points.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

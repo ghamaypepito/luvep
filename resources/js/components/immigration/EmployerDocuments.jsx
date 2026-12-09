@@ -2,6 +2,7 @@ import { Link, useForm } from "@inertiajs/react";
 import { useRef } from "react";
 
 export const employerWorkspace = "/portal/immigration/employers";
+export const employerDocumentActions = { engagement: "New engagement", invoice: "New invoice" };
 
 export function EmployerPagination({ collection }) {
     if (!collection.prev_page_url && !collection.next_page_url) return null;

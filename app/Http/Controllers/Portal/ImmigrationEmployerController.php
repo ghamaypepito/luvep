@@ -266,17 +266,24 @@ class ImmigrationEmployerController extends Controller
     public function index(Request $request)
     {
         $user = $this->staff($request);
-        $case = null;
-        if ($request->route('jobCheck') !== null) {
-            $case = ImmigrationJobCheck::with(['employer', 'assignee:id,name'])->findOrFail($request->route('jobCheck'));
-        }
-
+        $filters = $request->validate([
+            'search' => ['nullable', 'string', 'max:120'],
+            'document' => ['nullable', Rule::in(['engagement', 'invoice'])],
+        ]);
+        $documentType = $filters['document'] ?? null;
+        $search = $filters['search'] ?? '';
+        $jobs = $documentType
+            ? $this->cases($user)->whereHas('employer', fn (Builder $employer) => $employer->whereNull('archived_at'))
+            : ImmigrationJobCheck::query();
+        $jobCheckId = $request->route('jobCheck');
+        $case = $jobCheckId === null ? null : (clone $jobs)->with(['employer', 'assignee:id,name'])->findOrFail($jobCheckId);
         $canManage = $this->canManage($user);
-        $search = $request->validate(['search' => ['nullable', 'string', 'max:120']])['search'] ?? '';
 
         return inertia('portal/immigration/EmployerJobChecks', [
             'jobCheck' => $case,
-            'cases' => $case ? null : ImmigrationJobCheck::query()
+            'documentType' => $documentType,
+            'cases' => $case ? null : $jobs
+                ->when($documentType, fn (Builder $query) => $query->doesntHave('engagements'))
                 ->select('id', 'employer_id', 'assigned_to', 'role_title', 'stage')
                 ->with(['employer:id,legal_name', 'assignee:id,name'])
                 ->when($search !== '', function (Builder $query) use ($search) {
@@ -287,7 +294,7 @@ class ImmigrationEmployerController extends Controller
                     });
                 })
                 ->latest('id')->paginate(25)->withQueryString(),
-            'employers' => $case ? [] : $this->employers($user)->orderBy('legal_name')->get(['id', 'legal_name']),
+            'employers' => ($case || $documentType) ? [] : $this->employers($user)->orderBy('legal_name')->get(['id', 'legal_name']),
             'staff' => $canManage ? $this->assignableStaff()->orderBy('name')->get(['id', 'name']) : [],
             'canManage' => $canManage,
             'canEditJobCheck' => $case && ($canManage || (int) $case->assigned_to === $user->id),
