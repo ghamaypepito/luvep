@@ -1,0 +1,21 @@
+name: Verify TKT-BKZ1FX
+on: push
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: node tests/Frontend/education-leads.cjs
+      - run: npm run build
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+      - run: composer install --no-interaction --prefer-dist
+      - run: cp .env.example .env && php artisan key:generate
+      - run: php artisan test --filter='ProposedShortlistTest|ProposalReasonsTest|EducationLeadViewsTest|EducationProfileNotesTest|ProgramReviewFromCardTest'
