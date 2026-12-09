@@ -50,6 +50,7 @@ jobs:
           node tests/Frontend/accommodation-gas-delivery.cjs
           node tests/Frontend/accommodation-pre-tenancy-citizenship.cjs
           node tests/Frontend/accommodation-viewing-booking.cjs
+          node tests/Frontend/accommodation-calendar.cjs
           node tests/Frontend/accommodation-exalt-email-templates.cjs
           node tests/Frontend/accommodation-onboarding.cjs
           node tests/Frontend/accommodation-move-out.cjs
