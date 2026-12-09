@@ -6,6 +6,7 @@ use App\Models\Lead;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Attachment;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
@@ -26,7 +27,7 @@ class DocumentReadyNotification extends Mailable implements ShouldQueue
     public string $nounTitle; // "Proposal"  | "Agreement"
     public bool $documentOnly = false;
 
-    public function __construct(public Lead $lead, string $kind = 'agreement', ?string $documentUrl = null)
+    public function __construct(public Lead $lead, string $kind = 'agreement', ?string $documentUrl = null, public array $agreementFiles = [])
     {
         $kind             = in_array($kind, ['proposal', 'agreement'], true) ? $kind : 'agreement';
         $this->trackUrl   = $documentUrl ?? rtrim(config('app.url'), '/') . '/track/' . $lead->tracking_code;
@@ -41,6 +42,11 @@ class DocumentReadyNotification extends Mailable implements ShouldQueue
         return new Envelope(
             subject: "Your {$this->nounTitle} is ready — EP",
         );
+    }
+
+    public function attachments(): array
+    {
+        return array_map(fn ($file) => Attachment::fromStorageDisk('local', $file['path'])->as($file['name']), $this->agreementFiles);
     }
 
     public function content(): Content

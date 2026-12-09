@@ -814,6 +814,8 @@ function NoteComposer({ value, onChange, onSubmit, onCancel, placeholder, small 
 // variant the doc was generated with.
 function variantToTypeKey(doc) {
     if (doc.checklist_key === 'agree.engagement_english') {
+        if (doc.variant === 'engagement-english-onshore') return 'english_onshore';
+        if (doc.variant === 'engagement-english-onshore-1000') return 'english_onshore_1000';
         if (doc.variant === 'engagement-english-offshore-1000') return 'english_offshore_1000';
         return doc.variant === 'engagement-english-offshore' ? 'english_offshore' : 'english_engagement';
     }
@@ -936,7 +938,7 @@ function DocumentsTable({ rows, portalBase, fmtSize, fmtDate, onNotify, onEdit }
                         </div>
                     )}
                     {g.rows.map((lead) => (
-                        <DocumentRow key={lead.id} lead={lead} portalBase={portalBase} fmtSize={fmtSize} fmtDate={fmtDate} onNotify={onNotify} onEdit={onEdit} />
+                        <DocumentRow key={lead.row_key ?? lead.id} lead={lead} portalBase={portalBase} fmtSize={fmtSize} fmtDate={fmtDate} onNotify={onNotify} onEdit={onEdit} />
                     ))}
                 </div>
             )))}
@@ -1063,7 +1065,7 @@ function DocumentRow({ lead, portalBase, fmtSize, fmtDate, onNotify, onEdit }) {
                             </div>
 
                             {/* Actions */}
-                            {pending && <ApprovalReviewLink leadId={lead.id} kind="consultancy" status="pending" />}
+                            {pending && <ApprovalReviewLink leadId={lead.id} kind="consultancy" status={doc.verification_status} reviewKey={doc.review_key} />}
                             <div className="md:w-[32px] shrink-0 md:text-right">
                                 <DocumentRowActions doc={doc} lead={lead} onNotify={onNotify} onEdit={onEdit} pending={pending} />
                             </div>
@@ -1149,7 +1151,7 @@ function DocumentRowActions({ doc, lead, onNotify, onEdit, pending = false }) {
                 <div className="absolute right-0 top-full mt-1 w-52 bg-white rounded-xl shadow-xl ring-1 ring-black/5 py-1.5 z-30 text-[12px]">
                     {/* Pending verification has no file yet — only the review action. */}
                     <Link
-                        href="/consultancy-verification"
+                        href={`/consultancy-verification?lead_id=${lead.id}${doc.review_key ? `&review=${encodeURIComponent(doc.review_key)}` : ''}`}
                         onClick={() => setOpen(false)}
                         className="flex items-center gap-2.5 px-3 py-2 text-gray-700 hover:bg-gray-50 hover:text-indigo-700 transition-colors"
                     >
@@ -1457,7 +1459,7 @@ function documentCategory(type) {
             border: 'border-violet-200',
         };
     }
-    if (type === 'english_engagement' || type === 'english_offshore' || type === 'english_offshore_1000') {
+    if (type?.startsWith('english_')) {
         return {
             label: 'English',
             chip: 'bg-sky-100 text-sky-700 ring-1 ring-sky-200',
@@ -1754,6 +1756,9 @@ const DOC_TYPES = [
     { value: 'english_engagement',                label: 'Offshore - Philippines',                         category: 'english',     hint: 'English Engagement Agreement (PTE prep + exam) — Php. Editable English Review + PTE Exam fees.', backendType: 'english_engagement', englishFee: true, hasPte: true, defaultEnglishFee: 14500, defaultPteFee: 240, currency: 'php' },
     { value: 'english_offshore',                  label: 'Offshore - English',                             category: 'english',     hint: 'English Proficiency Test (IELTS/PTE) Review Agreement — NZD. Editable package fee.', backendType: 'english_offshore', englishFee: true, defaultEnglishFee: 550, currency: 'nzd' },
     { value: 'english_offshore_1000',             label: 'Offshore - English ($1000)',                     category: 'english',     hint: 'IELTS/PTE Review — NZD $1,000 package (20h coaching + unlimited mock + PTE exam fee). Editable.', backendType: 'english_offshore_1000', englishFee: true, defaultEnglishFee: 1000, currency: 'nzd' },
+
+    { value: 'english_onshore',                  label: 'Onshore - English',                             category: 'english',     hint: 'English Proficiency Test (IELTS/PTE) Review Agreement — NZD. Editable package fee.', backendType: 'english_onshore', englishFee: true, defaultEnglishFee: 550, currency: 'nzd' },
+    { value: 'english_onshore_1000',             label: 'Onshore - English ($1000)',                     category: 'english',     hint: 'IELTS/PTE Review — NZD $1,000 package (20h coaching + unlimited mock + PTE exam fee). Editable.', backendType: 'english_onshore_1000', englishFee: true, defaultEnglishFee: 1000, currency: 'nzd' },
 
     { value: 'consultancy_onshore',               label: 'Onshore Engagement (free)',                      category: 'onshore',     hint: 'Applicant already in NZ. Education engagement — FREE OF CHARGE (no consultancy fees). Refers to a Licensed Immigration Adviser.', backendType: 'consultancy_onshore', free: true },
 
@@ -2077,7 +2082,7 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
 
     // Consultancy = has a fee/bank panel (excludes the free onshore engagement).
     const isConsultancyType = CONSULTANCY_TYPES.has(type);
-    const isEnglishType = type === 'english_engagement' || type === 'english_offshore' || type === 'english_offshore_1000';
+    const isEnglishType = Boolean(typeMeta?.englishFee);
     // Any agreement whose generate endpoint self-emails the client (all
     // consultancy scenarios + onshore + offshore) — so the modal skips the
     // second notify POST for these.
