@@ -16,6 +16,7 @@ use App\Services\Reports\ReportPeriod;
 use App\Support\CaseRecordAccess;
 use App\Support\LeadAccess;
 use App\Support\LeadDiscussionAccess;
+use App\Support\VisaIntakeDraft;
 use App\Traits\BuildsLeadRow;
 use App\Traits\CreatesDashboardLead;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -1487,7 +1488,7 @@ class LeadController extends Controller
         // Unified Activity log — every source touchpoint AND every field/
         // stage update merged into one chronological feed. Replaces the
         // separate History tab + Sources panel.
-        $activity = $this->buildActivityFeed($lead, $history);
+        $activity = $this->buildActivityFeed($lead, $history, $portalBase === '/portal/education');
 
         // Stage timeline — distinct entries per pipeline stage the lead has
         // moved through, with entered/exited timestamps for the Journey panel.
@@ -2052,12 +2053,12 @@ class LeadController extends Controller
      * AND the audit-log entries (field/stage updates) into one
      * chronological feed for the Activity log tab.
      */
-    private function buildActivityFeed(Lead $lead, $history): array
+    private function buildActivityFeed(Lead $lead, $history, bool $foldStudentDraftSaves): array
     {
         $items = collect();
 
         // 1. Source touchpoints — origin + bookings + event + resubmits.
-        foreach ($this->collectSources($lead) as $src) {
+        foreach ($this->collectSources($lead, $foldStudentDraftSaves) as $src) {
             $items->push([
                 'kind' => 'source.'.$src['kind'],
                 'title' => $src['label'],
@@ -2160,7 +2161,7 @@ class LeadController extends Controller
      * Combines the initial intake, linked bookings, event registration,
      * and any later resubmit entries logged by LeadIntakeService.
      */
-    private function collectSources(Lead $lead): array
+    private function collectSources(Lead $lead, bool $foldStudentDraftSaves): array
     {
         $items = collect();
 
@@ -2199,20 +2200,37 @@ class LeadController extends Controller
             ])
             : null;
 
-        // 4. Resubmits — every other form they filled after the first.
-        \App\Models\ActivityLog::where('action', 'lead.resubmitted')
+        // The visa form autosaves one mutable draft. For Education's overview,
+        // show the latest routine save and keep entries that filled profile fields.
+        $latestStudentDraft = null;
+        $resubmissions = \App\Models\ActivityLog::where('action', 'lead.resubmitted')
             ->where('properties->subject_id', $lead->id)
-            ->orderBy('created_at')
-            ->get()
-            ->each(fn ($a) => $items->push([
+            ->orderBy('created_at')->orderBy('id')
+            ->get();
+
+        foreach ($resubmissions as $log) {
+            $source = $log->properties['form_type'] ?? null;
+            $backfilled = $log->properties['backfilled'] ?? [];
+            $entry = [
                 'kind' => 'resubmit',
-                'label' => data_get($a->properties, 'form_type') ?: 'Resubmitted',
+                'label' => $source ?: 'Resubmitted',
                 'reference' => null,
-                'date' => optional($a->created_at)->toIso8601String(),
-                'detail' => count(data_get($a->properties, 'backfilled', [])) > 0
-                    ? 'Backfilled: '.implode(', ', data_get($a->properties, 'backfilled', []))
-                    : null,
-            ]));
+                'date' => $log->created_at?->toIso8601String(),
+                'detail' => $backfilled ? 'Backfilled: '.implode(', ', $backfilled) : null,
+            ];
+
+            if ($foldStudentDraftSaves && $source === VisaIntakeDraft::SOURCES['student'] && $backfilled === []) {
+                $latestStudentDraft = [...$entry, 'label' => 'Student visa draft saved'];
+
+                continue;
+            }
+
+            $items->push($entry);
+        }
+
+        if ($latestStudentDraft !== null) {
+            $items->push($latestStudentDraft);
+        }
 
         return $items->sortBy('date')->values()->all();
     }
