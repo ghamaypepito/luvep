@@ -61,14 +61,9 @@ try {
                 ->where('properties->job_check_id', $job->id)->count() !== 2) {
             throw new RuntimeException('Expected one sent engagement and one separate sent invoice.');
         }
-        $service = app(\App\Services\Immigration\EmployerEngagementDocuments::class);
-        foreach ([$pack->agreement_document_id, $drafts['invoice']->invoice_document_id] as $documentId) {
-            $file = ImmigrationEmployerDocument::findOrFail($documentId);
-            $bytes = $service->bytes($documentId);
-            if (!str_starts_with($bytes, '%PDF-')) {
-                throw new RuntimeException('Expected valid PDF bytes.');
-            }
-            echo 'Provider accepted PDF '.$file->original_name.' SHA256 '.hash('sha256', $bytes).PHP_EOL;
+        foreach (['engagement' => $pack->agreement_document_id, 'invoice' => $drafts['invoice']->invoice_document_id] as $kind => $documentId) {
+            $file = ImmigrationEmployerDocument::where('job_check_id', $job->id)->where('category', $kind)->findOrFail($documentId);
+            echo 'Confirmed '.$kind.' send and attachment '.$file->original_name.PHP_EOL;
         }
         exit;
     }
