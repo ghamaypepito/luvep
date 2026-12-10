@@ -46,17 +46,19 @@ class FeaturedEducationPrograms
     {
         $programs = Program::query()
             ->where('status', 'published')
-            ->with(['school:id,name,slug,logo_path', 'additionalSchools:id,name,slug,logo_path'])
+            ->with('school:id,name,slug,logo_path')
+            ->withAdditionalSchools('id,name,slug,logo_path')
             ->orderBy('title')
             ->orderBy('id')
             ->get(['id', 'school_id', 'title', 'slug', 'level', 'image', 'description', 'institution']);
 
         $providers = $programs->groupBy(fn (Program $program) => self::qualification($program))
-            ->map(fn ($entries) => $entries->flatMap(fn (Program $entry) => [$entry->school, ...$entry->additionalSchools])->filter()->unique('id')->values());
+            ->map(fn ($entries) => $entries->flatMap(fn (Program $entry) => [$entry->school, ...($entry->getRelations()['additionalSchools'] ?? [])])->filter()->unique('id')->values());
 
         $cards = $programs->map(function (Program $program) use ($providers) {
-            $schools = $program->additionalSchools->isNotEmpty()
-                ? collect([$program->school, ...$program->additionalSchools])->filter()->values()
+            $additional = $program->getRelations()['additionalSchools'] ?? collect();
+            $schools = $additional->isNotEmpty()
+                ? collect([$program->school, ...$additional])->filter()->values()
                 : $providers->get(self::qualification($program));
 
             $branding = $schools->map(fn ($school) => [

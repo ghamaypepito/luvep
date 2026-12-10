@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Program;
 use App\Models\School;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Str;
@@ -10,9 +11,11 @@ class ProgramSchoolBranding
 {
     public static function apply(Collection $programs): Collection
     {
-        $programs->loadMissing('additionalSchools:id,name,slug,logo_path');
-        $logos = config('program-school-branding.logos');
-        $legacyPrograms = config('program-school-branding.legacy_programs');
+        if (Program::schoolOfferingsInstalled()) {
+            $programs->loadMissing('additionalSchools:id,name,slug,logo_path');
+        }
+        $logos = config('program-school-branding.logos', []);
+        $legacyPrograms = config('program-school-branding.legacy_programs', []);
 
         // Keep school records out of the public response. Only expose the name and logo URL.
         $schools = School::query()->get(['id', 'slug', 'name', 'logo_path']);
@@ -37,7 +40,7 @@ class ProgramSchoolBranding
             $brandingSlug = $school?->slug ?? ($institution === '' ? $legacySlug : null);
             $name = $school?->name ?? ($institution !== '' ? $institution : ($logos[$brandingSlug]['name'] ?? null));
             $logoUrl = self::logoUrl($school, $brandingSlug);
-            $offerings = $program->additionalSchools->map(fn (School $provider) => [
+            $offerings = collect($program->getRelations()['additionalSchools'] ?? [])->map(fn (School $provider) => [
                 'id' => $provider->id,
                 'name' => $provider->name,
                 'logo_url' => self::logoUrl($provider),

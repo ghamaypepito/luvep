@@ -3,9 +3,11 @@
 namespace App\Models;
 
 use App\Traits\LogsActivity;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 class Program extends Model
@@ -62,6 +64,17 @@ class Program extends Model
     public function school(): BelongsTo
     {
         return $this->belongsTo(School::class);
+    }
+
+    public static function schoolOfferingsInstalled(): bool
+    {
+        return Schema::hasTable('program_school_offerings');
+    }
+
+    public function scopeWithAdditionalSchools(Builder $query, string $columns = 'id,name'): Builder
+    {
+        // Deployment can serve the new code before its additive migration has run.
+        return $query->when(self::schoolOfferingsInstalled(), fn (Builder $query) => $query->with('additionalSchools:'.$columns));
     }
 
     public function additionalSchools(): BelongsToMany
