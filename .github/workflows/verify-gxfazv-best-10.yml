@@ -17,6 +17,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps chromium
+      - name: Wait for the final staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 48445010168 --repo ghamaypepito/luvep --exit-status --interval 10
       - name: Wait for staging assets
         run: |
           for i in $(seq 1 45); do
