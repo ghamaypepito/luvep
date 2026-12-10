@@ -38,6 +38,7 @@ export default function PreTenancyFormDetail({ form }) {
                 <p className="mt-1 text-sm text-gray-500">
                     <span className="font-mono text-xs">{form.reference}</span> · Submitted {fmt(form.submitted_at)}
                 </p>
+                {form.renewalMoveOutId && <Link href={`/portal/accommodation/move-out/${form.renewalMoveOutId}`} className="mt-2 inline-block text-sm font-semibold text-[#1F5A8B] underline">View tenant renewal</Link>}
             </div>
 
             <Block title="Applicant">

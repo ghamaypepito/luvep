@@ -20,6 +20,7 @@ class AgreementBuilder
     public function clients(): Collection
     {
         $general = PreTenancyForm::query()
+            ->whereNull('renewal_move_out_id')
             ->whereNotNull('submitted_at')
             ->latest('submitted_at')
             ->get()
@@ -61,7 +62,7 @@ class AgreementBuilder
     public function resolve(string $source, int $id): ?array
     {
         if ($source === 'general') {
-            $f = PreTenancyForm::find($id);
+            $f = PreTenancyForm::whereNull('renewal_move_out_id')->find($id);
 
             return $f ? [
                 'data' => $f->data ?? [],
