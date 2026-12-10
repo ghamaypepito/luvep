@@ -213,4 +213,90 @@ class ProgramControllerTest extends TestCase
             ->where('program.id', $program->id)
         );
     }
+    public function test_additional_schools_round_trip_and_publish_their_own_data(): void
+    {
+        $main = School::create(['name' => 'Main institute', 'logo_path' => 'schools/main.webp']);
+        $second = School::create(['name' => 'Second institute', 'logo_path' => 'schools/second.webp']);
+        $third = School::create(['name' => 'Third institute']);
+        $this->actingAs($this->admin());
+
+        $payload = $this->payload([
+            'school_id' => $main->id,
+            'tuition_fees' => [['label' => 'Year 1', 'amount' => 18900, 'notes' => 'Full-time']],
+            'school_offerings' => json_encode([
+                ['school_id' => $second->id, 'tuition_fee' => '22300.50', 'intake_months' => 'April, October'],
+                ['school_id' => $third->id, 'tuition_fee' => null, 'intake_months' => null],
+            ], JSON_THROW_ON_ERROR),
+        ]);
+        $this->post('/admin/programs', $payload)->assertRedirect()->assertSessionHasNoErrors();
+        $program = Program::firstOrFail();
+
+        $this->get('/admin/programs')->assertInertia(fn ($page) => $page
+            ->where('programs.0.school_id', $main->id)
+            ->where('programs.0.additional_schools.0.id', $second->id)
+            ->where('programs.0.additional_schools.0.pivot.intake_months', 'April, October')
+            ->where('programs.0.additional_schools.1.id', $third->id)->etc());
+
+        $this->get('/programs-levels')->assertInertia(fn ($page) => $page
+            ->has('programs.0.school_offerings', 3)
+            ->where('programs.0.school_offerings.0.logo_url', $main->logo_url)
+            ->where('programs.0.school_offerings.1.logo_url', $second->logo_url)
+            ->where('programs.0.school_offerings.2.name', $third->name)
+            ->where('programs.0.school_offerings.2.logo_url', null)
+            ->missing('programs.0.additional_schools')->etc());
+
+        $this->get('/program-details/'.$program->slug)->assertInertia(fn ($page) => $page
+            ->where('program.tuition_fees.0.amount', 18900)
+            ->where('program.school_offerings.0.intake_months', 'February, July')
+            ->where('program.school_offerings.1.name', $second->name)
+            ->where('program.school_offerings.1.tuition_fee', fn ($fee) => (float) $fee === 22300.50)
+            ->where('program.school_offerings.1.intake_months', 'April, October')->etc());
+
+        AppModelsSetting::set(AppServicesFeaturedEducationPrograms::SETTING, [$program->id], 'json');
+        $this->get('/education-journey')->assertInertia(fn ($page) => $page
+            ->has('featuredPrograms.0.schools', 3)
+            ->where('featuredPrograms.0.schools.1.logo_url', $second->logo_url)
+            ->where('featuredPrograms.0.schools.2.name', $third->name)->etc());
+
+        $url = '/admin/programs/'.$program->id;
+        $required = $program->only(['title', 'category', 'level', 'status']);
+        $this->post($url, $required + ['description' => 'Edit only the description'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertCount(2, $program->additionalSchools()->get());
+
+        $this->post($url, $required + ['school_offerings' => json_encode([
+            ['school_id' => $second->id, 'tuition_fee' => '21500.00', 'intake_months' => 'May'],
+        ], JSON_THROW_ON_ERROR)])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertCount(1, $program->additionalSchools()->get());
+        $this->assertEquals(21500, $program->additionalSchools()->firstOrFail()->pivot->tuition_fee);
+
+        $this->post($url, $required + ['school_offerings' => '[]'])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertFalse($program->additionalSchools()->exists());
+        $this->assertSame($main->id, $program->fresh()->school_id);
+        $this->assertSame(18900, $program->fresh()->tuition_fees[0]['amount']);
+        $this->assertSame('February, July', $program->fresh()->intake_months);
+    }
+
+    public function test_additional_school_validation_rejects_duplicates_and_invalid_amounts(): void
+    {
+        $first = School::create(['name' => 'First school']);
+        $second = School::create(['name' => 'Second school']);
+        $this->actingAs($this->admin());
+
+        foreach ([
+            [[['school_id' => $first->id]], 'school_offerings'],
+            [[['school_id' => $second->id], ['school_id' => (string) $second->id]], 'school_offerings.0.school_id'],
+            [[['school_id' => $second->id, 'tuition_fee' => '-1.00']], 'school_offerings.0.tuition_fee'],
+            [[['school_id' => $second->id, 'tuition_fee' => '15.003']], 'school_offerings.0.tuition_fee'],
+            [[['school_id' => 999999]], 'school_offerings.0.school_id'],
+        ] as [$offerings, $error]) {
+            $this->post('/admin/programs', $this->payload([
+                'school_id' => $first->id,
+                'school_offerings' => json_encode($offerings, JSON_THROW_ON_ERROR),
+            ]))->assertSessionHasErrors($error);
+        }
+
+        $this->assertDatabaseCount('programs', 0);
+    }
+
 }

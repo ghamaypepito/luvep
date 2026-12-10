@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Traits\LogsActivity;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Str;
 
 class Program extends Model
@@ -61,6 +62,13 @@ class Program extends Model
     public function school(): BelongsTo
     {
         return $this->belongsTo(School::class);
+    }
+
+    public function additionalSchools(): BelongsToMany
+    {
+        return $this->belongsToMany(School::class, 'program_school_offerings')
+            ->withPivot('tuition_fee', 'intake_months', 'position')
+            ->orderByPivot('position');
     }
 
     /**

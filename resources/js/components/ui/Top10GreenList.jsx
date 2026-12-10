@@ -139,6 +139,7 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
         return {
             ...p,
             image: hit?.image_url || FALLBACKS[i % FALLBACKS.length],
+            schools: hit?.schools,
             href: hit?.slug ? `/program-details/${hit.slug}` : "/programs-levels",
         };
     });
@@ -223,7 +224,7 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
                                                 </p>
 
                                                 {program.schools?.length > 0 && (
-                                                    <ul aria-label="Offering schools" className="mb-4 flex items-center gap-1.5 overflow-x-auto">
+                                                    <ul aria-label="Offering schools" className="mb-4 flex flex-wrap items-center gap-1.5">
                                                         {program.schools.map(school => (
                                                             <li key={school.id} className="shrink-0"><SchoolMark key={school.logo_url} school={school} /></li>
                                                         ))}

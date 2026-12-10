@@ -10,6 +10,7 @@ class ProgramSchoolBranding
 {
     public static function apply(Collection $programs): Collection
     {
+        $programs->loadMissing('additionalSchools:id,name,slug,logo_path');
         $logos = config('program-school-branding.logos');
         $legacyPrograms = config('program-school-branding.legacy_programs');
 
@@ -33,11 +34,42 @@ class ProgramSchoolBranding
                 $school = $schoolsBySlug->get($legacySlug);
             }
 
-            $logo = $logos[$school?->slug ?? ($institution === '' ? $legacySlug : '')] ?? null;
-            $program->setAttribute('school_name', $school?->name ?? ($institution !== '' ? $institution : ($logo['name'] ?? null)));
-            $program->setAttribute('school_logo_url', $school?->logo_url ?? ($logo ? asset('images/school-logos/'.$logo['file']) : null));
+            $brandingSlug = $school?->slug ?? ($institution === '' ? $legacySlug : null);
+            $name = $school?->name ?? ($institution !== '' ? $institution : ($logos[$brandingSlug]['name'] ?? null));
+            $logoUrl = self::logoUrl($school, $brandingSlug);
+            $offerings = $program->additionalSchools->map(fn (School $provider) => [
+                'id' => $provider->id,
+                'name' => $provider->name,
+                'logo_url' => self::logoUrl($provider),
+                'tuition_fee' => $provider->pivot->tuition_fee,
+                'intake_months' => $provider->pivot->intake_months,
+                'primary' => false,
+            ]);
+
+            if ($name !== null) {
+                $offerings->prepend([
+                    'id' => $school?->id,
+                    'name' => $name,
+                    'logo_url' => $logoUrl,
+                    'intake_months' => $program->intake_months,
+                    'primary' => true,
+                ]);
+            }
+
+            $program->setAttribute('school_name', $name);
+            $program->setAttribute('school_logo_url', $logoUrl);
+            $program->setAttribute('school_offerings', $offerings->values()->all());
+            $program->unsetRelation('additionalSchools');
         }
 
         return $programs;
+    }
+
+    public static function logoUrl(?School $school, ?string $slug = null): ?string
+    {
+        $logos = config('program-school-branding.logos');
+        $logo = $logos[$school?->slug ?? $slug] ?? null;
+
+        return $school?->logo_url ?? ($logo ? asset('images/school-logos/'.$logo['file']) : null);
     }
 }
