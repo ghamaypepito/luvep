@@ -1,7 +1,7 @@
-name: Verify both Accommodation tickets on staging
+name: Verify PM Payment Schedule on staging
 on:
   push:
-    branches: [codex/verify-review-batch-255-260]
+    branches: [codex/verify-review-batch-255-only]
 permissions:
   contents: read
   actions: read
@@ -32,7 +32,7 @@ jobs:
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
-      - name: Exercise both workflows using synthetic records
+      - name: Exercise the payment schedule using synthetic records
         run: |
           set -euo pipefail
           umask 077

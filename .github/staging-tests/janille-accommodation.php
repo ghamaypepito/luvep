@@ -26,6 +26,8 @@ try {
             $user->forceFill(['is_active' => false, 'remember_token' => null, 'password' => Str::random(56)])->saveQuietly();
             DB::table('sessions')->where('user_id', $user->id)->delete();
         }
+        Property::where('code', 'QAJ48531993473-1')->where('name', 'Staging Test Property')
+            ->update(['is_active' => false]);
         foreach ($properties()->get() as $property) {
             foreach ($property->healthyHomesDocuments()->pluck('path') as $path) {
                 if (!str_starts_with($path, "properties/{$property->id}/healthy-homes/")) exit(1);
