@@ -18,9 +18,7 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
  * PENDING; a reviewer confirms / edits each fee line-item, adds internal notes,
  * then Verify → Approve. Only on approval is the client emailed the agreement.
  *
- * State lives on the lead in a single JSON column `consultancy_review`: the
- * workflow envelope PLUS the per fee-item meta under `items` (amount / status /
- * note thread). One column, because the wide `leads` row can't take a second.
+ * Each review retains its own fee snapshot, notes and issued document.
  */
 class ConsultancyVerificationController extends Controller
 {
@@ -28,25 +26,37 @@ class ConsultancyVerificationController extends Controller
 
     public function index(Request $request)
     {
-        $data = $request->validate(['lead_id' => 'nullable|integer|min:1']);
-        $selectedLead = isset($data['lead_id']) ? Lead::whereNotNull('consultancy_review')->findOrFail($data['lead_id']) : null;
+        $data = $request->validate(['lead_id' => 'nullable|integer|min:1', 'review' => 'nullable|string|max:36']);
+        $selectedLead = isset($data['lead_id']) ? Lead::findOrFail($data['lead_id']) : null;
+        $selectedKey = $data['review'] ?? null;
+        abort_if($selectedKey && (! $selectedLead || ! ConsultancyReviewService::findReview($selectedLead, $selectedKey)), 404);
+
         $todayStart = now()->startOfDay()->toIso8601String();
         $leads = Lead::query()
-            ->whereNotNull('consultancy_review')
-            ->when($selectedLead, fn ($q) => $q->whereKey($selectedLead->id))
-            ->when(! $selectedLead, fn ($query) => $query->where(function ($q) use ($todayStart) {
-                $q->whereIn('consultancy_review->status', ['pending', 'verified'])
+            ->when($selectedLead, fn ($query) => $query->whereKey($selectedLead->id))
+            ->when(! $selectedLead, fn ($query) => $query->where(function ($query) use ($todayStart) {
+                $query->whereIn('consultancy_review->status', ['pending', 'verified'])
                     ->orWhere('consultancy_review->approved_at', '>=', $todayStart)
-                    ->orWhere('consultancy_review->verified_at', '>=', $todayStart);
+                    ->orWhere('consultancy_review->verified_at', '>=', $todayStart)
+                    ->orWhereHas('additionalConsultancyReviews', fn ($reviews) => $reviews
+                        ->whereIn('review->status', ['pending', 'verified'])
+                        ->orWhere('review->approved_at', '>=', $todayStart)
+                        ->orWhere('review->verified_at', '>=', $todayStart));
             }))
             ->orderByDesc('updated_at')
             ->limit(300)
-            ->with(['documents' => fn ($q) => $q->whereIn('checklist_key', ['agree.consultancy', 'agree.engagement_english'])
-                ->where('source', 'generated')->latest()])
+            ->with(['additionalConsultancyReviews', 'documents' => fn ($q) => $q->whereIn('checklist_key', ['agree.consultancy', 'agree.engagement_english'])
+                ->where('source', 'generated')])
             ->get();
 
-        $userIds = $leads->flatMap(function (Lead $l) {
-            $r = is_array($l->consultancy_review) ? $l->consultancy_review : [];
+        $entries = $leads->flatMap(fn (Lead $lead) => ConsultancyReviewService::reviews($lead)
+            ->filter(fn ($review) => $selectedLead || in_array($review['status'] ?? null, ['pending', 'verified'], true)
+                || ($review['approved_at'] ?? '') >= $todayStart || ($review['verified_at'] ?? '') >= $todayStart)
+            ->map(fn ($review) => ['lead' => $lead, 'review' => $review]))
+            ->sortByDesc(fn ($entry) => $entry['review']['submitted_at'] ?? '');
+
+        $userIds = $entries->flatMap(function (array $entry) {
+            $r = $entry['review'];
 
             return [$r['submitted_by'] ?? null, $r['verified_by'] ?? null, $r['approved_by'] ?? null, $r['default_approver_id'] ?? null];
         })->filter()->unique()->values();
@@ -56,8 +66,9 @@ class ConsultancyVerificationController extends Controller
 
         $defaultApprover = ConsultancyReviewService::defaultApprover();
         $isAuthorizedApprover = $request->user()->is_active && $request->user()->isAdmin();
-        $rows = $leads->map(function (Lead $l) use ($userNames, &$counts, $defaultApprover, $isAuthorizedApprover) {
-            $review = is_array($l->consultancy_review) ? $l->consultancy_review : [];
+        $rows = $entries->map(function (array $entry) use ($userNames, &$counts, $defaultApprover, $isAuthorizedApprover) {
+            ['lead' => $l, 'review' => $review] = $entry;
+            $reviewKey = ConsultancyReviewService::key($review);
             $meta = is_array($review['items'] ?? null) ? $review['items'] : [];
             $status = $review['status'] ?? 'pending';
             $educationConsultancy = ConsultancyReviewService::isEducationConsultancy($review['scenario'] ?? null);
@@ -107,7 +118,7 @@ class ConsultancyVerificationController extends Controller
 
             // The generated agreement PDF the reviewer opens to verify. Staff
             // download route (re-checks ownership); ?inline=1 renders in-tab.
-            $doc = $l->documents->first();
+            $doc = $l->documents->find($review['document_id'] ?? $review['source_document_id'] ?? 0);
             $document = $doc ? [
                 'id' => $doc->id,
                 'name' => $doc->original_name ?: 'Consultancy Agreement.pdf',
@@ -118,9 +129,12 @@ class ConsultancyVerificationController extends Controller
 
             return [
                 'id' => $l->id,
+                'review_key' => $reviewKey,
                 'delete_token' => $this->canDeleteDraft($review) ? hash('sha256', json_encode($review, JSON_THROW_ON_ERROR)) : null,
                 'document' => $document,
-                'preview_url' => "/consultancy-verification/{$l->id}/preview",
+                'preview_url' => $status === 'approved' && $document
+                    ? $document['view_url']
+                    : "/consultancy-verification/{$l->id}/preview?review={$reviewKey}",
                 'lead_id' => $l->lead_id,
                 'name' => trim("{$l->first_name} {$l->last_name}") ?: '—',
                 'initials' => $this->initials("{$l->first_name} {$l->last_name}"),
@@ -156,6 +170,7 @@ class ConsultancyVerificationController extends Controller
         return inertia($component, [
             'proposals' => $rows,
             'selectedLeadId' => $selectedLead?->id,
+            'selectedReviewKey' => $selectedKey,
             'counts' => $counts,
             'leadBase' => $isEducation ? '/portal/education' : '/admin',
         ]);
@@ -168,7 +183,7 @@ class ConsultancyVerificationController extends Controller
      */
     public function preview(Request $request, Lead $lead, \App\Services\AgreementGenerator $generator)
     {
-        $review = is_array($lead->consultancy_review) ? $lead->consultancy_review : [];
+        $review = $this->selectedReview($request, $lead);
         abort_if(empty($review), 404, 'No consultancy agreement to preview.');
 
         [$view, $payload] = \App\Services\ConsultancyReviewService::previewPayload(
@@ -187,7 +202,8 @@ class ConsultancyVerificationController extends Controller
     /** Partial per fee-item patch: edit the amount, set the status, or set the note. */
     public function updateMeta(Request $request, Lead $lead)
     {
-        $this->guardUnderReview($lead);
+        $original = $this->selectedReview($request, $lead);
+        $this->guardUnderReview($original);
 
         $validated = $request->validate([
             'meta' => 'nullable|array',
@@ -199,7 +215,7 @@ class ConsultancyVerificationController extends Controller
             'review_note' => 'nullable|string|max:2000',
         ]);
 
-        $review = is_array($lead->consultancy_review) ? $lead->consultancy_review : [];
+        $review = $original;
         $meta = is_array($review['items'] ?? null) ? $review['items'] : [];
         $keys = array_keys($meta);
 
@@ -227,7 +243,7 @@ class ConsultancyVerificationController extends Controller
         }
 
         $review['items'] = $meta;
-        $this->saveReview($lead, $review);
+        $this->saveReview($lead, $original, $review);
 
         return back()->with('success', 'Updated.');
     }
@@ -235,7 +251,8 @@ class ConsultancyVerificationController extends Controller
     /** Bounce the consultancy agreement back to the submitter with a note. */
     public function requestChanges(Request $request, Lead $lead)
     {
-        $this->guardUnderReview($lead);
+        $original = $this->selectedReview($request, $lead);
+        $this->guardUnderReview($original);
 
         $validated = $request->validate([
             'message' => 'nullable|string|max:2000',
@@ -243,7 +260,7 @@ class ConsultancyVerificationController extends Controller
             'item_keys.*' => 'string',
         ]);
 
-        $review = is_array($lead->consultancy_review) ? $lead->consultancy_review : [];
+        $review = $original;
         $meta = is_array($review['items'] ?? null) ? $review['items'] : [];
         $flagged = array_values(array_intersect($validated['item_keys'] ?? [], array_keys($meta)));
 
@@ -268,7 +285,7 @@ class ConsultancyVerificationController extends Controller
         }
 
         $review['items'] = $meta;
-        $this->saveReview($lead, $review);
+        $this->saveReview($lead, $original, $review);
 
         return back()->with('success', 'Changes requested — the submitter has been flagged.');
     }
@@ -276,14 +293,15 @@ class ConsultancyVerificationController extends Controller
     /** Step 1 — mark a pending agreement as verified. */
     public function verify(Request $request, Lead $lead)
     {
-        $review = is_array($lead->consultancy_review) ? $lead->consultancy_review : [];
+        $original = $this->selectedReview($request, $lead);
+        $review = $original;
         abort_unless(($review['status'] ?? null) === 'pending', 422, 'This agreement is not awaiting verification.');
 
         $review['status'] = 'verified';
         $review['verified_at'] = now()->toIso8601String();
         $review['verified_by'] = $request->user()->id;
         unset($review['changes_requested']);
-        $this->saveReview($lead, $review);
+        $this->saveReview($lead, $original, $review);
 
         return back()->with('success', 'Agreement verified — approve it to send to the client.');
     }
@@ -295,12 +313,13 @@ class ConsultancyVerificationController extends Controller
      */
     public function draft(Request $request, Lead $lead)
     {
-        $review = is_array($lead->consultancy_review) ? $lead->consultancy_review : [];
+        $original = $this->selectedReview($request, $lead);
+        $review = $original;
         abort_unless(in_array($review['status'] ?? null, ['pending', 'verified'], true), 422, 'This agreement is not under review.');
 
         $review['status'] = 'pending';
         unset($review['verified_at'], $review['verified_by'], $review['changes_requested']);
-        $this->saveReview($lead, $review);
+        $this->saveReview($lead, $original, $review);
 
         return back()->with('success', 'Saved as draft.');
     }
@@ -314,9 +333,9 @@ class ConsultancyVerificationController extends Controller
     public function deleteDraft(Request $request, Lead $lead)
     {
         $data = $request->validate(['delete_token' => 'required|string|size:64']);
-        DB::transaction(function () use ($lead, $data) {
+        DB::transaction(function () use ($request, $lead, $data) {
             $lead = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
-            $review = is_array($lead->consultancy_review) ? $lead->consultancy_review : [];
+            $review = $this->selectedReview($request, $lead);
             if (! $this->canDeleteDraft($review)) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['draft' => 'Only an unapproved draft can be deleted.']);
             }
@@ -327,7 +346,8 @@ class ConsultancyVerificationController extends Controller
                 'description' => 'Deleted draft agreement review', 'entity_type' => Lead::class,
                 'entity_id' => $lead->id, 'properties' => ['review' => $review],
             ]);
-            $lead->forceFill(['consultancy_review' => null])->saveOrFail();
+            ConsultancyReviewService::storeReview($lead, ConsultancyReviewService::key($review), null);
+            $lead->saveOrFail();
             $lead->recordStaffActivity('Deleted draft agreement review');
         });
 
@@ -346,9 +366,9 @@ class ConsultancyVerificationController extends Controller
         $issued = null;
 
         try {
-            $lead = DB::transaction(function () use ($lead, $sendEmail, $verifyAll, $approver, &$issued) {
+            [$lead, $review] = DB::transaction(function () use ($request, $lead, $sendEmail, $verifyAll, $approver, &$issued) {
                 $lead = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
-                $review = is_array($lead->consultancy_review) ? $lead->consultancy_review : [];
+                $review = $this->selectedReview($request, $lead);
                 abort_unless(in_array($review['status'] ?? null, ['pending', 'verified'], true), 422, 'This agreement cannot be approved.');
                 if (ConsultancyReviewService::isEducationConsultancy($review['scenario'] ?? null)) {
                     abort_unless($approver->is_active && $approver->isAdmin(), 403, 'An authorized admin must approve this agreement.');
@@ -383,15 +403,16 @@ class ConsultancyVerificationController extends Controller
                 $review['approved_by'] = $approver->id;
                 $review['emailed'] = $sendEmail;
                 unset($review['changes_requested']);
-                $lead->consultancy_review = $review;
+                $review['document_id'] = $issued->id;
+                ConsultancyReviewService::storeReview($lead, ConsultancyReviewService::key($review), $review);
                 if ($lead->status !== 'Consultancy Agreement Signed') {
                     $lead->status = 'Consultancy Agreement Sent';
                 }
                 $lead->saveOrFail();
 
-                return $lead;
+                return [$lead, $review];
             });
-        } catch (HttpExceptionInterface $error) {
+        } catch (HttpExceptionInterface|\Illuminate\Validation\ValidationException $error) {
             throw $error;
         } catch (\Throwable $error) {
             if ($issued?->file_path) {
@@ -402,7 +423,6 @@ class ConsultancyVerificationController extends Controller
             return back()->withErrors(['agreement' => 'Could not issue the agreement. Try again before sending it to the client.']);
         }
 
-        $review = $lead->consultancy_review;
         if ($sendEmail) {
             try {
                 // Fire the Education "Consultancy agreement approved" automation
@@ -412,7 +432,7 @@ class ConsultancyVerificationController extends Controller
                 $firedClient = app(\App\Services\EmailAutomationService::class)->fire('education.consultancy.approved', $lead->fresh(), array_merge([
                     'agreement_type' => $review['scenario_label'] ?? 'Consultancy Agreement',
                     'total_amount' => ConsultancyReviewService::totalAmount($review),
-                ], \App\Services\EnglishAgreementAccess::emailContext($issued)));
+                ], \App\Services\EnglishAgreementAccess::emailContext($issued)), ConsultancyReviewService::approvalAttachments($issued));
 
                 app(\App\Http\Controllers\LeadDocumentController::class)->sendConsultancyAgreementEmail($lead->fresh(), ! $firedClient, $issued);
             } catch (\Throwable $e) {
@@ -430,7 +450,7 @@ class ConsultancyVerificationController extends Controller
     public function addNote(Request $request, Lead $lead, string $item)
     {
         $data = $request->validate(['body' => 'required|string|max:2000', 'tag' => 'nullable|in:note,change_requested']);
-        $this->mutateItem($lead, $item, function (&$entry) use ($request, $data) {
+        $this->mutateItem($request, $lead, $item, function (&$entry) use ($request, $data) {
             $entry['notes'][] = $this->noteEntry($request->user(), $data['body'], $data['tag'] ?? 'note');
         });
 
@@ -440,7 +460,7 @@ class ConsultancyVerificationController extends Controller
     public function replyNote(Request $request, Lead $lead, string $item, string $noteId)
     {
         $data = $request->validate(['body' => 'required|string|max:2000']);
-        $this->mutateItem($lead, $item, function (&$entry) use ($request, $data, $noteId) {
+        $this->mutateItem($request, $lead, $item, function (&$entry) use ($request, $data, $noteId) {
             foreach ($entry['notes'] as &$n) {
                 if (($n['id'] ?? null) === $noteId) {
                     $u = $request->user();
@@ -461,7 +481,7 @@ class ConsultancyVerificationController extends Controller
 
     public function toggleActioned(Request $request, Lead $lead, string $item, string $noteId)
     {
-        $this->mutateItem($lead, $item, function (&$entry) use ($request, $noteId) {
+        $this->mutateItem($request, $lead, $item, function (&$entry) use ($request, $noteId) {
             foreach ($entry['notes'] as &$n) {
                 if (($n['id'] ?? null) === $noteId) {
                     $done = ! empty($n['actioned_at']);
@@ -476,27 +496,41 @@ class ConsultancyVerificationController extends Controller
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
-    private function saveReview(Lead $lead, array $review): void
+    private function selectedReview(Request $request, Lead $lead): array
     {
-        DB::transaction(function () use ($lead, $review) {
+        $key = $request->validate(['review' => 'nullable|string|max:36'])['review'] ?? null;
+        if ($key === null && $lead->additionalConsultancyReviews()->exists()) {
+            throw \Illuminate\Validation\ValidationException::withMessages(['review' => 'Open the specific agreement and try again.']);
+        }
+        $review = ConsultancyReviewService::findReview($lead, $key);
+        abort_if($key !== null && $review === null, 404);
+
+        return $review ?? [];
+    }
+
+    private function saveReview(Lead $lead, array $original, array $review): void
+    {
+        DB::transaction(function () use ($lead, $original, $review) {
             $current = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
-            if ($current->consultancy_review !== $lead->getOriginal('consultancy_review')) {
+            $key = ConsultancyReviewService::key($original);
+            if (ConsultancyReviewService::findReview($current, $key) !== $original) {
                 throw \Illuminate\Validation\ValidationException::withMessages(['review' => 'This review changed. Refresh before saving.']);
             }
-            $current->forceFill(['consultancy_review' => $review])->saveOrFail();
+            ConsultancyReviewService::storeReview($current, $key, $review);
+            $current->saveOrFail();
         });
     }
 
-    private function guardUnderReview(Lead $lead): void
+    private function guardUnderReview(array $review): void
     {
-        $review = is_array($lead->consultancy_review) ? $lead->consultancy_review : [];
         abort_unless(in_array($review['status'] ?? null, ['pending', 'verified'], true), 422, 'This agreement is not under review.');
     }
 
     /** Load an item entry, mutate it via the callback, and persist. 404s if unknown. */
-    private function mutateItem(Lead $lead, string $item, callable $fn): void
+    private function mutateItem(Request $request, Lead $lead, string $item, callable $fn): void
     {
-        $review = is_array($lead->consultancy_review) ? $lead->consultancy_review : [];
+        $original = $this->selectedReview($request, $lead);
+        $review = $original;
         $meta = is_array($review['items'] ?? null) ? $review['items'] : [];
         abort_unless(array_key_exists($item, $meta), 404, 'Unknown fee item.');
 
@@ -506,7 +540,7 @@ class ConsultancyVerificationController extends Controller
         $meta[$item] = $entry;
 
         $review['items'] = $meta;
-        $this->saveReview($lead, $review);
+        $this->saveReview($lead, $original, $review);
     }
 
     private function noteEntry(User $u, string $body, string $tag): array

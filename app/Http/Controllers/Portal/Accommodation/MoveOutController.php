@@ -48,6 +48,7 @@ class MoveOutController extends Controller
             'stage' => ['nullable', Rule::in(array_keys(AccommodationMoveOut::STAGES))],
             'assignee' => ['nullable', Rule::in(['mine', 'unassigned', 'Alaine', 'Janille'])],
             'view' => 'nullable|in:table,pipeline',
+            'renewals' => 'nullable|in:pending',
         ]);
         $owners = $this->owners();
         $assignee = $filters['assignee'] ?? null;
@@ -66,6 +67,9 @@ class MoveOutController extends Controller
         }
         if (filled($filters['stage'] ?? null)) {
             $query->where('stage', $filters['stage']);
+        }
+        if (($filters['renewals'] ?? null) === 'pending') {
+            $query->pendingRenewals();
         }
         if ($assignee === 'unassigned') {
             $query->whereNull('assignee_id');
@@ -157,8 +161,9 @@ class MoveOutController extends Controller
             'agreements' => $this->agreements($moveOut)->map(fn ($agreement) => ['id' => $agreement->id, 'name' => $agreement->typeLabel()]),
             'actions' => $moveOut->closed_at || ! $moveOut->tenant ? [] : $actions->filter(fn ($action) => match ($action) {
                 'renew' => $moveOut->decision !== 'renewal',
+                'resend_renewal' => $moveOut->decision === 'renewal' && ! $moveOut->renewal_form_id,
                 'confirm_move' => true,
-                'complete_renewal' => $moveOut->decision === 'renewal',
+                'complete_renewal' => $moveOut->decision === 'renewal' && (! $moveOut->renewal_token_hash || $moveOut->renewal_form_id),
                 'remind', 'inspect' => $moveOut->decision === 'move_out',
                 'resolve' => ! $done->contains('resolve') && (bool) ($events->firstWhere('action', 'feedback')?->details['work_needed'] ?? false),
                 'statement' => ! ($events->firstWhere('action', 'feedback')?->details['work_needed'] ?? false) || $done->contains('resolve'),
@@ -293,7 +298,7 @@ class MoveOutController extends Controller
         try {
             DB::transaction(function () use ($request, $moveOut, $workflow, $action, $data, &$stored) {
                 $record = AccommodationMoveOut::whereKey($moveOut->id)->lockForUpdate()->firstOrFail();
-                $workflow->apply($record, $action, $data, $request->user()->name, $stored);
+                $workflow->apply($record, $action, $data, $request->user()->name, $stored, $request->user()->id);
             });
         } catch (Throwable $error) {
             Storage::disk('tenant_private')->delete($stored);
@@ -321,6 +326,7 @@ class MoveOutController extends Controller
             'ends' => $record->agreement_ends_on->toDateString(), 'moveOut' => $record->move_out_on?->toDateString(),
             'stage' => $record->stage, 'assigneeId' => $record->assignee_id, 'decision' => $record->decision,
             'closed' => (bool) $record->closed_at,
+            'renewalFormId' => $record->renewal_form_id,
         ];
     }
 

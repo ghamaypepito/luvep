@@ -125,3 +125,9 @@ Schedule::command('accommodation:send-move-out-emails')
     ->dailyAt('09:00')
     ->timezone('Pacific/Auckland')
     ->withoutOverlapping();
+
+
+Schedule::command('education:course-completion-reminders')
+    ->dailyAt('09:00')
+    ->timezone('Pacific/Auckland')
+    ->withoutOverlapping();

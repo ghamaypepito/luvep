@@ -73,6 +73,34 @@ function Tile({ label, value, chip, caption, valueTone = 'text-gray-900' }) {
     );
 }
 
+function StudentLastContactTile({ contact }) {
+    if (!contact) {
+        return <Tile label="Last contact" value="No contact recorded" valueTone="text-gray-600" />;
+    }
+
+    const { at, days } = contact;
+    const bands = [
+        [28, 'bg-red-200 text-red-950'],
+        [21, 'bg-red-50 text-red-800'],
+        [14, 'bg-orange-200 text-orange-950'],
+        [7, 'bg-orange-50 text-orange-800'],
+        [0, 'bg-emerald-50 text-emerald-800'],
+    ];
+    const [, tone] = bands.find(([minimum]) => days >= minimum);
+    const date = new Date(at).toLocaleDateString('en-NZ', {
+        timeZone: 'Pacific/Auckland', day: 'numeric', month: 'short', year: 'numeric',
+    });
+
+    return (
+        <Tile
+            label="Last contact"
+            value={<time dateTime={at}>{date}</time>}
+            valueTone={`rounded px-1.5 py-0.5 ${tone}`}
+            caption={days === 0 ? 'Today' : `${days} ${days === 1 ? 'day' : 'days'} ago`}
+        />
+    );
+}
+
 /**
  * The five-tile bar: stage, owner, readiness, programs, last contact.
  *
@@ -135,13 +163,17 @@ export function LeadStatStrip({ overview, showShortlistNames = false }) {
                     caption={shortlistedPrograms.map((program) => program.title).join(', ') || 'none shortlisted yet'}
                 />
             )}
-            <Tile
-                label="Last contact"
-                value={lastContact?.label}
-                caption={lastContact
-                    ? `${fmtDateTime(lastContact.at)} · ${lastContact.replied ? 'replied' : 'no reply'}`
-                    : 'no messages sent yet'}
-            />
+            {Object.hasOwn(overview, 'student_last_contact') ? (
+                <StudentLastContactTile contact={overview.student_last_contact} />
+            ) : (
+                <Tile
+                    label="Last contact"
+                    value={lastContact?.label}
+                    caption={lastContact
+                        ? `${fmtDateTime(lastContact.at)} · ${lastContact.replied ? 'replied' : 'no reply'}`
+                        : 'no messages sent yet'}
+                />
+            )}
         </div>
         </div>
     );

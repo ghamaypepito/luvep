@@ -132,7 +132,7 @@ class Lead extends Model
      * dashboard + New Student modal. Stored on `english_assignee` /
      * `immigration_assignee`.
      */
-    public const ENGLISH_STAGE_ASSIGNEES = ['Paula', 'Frank', 'DIY'];
+    public const ENGLISH_STAGE_ASSIGNEES = ['Paula', 'Frank', 'DIY', 'Emma'];
 
     public const IMMIGRATION_STAGE_ASSIGNEES = ['Hendry', 'Tarun', 'Dev'];
 
@@ -232,6 +232,11 @@ class Lead extends Model
     }
 
     /** Consultancy-agreement verification status: pending | verified | approved | null. */
+    public function additionalConsultancyReviews(): HasMany
+    {
+        return $this->hasMany(AdditionalConsultancyReview::class);
+    }
+
     public function consultancyStatus(): ?string
     {
         $r = is_array($this->consultancy_review) ? $this->consultancy_review : [];

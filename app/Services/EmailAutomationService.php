@@ -47,12 +47,18 @@ class EmailAutomationService
         $this->dispatchEvent($eventKey, $lead, $context, [], false, $staffRecipients);
     }
 
-    private function dispatchEvent(string $eventKey, Lead $lead, array $context, array $attachments, bool $anyRecipient, ?array $staffRecipients = null): bool
+    public function fireStaffOnly(string $eventKey, Lead $lead, array $context): void
+    {
+        $this->dispatchEvent($eventKey, $lead, $context, [], false, staffOnly: true);
+    }
+
+    private function dispatchEvent(string $eventKey, Lead $lead, array $context, array $attachments, bool $anyRecipient, ?array $staffRecipients = null, bool $staffOnly = false): bool
     {
         $firedClient = false;
         try {
             $messages = EmailAutomationMessage::where('event_key', $eventKey)
                 ->where('enabled', true)
+                ->when($staffOnly, fn ($query) => $query->where('recipient', '!=', 'client'))
                 ->orderBy('sort_order')
                 ->get();
 

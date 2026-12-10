@@ -205,6 +205,62 @@ class CalendarTest extends TestCase
         $this->assertDatabaseHas('accommodation_calendar_events', ['title' => 'Team meeting']);
     }
 
+    public function test_timed_custom_event_keeps_nz_times_and_matches_either_linked_property(): void
+    {
+        $owner = $this->user();
+        $first = $this->property(['address' => '29 Vazey Way']);
+        $second = $this->property(['address' => '31 Vazey Way']);
+        $other = $this->property();
+        $path = '/portal/accommodation/calendar/events';
+        $this->actingAs($owner);
+        $event = $this->postJson($path, [
+            'title' => 'Property inspections',
+            'starts_at' => '2026-12-14T10:00',
+            'ends_at' => '2026-12-14T14:30',
+            'is_all_day' => false,
+            'time_zone' => 'Pacific/Auckland',
+            'property_ids' => [$first->id, $second->id],
+        ])->assertCreated()
+            ->assertJsonPath('starts_at', '2026-12-13T21:00:00+00:00')
+            ->assertJsonPath('ends_at', '2026-12-14T01:30:00+00:00')
+            ->assertJsonPath('properties.0.address', '29 Vazey Way')
+            ->assertJsonPath('properties.1.address', '31 Vazey Way')
+            ->json();
+
+        $day = ['start' => '2026-12-14', 'end' => '2026-12-14', 'event_types' => ['custom']];
+        foreach ([$first, $second] as $property) {
+            $this->getJson($this->eventsUrl([...$day, 'property_ids' => [$property->id]]))
+                ->assertOk()->assertJsonCount(1)->assertJsonPath('0.id', $event['id']);
+        }
+        $this->getJson($this->eventsUrl([...$day, 'property_ids' => [$other->id]]))->assertOk()->assertJsonCount(0);
+
+        $second->update(['is_active' => false]);
+        $edit = $path.'/'.$event['source_id'];
+        $this->patchJson($edit, ['title' => 'Updated inspection', 'property_ids' => [$second->id]])
+            ->assertOk()->assertJsonCount(1, 'properties')->assertJsonPath('properties.0.id', $second->id);
+        $this->patchJson($edit, ['property_ids' => []])->assertOk()->assertJsonCount(0, 'properties');
+
+        $legacy = $this->customEvent($owner, ['property_id' => $first->id]);
+        $this->patchJson($path.'/'.$legacy->id, ['title' => 'Edited legacy event'])
+            ->assertOk()->assertJsonCount(1, 'properties')->assertJsonPath('properties.0.id', $first->id);
+    }
+
+    public function test_all_day_nz_events_can_omit_properties_and_invalid_ranges_are_rejected(): void
+    {
+        $this->actingAs($this->user());
+        $path = '/portal/accommodation/calendar/events';
+        $data = ['title' => 'NZ event', 'starts_at' => '2026-12-14', 'is_all_day' => true, 'time_zone' => 'Pacific/Auckland'];
+        $this->postJson($path, $data)->assertCreated()->assertJsonCount(0, 'properties')->assertJsonPath('is_all_day', true);
+        $this->postJson($path, [...$data, 'ends_at' => '2026-12-13'])->assertUnprocessable()->assertJsonValidationErrors('ends_at');
+        $this->postJson($path, [...$data, 'is_all_day' => false, 'starts_at' => '2026-12-14T10:00', 'ends_at' => '2026-12-14T09:00'])
+            ->assertUnprocessable()->assertJsonValidationErrors('ends_at');
+        $this->postJson($path, [...$data, 'is_all_day' => false, 'starts_at' => '2026-09-27T02:30'])
+            ->assertUnprocessable()->assertJsonValidationErrors('starts_at');
+        $inactive = $this->property(['is_active' => false]);
+        $this->postJson($path, [...$data, 'property_ids' => [$inactive->id]])
+            ->assertUnprocessable()->assertJsonValidationErrors('property_ids.0');
+    }
+
     // 11
     public function test_custom_event_title_max_length(): void
     {

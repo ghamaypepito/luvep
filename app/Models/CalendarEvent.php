@@ -4,11 +4,14 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class CalendarEvent extends Model
 {
     use SoftDeletes;
+
+    public const TIME_ZONE = 'Pacific/Auckland';
 
     protected $table = 'accommodation_calendar_events';
 
@@ -31,6 +34,12 @@ class CalendarEvent extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by_user_id');
+    }
+
+    public function properties(): BelongsToMany
+    {
+        return $this->belongsToMany(Property::class, 'accommodation_calendar_event_properties')
+            ->orderBy('accommodation_properties.id');
     }
 
     public function scopeBetween($query, $start, $end)
