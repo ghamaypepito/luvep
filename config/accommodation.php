@@ -2,9 +2,9 @@
 
 return [
     'payment_schedule_editors' => [
-        'exaltinfo@luvep.co.nz',
+        'exaltinfo@luvep.com',
         'alane@ferdzservices.com',
-        'janilles@janilles.me',
+        'janille@janilles.me',
     ],
     'shared_dtr_members' => [
         env('ACCOMMODATION_SHARED_DTR_JANILLE_ID'),

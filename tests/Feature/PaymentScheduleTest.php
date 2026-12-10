@@ -53,7 +53,7 @@ class PaymentScheduleTest extends TestCase
         $property = $this->property([]);
         $path = '/portal/accommodation/payment-schedule';
 
-        foreach (['exaltinfo@luvep.co.nz', 'alane@ferdzservices.com', 'janilles@janilles.me'] as $email) {
+        foreach (['exaltinfo@luvep.com', 'alane@ferdzservices.com', 'janille@janilles.me'] as $email) {
             $this->actingAs(User::factory()->create(['role' => 'accommodation', 'email' => $email]))
                 ->get($path)
                 ->assertInertia(fn (AssertInertia $page) => $page
@@ -74,7 +74,7 @@ class PaymentScheduleTest extends TestCase
 
     public function test_editor_can_add_update_and_confirm_removal_without_deleting_property(): void
     {
-        $this->actingAs(User::factory()->create(['role' => 'accommodation', 'email' => 'janilles@janilles.me']));
+        $this->actingAs(User::factory()->create(['role' => 'accommodation', 'email' => 'janille@janilles.me']));
         $property = $this->property([]);
         $path = '/portal/accommodation/payment-schedule';
         $entryPath = "$path/{$property->id}";
