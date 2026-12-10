@@ -16,9 +16,17 @@ import heroBg from "@assets/Services/education.png";
 import programImg from "@assets/Services/pathways.png"; // Changed from Testimonies/testi1.png to a more relevant education asset
 
 
+function ProgrammeDetailRow({ title, children }) {
+    return (
+        <div className="grid items-start gap-2 rounded-xl border border-gray-100 bg-white px-5 py-4 md:grid-cols-[minmax(0,14rem)_minmax(0,1fr)] md:gap-6 md:px-7">
+            <h3 className="text-lg font-bold text-[#282728]">{title}</h3>
+            <div className="min-w-0 break-words text-sm leading-relaxed text-gray-600">{children}</div>
+        </div>
+    );
+}
+
 export default function ProgramDetails({ program }) {
     const paragraphs = (program?.description || '').split(/\n\n+/).filter(Boolean);
-    const fees = Array.isArray(program?.fee_guide) ? program.fee_guide : [];
 
     // Multiple tuition rows: [{ label, amount, notes }]. Fall back to the
     // legacy single tuition_fee / tuition_fee_notes when none are saved.
@@ -28,6 +36,14 @@ export default function ProgramDetails({ program }) {
             ? [{ label: '', amount: program.tuition_fee, notes: program.tuition_fee_notes }]
             : [])
     ).filter(row => hasProgramCost(row.amount));
+    const offerings = program?.school_offerings ?? [];
+    const primarySchool = offerings.find(school => school.primary);
+    const additionalSchools = offerings.filter(school => !school.primary);
+    const feesBySchool = [
+        ...((primarySchool || tuitionRows.length) ? [{ name: primarySchool?.name, rows: tuitionRows }] : []),
+        ...additionalSchools.map(school => ({ name: school.name, id: school.id, rows: school.tuition_fee != null ? [{ amount: school.tuition_fee }] : [] })),
+    ];
+    const intakes = offerings.length ? offerings : (program?.intake_months ? [{ name: program?.institution, intake_months: program.intake_months }] : []);
     const fmt = (val) => {
         if (val === null || val === undefined || val === '') return '—';
         const n = Number(val);
@@ -148,40 +164,22 @@ export default function ProgramDetails({ program }) {
                     </div>
                 </div>
 
-                {/* Info Cards Grid */}
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8 mb-16">
-                    {/* Entry Requirements Card */}
-                    <div className="bg-white p-8 rounded-2xl shadow-[0_4px_20px_rgba(0,0,0,0.05)] border border-gray-100 h-full">
-                        <h3 className="text-lg font-bold text-[#282728] mb-4">Entry Requirements</h3>
-                        <div className="text-sm text-gray-600 leading-relaxed">
-                            {renderSections(program?.entry_requirements, 'No entry requirements specified.')}
-                        </div>
-                    </div>
+                <section aria-label="Programme information" className="mb-8 space-y-3">
+                    <ProgrammeDetailRow title="Entry Requirements">
+                        {renderSections(program?.entry_requirements, 'No entry requirements specified.')}
+                    </ProgrammeDetailRow>
+                    <ProgrammeDetailRow title="English Requirements">
+                        <p className="whitespace-pre-line">{program?.english_requirements || 'No English requirements specified.'}</p>
+                    </ProgrammeDetailRow>
+                    <ProgrammeDetailRow title="Employment Outcomes">
+                        {renderSections(program?.employment_outcomes, 'No employment outcomes specified.')}
+                    </ProgrammeDetailRow>
+                    <ProgrammeDetailRow title="Post Study">
+                        <p className="whitespace-pre-line">{program?.post_study || 'No post-study information specified.'}</p>
+                    </ProgrammeDetailRow>
+                </section>
 
-                    {/* English Requirements Card */}
-                    <div className="bg-white p-8 rounded-2xl shadow-[0_4px_20px_rgba(0,0,0,0.05)] border border-gray-100 h-full">
-                        <h3 className="text-lg font-bold text-[#282728] mb-4">English Requirements</h3>
-                        <p className="text-sm text-gray-600 leading-relaxed whitespace-pre-line">
-                            {program?.english_requirements || 'No English requirements specified.'}
-                        </p>
-                    </div>
-
-                    {/* Employment Outcomes Card */}
-                    <div className="bg-white p-8 rounded-2xl shadow-[0_4px_20px_rgba(0,0,0,0.05)] border border-gray-100 h-full">
-                        <h3 className="text-lg font-bold text-[#282728] mb-4">Employment Outcomes</h3>
-                        <div className="text-sm text-gray-600 leading-relaxed">
-                            {renderSections(program?.employment_outcomes, 'No employment outcomes specified.')}
-                        </div>
-                    </div>
-
-                    {/* Post Study Card */}
-                    <div className="bg-white p-8 rounded-2xl shadow-[0_4px_20px_rgba(0,0,0,0.05)] border border-gray-100 h-full">
-                        <h3 className="text-lg font-bold text-[#282728] mb-4">Post Study</h3>
-                        <p className="text-sm text-gray-600 leading-relaxed">
-                            {program?.post_study || 'No post-study information specified.'}
-                        </p>
-                    </div>
-
+                <div className="mb-16 grid grid-cols-1 gap-8 empty:hidden md:grid-cols-2">
                     {/* Specialization Card — hidden when empty */}
                     {program?.specialization && String(program.specialization).trim() && (
                         <div className="bg-white p-8 rounded-2xl shadow-[0_4px_20px_rgba(0,0,0,0.05)] border border-gray-100 h-full">
@@ -229,50 +227,36 @@ export default function ProgramDetails({ program }) {
                                 <span className="text-sm font-bold text-[#282728] uppercase tracking-wider">Amount (NZD)</span>
                             </div>
 
-                            <div className="space-y-3">
-                                {tuitionRows.length > 0 ? (
-                                    tuitionRows.map((row, i) => (
-                                        <div key={i} className="flex justify-between items-baseline gap-4">
-                                            <span className="text-gray-600 text-sm flex-shrink-0">{row.label || 'Tuition'}</span>
-                                            <span className="font-bold text-[#282728] text-right">
-                                                <span className="text-2xl tabular-nums">
-                                                    {row.amount !== '' && row.amount !== null && row.amount !== undefined ? fmt(row.amount) : '—'}
+                            <div className="space-y-5">
+                                {feesBySchool.length ? feesBySchool.map(({ id, name, rows }) => (
+                                    <div key={id ?? 'primary'} className="space-y-2">
+                                        {name && <h4 className="break-words text-sm font-semibold text-[#282728]">{name}</h4>}
+                                        {rows.length ? rows.map((row, index) => (
+                                            <div key={index} className="flex items-baseline justify-between gap-4">
+                                                <span className="min-w-0 break-words text-sm text-gray-600">{row.label || 'Tuition'}</span>
+                                                <span className="text-right font-bold text-[#282728]">
+                                                    <span className="text-xl tabular-nums">{fmt(row.amount)}</span>
+                                                    {row.notes && <span className="ml-2 text-sm font-normal text-gray-600">({row.notes})</span>}
                                                 </span>
-                                                {row.notes && (
-                                                    <span className="text-sm font-normal text-gray-600 ml-2">
-                                                        ({row.notes})
-                                                    </span>
-                                                )}
-                                            </span>
-                                        </div>
-                                    ))
-                                ) : (
-                                    <p className="text-sm text-gray-500">No tuition fee specified.</p>
-                                )}
+                                            </div>
+                                        )) : <p className="text-sm text-gray-500">No tuition fee specified.</p>}
+                                    </div>
+                                )) : <p className="text-sm text-gray-500">No tuition fee specified.</p>}
                             </div>
 
-                            {/*
-                            Legacy regional fee guide — kept for backward compatibility with seeded data.
-                            Uncomment the block below to display per-region fees if any are saved on the program.
-                            */}
-                            {/*
-                            <div className="mt-8 pt-6 border-t border-gray-200">
-                                <div className="flex justify-between items-center mb-4 pb-2 border-b border-gray-100">
-                                    <span className="text-xs font-bold text-gray-600 uppercase tracking-wider">Schools</span>
-                                    <span className="text-xs font-bold text-gray-600 uppercase tracking-wider">Fees</span>
-                                </div>
-                                <div className="space-y-4">
-                                    {fees.length === 0 ? (
-                                        <p className="text-sm text-gray-500">No fee data available.</p>
-                                    ) : fees.map((row, i) => (
-                                        <div key={i} className="flex justify-between items-center text-sm">
-                                            <span className="text-gray-600">{row.region}</span>
-                                            <span className="font-bold text-[#282728]">{fmt(row.fee)}</span>
-                                        </div>
-                                    ))}
-                                </div>
-                            </div>
-                            */}
+                            <section className="mt-8">
+                                <h4 className="mb-4 border-b border-gray-200 pb-2 text-sm font-bold uppercase tracking-wider text-[#282728]">Intakes</h4>
+                                {intakes.length ? (
+                                    <dl className="space-y-3">
+                                        {intakes.map(school => (
+                                            <div key={school.id ?? 'primary'} className="grid gap-1 text-sm sm:grid-cols-2 sm:gap-4">
+                                                <dt className="break-words font-semibold text-[#282728]">{school.name || 'Programme intake'}</dt>
+                                                <dd className="break-words text-gray-600">{school.intake_months || 'To be confirmed'}</dd>
+                                            </div>
+                                        ))}
+                                    </dl>
+                                ) : <p className="text-sm text-gray-500">No intake specified.</p>}
+                            </section>
                         </div>
 
                         {/* Cost Card */}

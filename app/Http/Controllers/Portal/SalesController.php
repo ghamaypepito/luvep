@@ -505,8 +505,8 @@ class SalesController extends Controller
         // Return the FULL program attributes — the shared ProgramModal seeds
         // its edit form from this row, so any omitted field would render
         // blank and be wiped on save. Only `enrolled` is extra.
-        $programs = Program::orderBy('title')->get()->map(fn (Program $p) => array_merge(
-            $p->attributesToArray(),
+        $programs = Program::withAdditionalSchools()->orderBy('title')->get()->map(fn (Program $p) => array_merge(
+            $p->toArray(),
             ['enrolled' => Lead::whereHas('studyPlans', fn ($q) => $q->where('preferred_course', $p->title))->count()]
         ));
 

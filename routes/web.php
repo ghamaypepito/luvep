@@ -191,12 +191,14 @@ Route::get('/education-journey', function () {
     // Published programmes (title/slug/image) so the "Best 10 Green List"
     // carousel can match its curated cards to real programme records and
     // link + illustrate them. Matching is done client-side by title.
-    $programs = \App\Models\Program::where('status', 'published')
-        ->get(['title', 'slug', 'image'])
+    $published = \App\Models\Program::where('status', 'published')
+        ->get(['id', 'school_id', 'institution', 'title', 'slug', 'image', 'intake_months']);
+    $programs = \App\Services\ProgramSchoolBranding::apply($published)
         ->map(fn ($p) => [
             'title' => $p->title,
             'slug' => $p->slug,
             'image_url' => $p->image ? \Illuminate\Support\Facades\Storage::disk('public')->url($p->image) : null,
+            'schools' => array_map(fn ($school) => array_intersect_key($school, array_flip(['id', 'name', 'logo_url'])), $p->school_offerings),
         ])
         ->values();
 

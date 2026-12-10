@@ -47,15 +47,30 @@ class FeaturedEducationPrograms
         $programs = Program::query()
             ->where('status', 'published')
             ->with('school:id,name,slug,logo_path')
+            ->withAdditionalSchools('id,name,slug,logo_path')
             ->orderBy('title')
             ->orderBy('id')
             ->get(['id', 'school_id', 'title', 'slug', 'level', 'image', 'description', 'institution']);
 
         $providers = $programs->groupBy(fn (Program $program) => self::qualification($program))
-            ->map(fn ($entries) => $entries->pluck('school')->filter()->unique('id')->values());
+            ->map(fn ($entries) => $entries->flatMap(fn (Program $entry) => [$entry->school, ...($entry->getRelations()['additionalSchools'] ?? [])])->filter()->unique('id')->values());
 
         $cards = $programs->map(function (Program $program) use ($providers) {
-            $schools = $providers->get(self::qualification($program));
+            $additional = $program->getRelations()['additionalSchools'] ?? collect();
+            $schools = $additional->isNotEmpty()
+                ? collect([$program->school, ...$additional])->filter()->values()
+                : $providers->get(self::qualification($program));
+
+            $branding = $schools->map(fn ($school) => [
+                'id' => $school->id,
+                'name' => $school->name,
+                'logo_url' => $school->logo_url ?? (in_array($school->slug, self::SCHOOL_LOGOS, true)
+                    ? asset('images/featured-school-logos/'.$school->slug.'.webp')
+                    : ProgramSchoolBranding::logoUrl($school)),
+            ])->all();
+            if (! $branding && $program->institution) {
+                $branding[] = ['id' => null, 'name' => $program->institution, 'logo_url' => null];
+            }
 
             return [
                 'id' => $program->id,
@@ -67,13 +82,7 @@ class FeaturedEducationPrograms
                 'image' => $program->image ? Storage::disk('public')->url($program->image) : null,
                 'condition' => Str::limit(strip_tags((string) $program->description), 170),
                 'href' => '/program-details/'.$program->slug,
-                'schools' => $schools->map(fn ($school) => [
-                    'id' => $school->id,
-                    'name' => $school->name,
-                    'logo_url' => $school->logo_url ?? (in_array($school->slug, self::SCHOOL_LOGOS, true)
-                        ? asset('images/featured-school-logos/'.$school->slug.'.webp')
-                        : null),
-                ])->all(),
+                'schools' => $branding,
             ];
         });
 
