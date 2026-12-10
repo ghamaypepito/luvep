@@ -18,7 +18,7 @@ const FALLBACKS = [fbEducation, fbAgents, fbPathways, fbJob, fbSettlement, fbVis
  * each card sits beside a giant outlined ghost numeral peeking bottom-left,
  * with a LEVEL badge over the image, residence tier, title, short description
  * and an "EXPLORE PROGRAMME" link. Prev / Next flip between page 1 (ranks 1-5)
- * and page 2 (ranks 6-10) — exactly five cards are ever on screen.
+ * and page 2 (ranks 6-10) — up to five cards are shown per page.
  */
 // `match` is a lowercase substring looked for inside a published programme's
 // title to pull that programme's real image + detail link.
@@ -162,7 +162,7 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
     if (cards.length === 0) return null;
 
     return (
-        <section className={`bg-[#fcfcfc] text-[#282728] font-urbanist border-y border-gray-200 overflow-hidden ${preview ? "py-8" : "py-16 md:py-24"}`}>
+        <section className={`bg-[#fcfcfc] text-[#282728] font-urbanist @container border-y border-gray-200 overflow-hidden ${preview ? "py-8" : "py-16 md:py-24"}`}>
             <div className="container mx-auto px-6 md:px-10 max-w-[1680px]">
                 {/* Heading */}
                 <div className="mb-16 text-center">
@@ -175,9 +175,7 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
                     </h2>
                 </div>
 
-                {/* Card row (one page of 5) — arrows sit in the outer margins */}
                 <div className="relative">
-                    <div className="relative">
                     <AnimatePresence mode="wait" custom={direction}>
                         <motion.div
                             key={currentPage}
@@ -187,26 +185,18 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
                             animate="center"
                             exit="exit"
                             transition={{ duration: 0.4, ease: "easeOut" }}
-                            style={curated ? { gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))" } : undefined}
-                            className={curated
-                                ? "grid gap-4 px-4 pb-6"
-                                : "flex flex-wrap md:flex-nowrap gap-16 justify-center pl-20 pr-4 pt-10 pb-20"}
+                            className="mx-3 grid grid-cols-1! gap-x-5 gap-y-20 pb-16 @[40rem]:grid-cols-2! @[48rem]:grid-cols-3! @[64rem]:mx-14 @[64rem]:grid-cols-5! @[80rem]:mx-20 @[80rem]:gap-x-8"
                         >
                             {shown.map((program, j) => {
                                 const rank = start + j + 1;
                                 return (
-                                    <div key={rank} className="relative flex-1 min-w-[200px] md:min-w-0">
-                                        {/* Giant ghost numeral — bottom-left, behind the
-                                            cards so neighbours cover its sides and it peeks
-                                            in the gap. */}
+                                    <div key={rank} className="relative min-w-0">
+                                        {/* Outlined rank behind the lower edge of the card. */}
                                         <span
                                             aria-hidden
-                                            className={`pointer-events-none select-none absolute z-0 leading-none font-black text-transparent ${curated ? "hidden" : ""}`}
+                                            className="pointer-events-none absolute -bottom-14 -left-3 z-0 select-none text-[4.5rem] leading-none font-black text-transparent"
                                             style={{
-                                                fontSize: "clamp(110px, 10vw, 165px)",
-                                                WebkitTextStroke: "2px rgba(26,26,26,0.12)",
-                                                left: "-58px",
-                                                bottom: "-44px",
+                                                WebkitTextStroke: "2px rgba(26,26,26,0.28)",
                                             }}
                                         >
                                             {rank}
@@ -229,6 +219,7 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
                                                 )}
 
                                                 <h3 className="text-base font-black text-[#1a1a1a] leading-snug mb-3">
+                                                    <span className="sr-only">Rank {rank}. </span>
                                                     {program.title}
                                                 </h3>
 
@@ -258,31 +249,28 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
                             })}
                         </motion.div>
                     </AnimatePresence>
-                    </div>
 
-                    {/* Prev — pushed into the left margin */}
                     <button
+                        type="button"
                         onClick={() => go(currentPage - 1)}
                         disabled={currentPage === 0}
                         aria-label="Previous programmes"
-                        className="absolute top-1/2 -translate-y-1/2 left-[-16px] lg:left-[-104px] z-20 w-12 h-12 flex items-center justify-center bg-white border border-[#1a1a1a] text-[#1a1a1a] hover:bg-[#1a1a1a] hover:text-white transition-all duration-300 disabled:opacity-30 disabled:pointer-events-none"
+                        className="absolute bottom-0 left-0 @[64rem]:top-1/2 @[64rem]:bottom-auto @[64rem]:-translate-y-1/2 z-20 w-12 h-12 flex items-center justify-center bg-white border border-[#1a1a1a] text-[#1a1a1a] hover:bg-[#1a1a1a] hover:text-white transition-all duration-300 disabled:opacity-30 disabled:pointer-events-none"
                     >
                         <ArrowLeft size={18} />
                     </button>
-                    {/* Next — pushed into the right margin */}
                     <button
+                        type="button"
                         onClick={() => go(currentPage + 1)}
                         disabled={currentPage === pages - 1}
                         aria-label="Next programmes"
-                        className="absolute top-1/2 -translate-y-1/2 right-[-16px] lg:right-[-104px] z-20 w-12 h-12 flex items-center justify-center bg-[#1a1a1a] text-white hover:bg-black transition-all duration-300 disabled:opacity-30 disabled:pointer-events-none"
+                        className="absolute right-0 bottom-0 @[64rem]:top-1/2 @[64rem]:bottom-auto @[64rem]:-translate-y-1/2 z-20 w-12 h-12 flex items-center justify-center bg-[#1a1a1a] text-white hover:bg-black transition-all duration-300 disabled:opacity-30 disabled:pointer-events-none"
                     >
                         <ArrowRight size={18} />
                     </button>
-                </div>
-
-                {/* Progress readout */}
-                <div className="mt-8 text-center text-xs font-bold tracking-[0.2em] text-gray-500">
-                    {String(start + 1).padStart(2, "0")}–{String(start + shown.length).padStart(2, "0")} / {cards.length}
+                    <div className="flex h-12 items-center justify-center px-14 text-xs font-bold tracking-[0.2em] text-gray-500 @[64rem]:mt-4 @[64rem]:h-auto" aria-live="polite">
+                        {String(start + 1).padStart(2, "0")}–{String(start + shown.length).padStart(2, "0")} / {cards.length}
+                    </div>
                 </div>
             </div>
         </section>
