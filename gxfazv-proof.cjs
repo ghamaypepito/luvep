@@ -73,8 +73,22 @@ async function main() {
         await mobileCard.scrollIntoViewIfNeeded();
         assert.equal(await mobile.getByRole('list', { name: 'Offering schools' }).first().locator('img').count(), 3);
         await mobile.screenshot({ path: 'gxfazv-proof/public-mobile.png' });
+        await editor.getByRole('button', { name: 'Remove ' + title(1), exact: true }).click();
+        await editor.getByRole('button', { name: new RegExp(title(11) + '.*Wintec') }).click();
+        await publicPage.reload();
+        await publicSection.getByRole('heading', { name: title(1), exact: true }).waitFor();
+        await editor.getByRole('button', { name: 'Publish Best 10' }).click();
+        await editor.getByText('Lineup published.', { exact: true }).waitFor();
+        await staff.reload();
+        await staff.getByRole('button', { name: 'Best 10', exact: true }).click();
+        await editor.getByRole('button', { name: 'Remove ' + title(11), exact: true }).waitFor();
+        await publicPage.reload();
+        assert.equal(await publicSection.getByRole('heading', { name: title(1), exact: true }).count(), 0);
+        await publicSection.getByRole('button', { name: 'Next programmes' }).click();
+        await publicSection.getByRole('heading', { name: title(11), exact: true }).waitFor();
+
         assert.deepEqual(errors, []);
-        console.log('Education staff selected, reordered, previewed and published ten entries; draft preview stayed private; carousel, three decoded logos and mobile layout verified.');
+        console.log('Education staff selected, reordered, previewed, published and replaced programmes; the previous lineup stayed live until publication. Carousel, three decoded logos and mobile layout verified.');
     } finally {
         await browser.close();
     }

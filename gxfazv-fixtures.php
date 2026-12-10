@@ -63,7 +63,7 @@ DB::transaction(function () use ($email, $marker, $prefix, $cleanup): void {
             'skills-institute' => 'Skills Institute',
         ])->map(fn ($name, $slug) => School::firstOrCreate(['slug' => $slug], ['name' => $name, 'description' => $marker]));
 
-        foreach (range(1, 10) as $number) {
+        foreach (range(1, 11) as $number) {
             $title = 'GXFAZV QA Programme '.str_pad((string) $number, 2, '0', STR_PAD_LEFT);
             $providers = $number === 2 ? $schools->keys() : collect(['wintec']);
 
