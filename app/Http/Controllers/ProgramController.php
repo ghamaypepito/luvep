@@ -84,6 +84,7 @@ class ProgramController extends Controller
         return inertia('admin/Programs', [
             'programs' => $programs,
             'schools' => $schools,
+            'featuredCatalog' => app(\App\Services\FeaturedEducationPrograms::class)->catalog(),
         ]);
     }
 

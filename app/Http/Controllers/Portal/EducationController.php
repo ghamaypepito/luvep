@@ -1379,6 +1379,7 @@ class EducationController extends Controller
                 'portal' => 'education',
                 'programs' => $programs,
                 'schools' => $schools,
+                'featuredCatalog' => app(\App\Services\FeaturedEducationPrograms::class)->catalog(),
             ]);
         } catch (\Throwable $e) {
             Log::error('Education programs page failed', ['error' => $e->getMessage()]);
