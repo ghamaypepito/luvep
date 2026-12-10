@@ -17,12 +17,12 @@ Object.assign(empty, { PathwayDialog: empty, NotePrograms: empty, AvatarPhoto: e
 const inertia = { Head: empty, Link: ({ children, ...props }) => React.createElement('a', props, children),
     usePage: () => ({ props: { flash: {}, auth: { user: { id: 71, role: 'education' }, modules: ['leads'] } } }),
     router: { post: (...args) => posts.push(args) } };
-async function load(file) {
+async function load(file, exportName = 'default') {
     const code = (await build({ entryPoints: [file], bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic',
         alias: { '@': path.resolve('resources/js') },
         external: ['react', 'react-dom', 'react/jsx-runtime', '@inertiajs/react', 'lucide-react', 'sonner', '@dnd-kit/core', '@dnd-kit/utilities'],
         plugins: [{ name: 'unrelated-leaves', setup(build) {
-            build.onResolve({ filter: /[\\/]resources[\\/]js[\\/]components[\\/]/ }, args => ({ path: args.path, external: true }));
+            build.onResolve({ filter: /[\\/]resources[\\/]js[\\/]components[\\/]/ }, args => args.kind === 'entry-point' ? undefined : { path: args.path, external: true });
             build.onResolve({ filter: /[\\/]resources[\\/]js[\\/]lib[\\/]http/ }, args => ({ path: args.path, external: true }));
         } }],
     })).outputFiles[0].text;
@@ -39,7 +39,7 @@ async function load(file) {
         return module.require(name);
     };
     loaded._compile(code, loaded.filename);
-    return loaded.exports.default;
+    return loaded.exports[exportName];
 }
 const root = createRoot(document.getElementById('root'));
 const click = node => act(async () => { assert.ok(node); node.click(); });
@@ -134,6 +134,25 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
     const decline = [...document.querySelectorAll('[role=option]')].find(node => node.textContent.trim() === 'Declined Visa');
     assert.equal(decline?.getAttribute('aria-selected'), 'false', 'A displayed Immigration outcome is not an assigned Education stage');
     assert.equal(posts.length, beforeRender, 'Rendering/filtering/inspection does not save a stage or trigger a handoff');
+    const LeadStatStrip = await load('resources/js/components/leads/LeadOverviewStrips.jsx', 'LeadStatStrip');
+    const at = '2026-10-04T00:30:00+13:00';
+    for (const [days, tone] of [
+        [0, 'bg-emerald-50'], [6, 'bg-emerald-50'], [7, 'bg-orange-50'], [13, 'bg-orange-50'],
+        [14, 'bg-orange-200'], [20, 'bg-orange-200'], [21, 'bg-red-50'], [27, 'bg-red-50'], [28, 'bg-red-200'],
+    ]) {
+        await render(LeadStatStrip, { overview: { student_last_contact: { at, days } } });
+        const date = document.querySelector('time');
+        assert.equal(date.textContent, '4 Oct 2026');
+        assert.equal(date.getAttribute('datetime'), at);
+        assert.ok(date.parentElement.classList.contains(tone), `Expected ${tone} at ${days} days`);
+        assert.match(date.parentElement.parentElement.parentElement.textContent, days === 0 ? /Today/ : new RegExp(`${days} days ago`));
+    }
+    await render(LeadStatStrip, { overview: { student_last_contact: null } });
+    assert.match(document.body.textContent, /No contact recorded/);
+    await render(LeadStatStrip, { overview: { last_contact: { label: 'Email sent', at, replied: true } } });
+    assert.match(document.body.textContent, /Email sent.*replied/);
+    assert.equal(document.querySelector('time'), null);
+
     await act(async () => root.unmount());
     dom.window.close();
     console.log('Education leads: profile links, authoritative dates, stage interaction, agreement grouping and non-mutating decline display/filter passed.');

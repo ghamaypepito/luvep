@@ -8,11 +8,14 @@ use App\Models\CaseFinancial;
 use App\Models\FinanceReceivable;
 use App\Models\InstallmentPlan;
 use App\Models\Lead;
+use App\Models\LeadDocument;
 use App\Models\User;
+use App\Models\VisaType;
 use App\Services\Immigration\InstallmentPlanService;
 use App\Services\Immigration\VisaApplicationService;
 use App\Services\EmailAutomationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class HandoverRegressionTest extends TestCase
@@ -52,7 +55,7 @@ class HandoverRegressionTest extends TestCase
 
         $this->assertSame('Decline Visa', $lead->fresh()->immigration_stage);
         $this->assertDatabaseHas('visa_applications', [
-            'lead_id' => $lead->id, 'status' => 'closed', 'outcome' => 'Decline Visa',
+            'lead_id' => $lead->id, 'status' => 'closed', 'outcome' => 'Decline Visa', 'closed_by' => $staff->id,
         ]);
         $this->assertDatabaseHas('visa_applications', [
             'root_lead_id' => $lead->id, 'previous_lead_id' => $lead->id, 'sequence' => 2, 'status' => 'active',
@@ -62,26 +65,86 @@ class HandoverRegressionTest extends TestCase
         $this->assertDatabaseCount('visa_applications', 2);
     }
 
-    public function test_next_visa_rejects_a_case_still_in_assessment(): void
+    public function test_a_lodged_case_can_add_a_visa_and_each_case_keeps_its_own_status_details_and_documents(): void
+    {
+        $this->withoutVite();
+        $disk = Storage::fake('local');
+        $lead = $this->lead();
+        $lead->update(['immigration_stage' => 'Visa Lodged', 'inz_visa_type' => 'First Visa',
+            'email' => 'synthetic@example.test', 'phone' => '0211234567', 'middle_name' => 'Sample',
+            'inz_lodged_at' => '2026-11-20']);
+        $visa = VisaType::create(['name' => 'Second Visa', 'code' => 'sample-second',
+            'checklist_items' => [['key' => 'identity.sample', 'label' => 'Identity evidence']]]);
+        $sourceDoc = null;
+        foreach (['identity.sample', 'first-visa-only'] as $key) {
+            $path = "lead-documents/{$lead->id}/{$key}.pdf";
+            $disk->put($path, 'Synthetic test document');
+            $doc = LeadDocument::create(['lead_id' => $lead->id, 'original_name' => "$key.pdf", 'file_path' => $path,
+                'status' => LeadDocument::STATUS_APPROVED, 'checklist_key' => $key, 'source' => LeadDocument::SOURCE_UPLOAD]);
+            if ($key === 'identity.sample') {
+                $sourceDoc = $doc;
+            }
+        }
+
+        $manager = User::factory()->create(['role' => 'immigration_manager']);
+        $first = "/portal/immigration/cases/{$lead->id}";
+        $this->actingAs($manager)->get($first.'/profile')->assertOk()->assertInertia(fn ($page) => $page
+            ->where('visaChain.can_start_next', true)->where('visaChain.latest_sequence', 1));
+        $this->post($first.'/next-visa', ['visa_type_id' => $visa->id, 'expected_latest_sequence' => 1])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $next = Lead::where('id', '!=', $lead->id)->sole();
+        $second = "/portal/immigration/cases/{$next->id}";
+
+        $this->assertSame('First Visa', $lead->fresh()->inz_visa_type);
+        $this->assertSame('2026-11-20', $lead->fresh()->inz_lodged_at->toDateString());
+        $this->assertSame('Visa Lodged', $lead->fresh()->immigration_stage);
+        $this->assertSame('For Assessment', $next->immigration_stage);
+        $this->assertSame('Second Visa', $next->inz_visa_type);
+        $this->assertSame('Sample', $next->middle_name);
+        $this->assertNull($next->inz_lodged_at);
+        $copy = LeadDocument::where('lead_id', $next->id)->sole();
+        $this->assertSame('identity.sample', $copy->checklist_key);
+        $this->assertNotSame($sourceDoc->file_path, $copy->file_path);
+        $this->assertSame($disk->get($sourceDoc->file_path), $disk->get($copy->file_path));
+        $this->assertSame(LeadDocument::STATUS_SUBMITTED, $copy->status);
+        $this->assertSame(LeadDocument::STATUS_APPROVED, $sourceDoc->fresh()->status);
+        $this->assertSame(2, LeadDocument::where('lead_id', $lead->id)->count());
+
+        $this->get($first.'/profile')->assertOk()->assertInertia(fn ($page) => $page
+            ->where('visaChain.closed', false)->where('visaChain.chain.1.lead_id', $next->id));
+        $this->get($second.'/profile')->assertOk()->assertInertia(fn ($page) => $page
+            ->where('visaChain.sequence', 2)->where('visaChain.chain.0.lead_id', $lead->id));
+        $this->post($first.'/personal', ['first_name' => $lead->first_name, 'email' => $lead->email, 'phone' => '0217654321'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('0217654321', $lead->fresh()->phone);
+        $this->assertSame('0211234567', $next->fresh()->phone);
+    }
+
+    public function test_a_case_still_in_assessment_can_start_another_visa(): void
     {
         $lead = $this->lead();
         $lead->update(['immigration_stage' => 'For Assessment']);
-        $this->expectException(\Symfony\Component\HttpKernel\Exception\HttpException::class);
-        app(VisaApplicationService::class)->startNextVisa($lead, 'Work Visa', null, null);
+        $new = app(VisaApplicationService::class)->startNextVisa($lead, 'Work Visa', null, null);
+        $this->assertSame('For Assessment', $new->immigration_stage);
+        $this->assertDatabaseCount('visa_applications', 2);
     }
 
-    public function test_next_visa_cannot_create_a_second_successor_on_retry(): void
+    public function test_stale_request_cannot_duplicate_a_visa_and_a_fresh_request_can_append_from_an_earlier_case(): void
     {
         $lead = $this->lead();
-        $service = app(VisaApplicationService::class);
-        $service->startNextVisa($lead, 'Work Visa', null, null);
-        try {
-            $service->startNextVisa($lead, 'Work Visa', null, null);
-            $this->fail('A closed case must not create another successor.');
-        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
-            $this->assertSame(422, $e->getStatusCode());
-        }
+        $lead->update(['immigration_stage' => 'Visa Lodged']);
+        $staff = User::factory()->create(['role' => 'immigration']);
+        $url = "/portal/immigration/cases/{$lead->id}/next-visa";
+        $payload = ['visa_label' => 'Work Visa', 'expected_latest_sequence' => 1];
+        $this->actingAs($staff)->post($url, $payload)->assertRedirect()->assertSessionHasNoErrors();
+        $this->postJson($url, $payload)->assertUnprocessable()->assertJsonValidationErrors('expected_latest_sequence');
         $this->assertDatabaseCount('visa_applications', 2);
+        $second = Lead::where('id', '!=', $lead->id)->sole();
+        $this->post($url, ['visa_label' => 'Student Visa', 'expected_latest_sequence' => 2])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('visa_applications', [
+            'root_lead_id' => $lead->id, 'previous_lead_id' => $second->id, 'sequence' => 3, 'status' => 'active',
+        ]);
+        $this->assertDatabaseCount('visa_applications', 3);
     }
 
     public function test_next_visa_preserves_the_referring_agent_and_case_assignment(): void

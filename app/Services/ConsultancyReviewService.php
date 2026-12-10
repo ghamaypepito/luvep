@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\Lead;
 use App\Models\LeadDocument;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /**
  * Builds the fee line-items for a consultancy agreement and submits it into the
@@ -17,6 +19,38 @@ use App\Models\User;
  */
 class ConsultancyReviewService
 {
+    public const ENGLISH_TYPES = [
+        'english_engagement', 'english_offshore', 'english_offshore_1000',
+        'english_onshore', 'english_onshore_1000',
+    ];
+
+    public const ENGLISH_NZD_TYPES = [
+        'english_offshore', 'english_offshore_1000', 'english_onshore', 'english_onshore_1000',
+    ];
+
+    public static function englishTypeForVariant(?string $variant): string
+    {
+        return match ($variant) {
+            'engagement-english-offshore', 'english_offshore' => 'english_offshore',
+            'engagement-english-offshore-1000', 'english_offshore_1000' => 'english_offshore_1000',
+            'engagement-english-onshore', 'english_onshore' => 'english_onshore',
+            'engagement-english-onshore-1000', 'english_onshore_1000' => 'english_onshore_1000',
+            default => 'english_engagement',
+        };
+    }
+
+    private static function englishPackageOverrides(string $type, array $overrides): array
+    {
+        if (in_array($type, ['english_offshore_1000', 'english_onshore_1000'], true)) {
+            $overrides['offshore_variant'] = 'package_1000';
+        }
+        if (in_array($type, ['english_onshore', 'english_onshore_1000'], true)) {
+            $overrides['english_onshore'] = true;
+        }
+
+        return $overrides;
+    }
+
     /** Human labels per fee-item key. */
     public const ITEM_LABELS = [
         'school_enrolment' => 'School Enrolment & Documentation',
@@ -56,6 +90,8 @@ class ConsultancyReviewService
             'english_engagement' => 'English — Offshore (Philippines)',
             'english_offshore' => 'English — Offshore',
             'english_offshore_1000' => 'English — Offshore ($1,000)',
+            'english_onshore' => 'English — Onshore',
+            'english_onshore_1000' => 'English — Onshore ($1,000)',
             default => 'Consultancy Agreement',
         };
     }
@@ -99,11 +135,18 @@ class ConsultancyReviewService
                 $item('pte_exam', $pteFee ?? 240),
             ],
             // English — Offshore: single NZD package fee.
-            'english_offshore' => [$item('english_package', $englishFee ?? 550)],
+            'english_offshore', 'english_onshore' => [$item('english_package', $englishFee ?? 550)],
             // English — Offshore ($1,000): fuller package (unlimited mock + PTE fee).
-            'english_offshore_1000' => [$item('english_package', $englishFee ?? 1000)],
+            'english_offshore_1000', 'english_onshore_1000' => [$item('english_package', $englishFee ?? 1000)],
             default => [],
         };
+    }
+
+    public static function approvalAttachments(?LeadDocument $document): array
+    {
+        return $document?->checklist_key === 'agree.consultancy'
+            ? [['path' => $document->file_path, 'name' => $document->original_name]]
+            : [];
     }
 
     /** The PTE exam is paid separately in USD and is never part of the review-fee total. */
@@ -122,14 +165,12 @@ class ConsultancyReviewService
      * into the verification queue as PENDING. Called when staff generate a
      * consultancy agreement (the client is not emailed until it's approved).
      */
-    public static function submit(Lead $lead, string $type, array $overrides, ?int $submittedBy): void
+    public static function submit(Lead $lead, string $type, array $overrides, ?int $submittedBy, ?int $sourceDocumentId = null): ?array
     {
         $items = static::feeItems($type, $overrides);
 
         // Fresh per-item meta (amount + status + note thread), keyed by item key.
-        // Everything lives INSIDE consultancy_review (a single JSON column — the
-        // leads row-size limit forbids a second one).
-        $meta = [];
+         $meta = [];
         foreach ($items as $it) {
             $meta[$it['key']] = [
                 'label' => $it['label'],
@@ -141,7 +182,8 @@ class ConsultancyReviewService
             ];
         }
 
-        $lead->consultancy_review = [
+        $review = [
+            'review_key' => (string) Str::uuid(),
             'status' => 'pending',
             'submitted_at' => now()->toIso8601String(),
             'submitted_by' => $submittedBy,
@@ -149,7 +191,7 @@ class ConsultancyReviewService
             'scenario' => $type,
             'scenario_label' => static::scenarioLabel($type),
             'applicant_mode' => $overrides['applicant_mode'] ?? 'single',
-            'currency' => $overrides['currency'] ?? 'php',
+            'currency' => $overrides['currency'] ?? (in_array($type, self::ENGLISH_NZD_TYPES, true) ? 'nzd' : 'php'),
             'item_keys' => array_map(fn ($it) => $it['key'], $items),
             'items' => $meta,
             // Everything needed to render the preview and generate the final PDF
@@ -158,7 +200,77 @@ class ConsultancyReviewService
             'overrides' => $overrides,
             'emailed' => false,
         ];
-        $lead->save();
+        if ($sourceDocumentId !== null) {
+            $review['source_document_id'] = $sourceDocumentId;
+        }
+
+        $saved = DB::transaction(function () use ($lead, $review, $sourceDocumentId) {
+            $current = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
+            $previous = $current->consultancy_review;
+            if ($sourceDocumentId !== null && self::reviews($current)->contains(fn ($entry) =>
+                in_array($entry['status'] ?? null, ['pending', 'verified'], true)
+                && ($entry['source_document_id'] ?? null) === $sourceDocumentId)) {
+                return null;
+            }
+            // Preserve the previous snapshot under the same key used by any open reviewer.
+            if (is_array($previous) && $previous !== []) {
+                $current->additionalConsultancyReviews()->create([
+                    'review_key' => self::key($previous),
+                    'review' => $previous,
+                ]);
+            }
+            $current->forceFill(['consultancy_review' => $review])->saveOrFail();
+
+            return $review;
+        });
+
+        if ($saved !== null) {
+            $lead->forceFill(['consultancy_review' => $saved])->syncOriginalAttribute('consultancy_review');
+        }
+
+        return $saved;
+    }
+
+    public static function key(array $review): string
+    {
+        return $review['review_key'] ?? 'legacy';
+    }
+
+    public static function reviews(Lead $lead): \Illuminate\Support\Collection
+    {
+        $primary = $lead->consultancy_review;
+        $reviews = collect(is_array($primary) && $primary !== [] ? [$primary] : []);
+
+        return $reviews->concat($lead->additionalConsultancyReviews->pluck('review'));
+    }
+
+    public static function findReview(Lead $lead, ?string $key): ?array
+    {
+        $primary = $lead->consultancy_review;
+        if (is_array($primary) && $primary !== [] && ($key === null || self::key($primary) === $key)) {
+            return $primary;
+        }
+
+        return $key === null ? null : $lead->additionalConsultancyReviews()->where('review_key', $key)->first()?->review;
+    }
+
+    /** The caller holds the lead lock while replacing or deleting exactly one review. */
+    public static function storeReview(Lead $lead, string $key, ?array $review): void
+    {
+        $primary = $lead->consultancy_review;
+        if (is_array($primary) && $primary !== [] && self::key($primary) === $key) {
+            $lead->consultancy_review = $review;
+
+            return;
+        }
+
+        $additional = $lead->additionalConsultancyReviews()->where('review_key', $key)->firstOrFail();
+        if ($review === null) {
+            $additional->delete();
+
+            return;
+        }
+        $additional->update(['review' => $review]);
     }
 
     /**
@@ -207,11 +319,8 @@ class ConsultancyReviewService
         } elseif ($type === 'english_engagement') {
             $payload = $g->buildEnglishEngagementPayload($lead, $overrides['currency'] ?? 'php', $overrides);
             $view = 'agreements.engagement-english';
-        } elseif ($type === 'english_offshore') {
-            $payload = $g->buildEnglishOffshorePayload($lead, $overrides['currency'] ?? 'nzd', $overrides);
-            $view = 'agreements.engagement-english-offshore';
-        } elseif ($type === 'english_offshore_1000') {
-            $payload = $g->buildEnglishOffshorePayload($lead, $overrides['currency'] ?? 'nzd', array_merge($overrides, ['offshore_variant' => 'package_1000']));
+        } elseif (in_array($type, self::ENGLISH_NZD_TYPES, true)) {
+            $payload = $g->buildEnglishOffshorePayload($lead, $overrides['currency'] ?? 'nzd', self::englishPackageOverrides($type, $overrides));
             $view = 'agreements.engagement-english-offshore';
         } elseif ($type === 'consultancy_offshore' || $type === 'consultancy_offshore_zero') {
             $payload = $g->buildOffshorePayload($lead, $type === 'consultancy_offshore_zero' ? array_merge($overrides, ['zero_fees' => true]) : $overrides);
@@ -231,8 +340,8 @@ class ConsultancyReviewService
         return match ($type) {
             'consultancy_onshore' => $generator->onshoreEngagement($lead, $overrides),
             'english_engagement' => $generator->englishEngagement($lead, $overrides['currency'] ?? 'php', $overrides),
-            'english_offshore' => $generator->englishOffshore($lead, $overrides['currency'] ?? 'nzd', $overrides),
-            'english_offshore_1000' => $generator->englishOffshore($lead, $overrides['currency'] ?? 'nzd', array_merge($overrides, ['offshore_variant' => 'package_1000'])),
+            'english_offshore', 'english_offshore_1000', 'english_onshore', 'english_onshore_1000' =>
+                $generator->englishOffshore($lead, $overrides['currency'] ?? 'nzd', self::englishPackageOverrides($type, $overrides)),
             'consultancy_offshore_zero' => $generator->consultancyOffshore($lead, array_merge($overrides, ['zero_fees' => true])),
             'consultancy_offshore' => $generator->consultancyOffshore($lead, $overrides),
             default => $generator->consultancy($lead, static::scenarioKey($type), $overrides),

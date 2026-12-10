@@ -91,6 +91,27 @@ class PassportPrefillTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['action' => 'passport_prefill.proposed', 'entity_id' => $this->case->id]);
         $this->get($draft['document']['url'])->assertOk()->assertHeader('Content-Type', 'application/pdf');
         $this->assertSame(1, $this->ai->calls);
+        $this->assertSame('google/gemini-3.5-flash', $this->ai->requestedModel);
+    }
+
+    public function test_only_passport_requests_reserve_the_output_budget_for_extracted_fields(): void
+    {
+        config(['ai.api_key' => 'synthetic-key', 'ai.default_model' => 'test/default']);
+        $client = new AIService;
+        $this->app->instance(AIService::class, $client);
+        Http::fake(['openrouter.ai/*' => Http::response([
+            'choices' => [['message' => ['content' => $this->ai->content]]],
+        ])]);
+
+        $this->draft();
+        $client->chat([['role' => 'user', 'content' => 'Ordinary request']]);
+
+        $requests = Http::recorded();
+        $this->assertCount(2, $requests);
+        $this->assertSame('google/gemini-3.5-flash', $requests[0][0]['model']);
+        $this->assertSame(['effort' => 'minimal'], $requests[0][0]['reasoning']);
+        $this->assertSame('test/default', $requests[1][0]['model']);
+        $this->assertArrayNotHasKey('reasoning', $requests[1][0]->data());
     }
 
     public function test_only_reviewed_fields_are_saved_and_the_draft_is_single_use(): void
@@ -317,6 +338,8 @@ class PassportPrefillFakeAi extends AIService
 
     public int $calls = 0;
 
+    public ?string $requestedModel = null;
+
     public function isEnabled(): bool
     {
         return $this->enabled;
@@ -327,9 +350,10 @@ class PassportPrefillFakeAi extends AIService
         return $this->configured;
     }
 
-    public function chat(array $messages, ?string $model = null): array
+    public function chat(array $messages, ?string $model = null, ?string $reasoningEffort = null): array
     {
         $this->calls++;
+        $this->requestedModel = $model;
 
         return ['content' => $this->content, 'model' => 'synthetic-test', 'tokens' => 10];
     }

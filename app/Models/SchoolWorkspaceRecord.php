@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class SchoolWorkspaceRecord extends Model
 {
+    public const KIND_NOTE = 'note';
+
     public const STATUSES = [
         'enrolment' => ['Enrolled', 'Currently Studying', 'Completed', 'Deferred', 'Withdrawn'],
         'communication' => ['Pending', 'Completed', 'Awaiting Response'],
@@ -25,5 +27,15 @@ class SchoolWorkspaceRecord extends Model
     public function files()
     {
         return $this->hasMany(SchoolWorkspaceFile::class);
+    }
+
+    public function school()
+    {
+        return $this->belongsTo(School::class);
+    }
+
+    public function program()
+    {
+        return $this->belongsTo(Program::class);
     }
 }

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Head, router, useForm } from '@inertiajs/react';
+import FeaturedProgrammeEditor from '@/components/programs/FeaturedProgrammeEditor';
 import {
     Search, Plus, Edit2, Trash2, ChevronDown, GraduationCap,
     BookOpen, FileText, Archive, ArrowUpRight, X, ChevronRight, ChevronLeft,
@@ -84,6 +85,7 @@ const blankProgram = () => ({
     title: '',
     institution: '',
     school_id: '',
+    school_offerings: [],
     location: '',
     level: 5,
     category: 'diplomas',
@@ -291,6 +293,11 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
             ...blankProgram(),
             ...editing,
             school_id: editing.school_id ?? editing.school?.id ?? '',
+            school_offerings: (editing.additional_schools ?? []).map(school => ({
+                school_id: school.id,
+                tuition_fee: school.pivot.tuition_fee ?? '',
+                intake_months: school.pivot.intake_months ?? '',
+            })),
             image: null,
             fee_guide: editing.fee_guide && editing.fee_guide.length > 0
                 ? editing.fee_guide
@@ -325,6 +332,12 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
         if (out.image === null && isEdit) delete out.image;
         // Blank school picker → null so the `nullable|exists` rule passes.
         out.school_id = out.school_id === '' || out.school_id === undefined ? null : out.school_id;
+        delete out.additional_schools;
+        out.school_offerings = JSON.stringify(d.school_offerings.map(row => ({
+            school_id: row.school_id || null,
+            tuition_fee: row.tuition_fee === '' ? null : row.tuition_fee,
+            intake_months: row.intake_months.trim() || null,
+        })));
         out.fee_guide = (out.fee_guide || []).filter(r => r.region || r.fee);
         out.tuition_fees = (out.tuition_fees || [])
             .map(r => ({
@@ -369,11 +382,36 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
     const addTuitionRow = () => setData('tuition_fees', [...(data.tuition_fees || []), { label: '', amount: '', notes: '' }]);
     const removeTuitionRow = (idx) => setData('tuition_fees', (data.tuition_fees || []).filter((_, i) => i !== idx));
 
+    const changeOffering = (index, field, value) => {
+        setData('school_offerings', data.school_offerings.map((row, i) => i === index ? { ...row, [field]: value } : row));
+    };
+    const removePrimarySchool = () => {
+        const [next, ...remaining] = data.school_offerings;
+        setData({
+            ...data,
+            school_id: next.school_id,
+            intake_months: next.intake_months,
+            tuition_fee: next.tuition_fee,
+            tuition_fee_notes: '',
+            tuition_fees: [{ label: 'Tuition', amount: next.tuition_fee, notes: '' }],
+            school_offerings: remaining,
+        });
+    };
+    const selectedSchools = new Set([data.school_id, ...data.school_offerings.map(row => row.school_id)].map(String));
+    const schoolOptions = selected => schools.map(school => (
+        <option key={school.id} value={school.id} disabled={String(school.id) !== String(selected) && selectedSchools.has(String(school.id))}>
+            {school.name}
+        </option>
+    ));
+
     const submit = () => {
         const url = isEdit ? `${portalBase}/programs/${editing.id}` : `${portalBase}/programs`;
         post(url, {
             forceFormData: true,
             preserveScroll: true,
+            onError: formErrors => {
+                if (Object.keys(formErrors).some(key => key === 'school_id' || key.startsWith('school_offerings'))) setStep(1);
+            },
             onSuccess: () => {
                 reset();
                 onClose();
@@ -452,16 +490,64 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
                                     </Select>
                                 </div>
                             </div>
-                            <div>
-                                <Label>School</Label>
-                                <Select value={data.school_id ?? ''} onChange={e => setField('school_id', e.target.value)}>
-                                    <option value="">— No school —</option>
-                                    {schools.map(s => (
-                                        <option key={s.id} value={s.id}>{s.name}</option>
-                                    ))}
-                                </Select>
-                                <p className="text-[10px] text-gray-500 mt-1">Managed on the Schools page.</p>
-                            </div>
+                            <fieldset className="space-y-3 rounded-xl border border-gray-200 p-4">
+                                <legend className="px-1 text-xs font-semibold text-gray-600">Schools</legend>
+                                <div className="space-y-3">
+                                    <div className="flex items-center justify-between gap-2">
+                                        <label htmlFor="program-primary-school" className="text-xs font-semibold text-gray-600">Primary school</label>
+                                        {data.school_id && data.school_offerings[0]?.school_id && (
+                                            <button type="button" onClick={removePrimarySchool} className="text-xs font-semibold text-red-700">
+                                                Remove primary school
+                                            </button>
+                                        )}
+                                    </div>
+                                    <Select id="program-primary-school" value={data.school_id ?? ''} onChange={e => setField('school_id', e.target.value)}>
+                                        <option value="">— No school —</option>
+                                        {schoolOptions(data.school_id)}
+                                    </Select>
+                                    <div>
+                                        <label htmlFor="program-primary-intake" className="mb-1 block text-xs font-semibold text-gray-600">Primary intake</label>
+                                        <Input id="program-primary-intake" maxLength={255} value={data.intake_months ?? ''} onChange={e => setField('intake_months', e.target.value)} placeholder="February, July" />
+                                    </div>
+                                    <p className="text-xs text-gray-500">Set primary school tuition in Details &amp; Fees.</p>
+                                </div>
+                                {data.school_offerings.map((row, index) => (
+                                    <div key={index} className="space-y-2 rounded-lg border border-gray-200 p-3">
+                                        <div className="flex items-center justify-between gap-2">
+                                            <label htmlFor={'program-school-' + index} className="text-xs font-semibold text-gray-600">Additional school {index + 1}</label>
+                                            <button
+                                                type="button"
+                                                onClick={() => setData('school_offerings', data.school_offerings.filter((_, i) => i !== index))}
+                                                className="text-xs font-semibold text-red-700"
+                                                aria-label={'Remove additional school ' + (index + 1)}
+                                            >
+                                                Remove
+                                            </button>
+                                        </div>
+                                        <Select id={'program-school-' + index} value={row.school_id} onChange={e => changeOffering(index, 'school_id', e.target.value)}>
+                                            <option value="">Select a school</option>
+                                            {schoolOptions(row.school_id)}
+                                        </Select>
+                                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                            <label className="text-xs font-semibold text-gray-600">
+                                                Tuition (NZD)
+                                                <Input aria-label={'Tuition for additional school ' + (index + 1)} className="mt-1" type="number" step="0.01" min="0" value={row.tuition_fee} onChange={e => changeOffering(index, 'tuition_fee', e.target.value)} />
+                                            </label>
+                                            <label className="text-xs font-semibold text-gray-600">
+                                                Intake
+                                                <Input aria-label={'Intake for additional school ' + (index + 1)} className="mt-1" maxLength={255} value={row.intake_months} onChange={e => changeOffering(index, 'intake_months', e.target.value)} placeholder="March, September" />
+                                            </label>
+                                        </div>
+                                    </div>
+                                ))}
+                                <button
+                                    type="button"
+                                    onClick={() => setData('school_offerings', [...data.school_offerings, { school_id: '', tuition_fee: '', intake_months: '' }])}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                                >
+                                    <Plus size={14} /> Add school
+                                </button>
+                            </fieldset>
                             <div className="grid grid-cols-2 gap-4">
                                 <div>
                                     <Label>Location</Label>
@@ -514,10 +600,6 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
                     ) : (
                         <div className="space-y-4">
                             <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <Label>Intake Months</Label>
-                                    <Input value={data.intake_months} onChange={e => setField('intake_months', e.target.value)} placeholder="February, July" />
-                                </div>
                                 <div>
                                     <Label>Duration (months)</Label>
                                     <Input type="number" min="0" value={data.duration_months} onChange={e => setField('duration_months', e.target.value)} />
@@ -608,7 +690,7 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
                             </div>
 
                             <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
-                                <Label>Tuition Fee</Label>
+                                <Label>{data.school_id ? 'Primary School Tuition Fee' : 'Tuition Fee'}</Label>
                                 <div className="space-y-3 mt-2">
                                     {(data.tuition_fees || []).map((row, idx) => (
                                         <div
@@ -780,7 +862,8 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
     );
 }
 
-export default function Programs({ programs = [], schools = [], portalBase = '/admin' }) {
+export default function Programs({ programs = [], schools = [], portalBase = '/admin', featuredCatalog = null }) {
+    const [showFeaturedEditor, setShowFeaturedEditor] = useState(false);
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('All');
     const [categoryFilter, setCategoryFilter] = useState('all');
@@ -870,6 +953,15 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
     return (
         <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
             <Head title="Programs Management" />
+
+            {featuredCatalog && (
+                <div className="space-y-3">
+                    <button type="button" onClick={() => setShowFeaturedEditor(!showFeaturedEditor)} aria-expanded={showFeaturedEditor} className="rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50">
+                        Best 10
+                    </button>
+                    {showFeaturedEditor && <FeaturedProgrammeEditor catalog={featuredCatalog} portalBase={portalBase} />}
+                </div>
+            )}
 
             <div className="hidden lg:flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                 <div>

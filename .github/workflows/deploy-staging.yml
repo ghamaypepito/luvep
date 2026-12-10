@@ -45,6 +45,25 @@ jobs:
           mkdir -p ~/.ssh
           ssh-keyscan -T 20 ${{ secrets.VPS_HOST }} >> ~/.ssh/known_hosts 2>/dev/null || true
 
+      - name: Verify staging database isolation
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} 'bash -s' <<'REMOTE'
+          set -eu
+          database_name() {
+            (
+              cd "$1"
+              php -r 'require "vendor/autoload.php"; $app = require "bootstrap/app.php"; $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); echo $app->make("db")->connection()->getDatabaseName();'
+            )
+          }
+          staging_db=$(database_name /var/www/epathways-staging)
+          production_db=$(database_name /var/www/epathways-production)
+          if [ -z "$staging_db" ] || [ -z "$production_db" ] || [ "$staging_db" = "$production_db" ]; then
+            echo "Staging database isolation could not be verified. Deployment stopped before syncing or migrating."
+            exit 1
+          fi
+          echo "Staging and production use distinct database names."
+          REMOTE
+
       - name: Rsync code to VPS
         run: |
           sync_to_vps() {

@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Portal;
 
 use App\Http\Controllers\Controller;
 use App\Models\PreTenancyForm;
+use App\Models\TenantDocument;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -15,7 +17,7 @@ class PreTenancyFormsController extends Controller
 {
     public function index()
     {
-        $submissions = PreTenancyForm::latest('submitted_at')->get()->map(fn (PreTenancyForm $f) => [
+        $submissions = PreTenancyForm::whereNull('renewal_move_out_id')->latest('submitted_at')->get()->map(fn (PreTenancyForm $f) => [
             'id' => $f->id,
             'reference' => $f->reference,
             'name' => $f->full_legal_name,
@@ -32,8 +34,12 @@ class PreTenancyFormsController extends Controller
     }
 
     /** View one general submission's full responses (staff). */
-    public function show(PreTenancyForm $form)
+    public function show(Request $request, PreTenancyForm $form)
     {
+        if ($form->renewal_move_out_id) {
+            TenantDocument::authorizeStaff($request->user());
+        }
+
         return inertia('portal/accommodation/forms/PreTenancyFormDetail', [
             'form' => [
                 'id' => $form->id,
@@ -42,14 +48,19 @@ class PreTenancyFormsController extends Controller
                 'email' => $form->email,
                 'mobile' => $form->mobile,
                 'submitted_at' => optional($form->submitted_at)->toIso8601String(),
+                'renewalMoveOutId' => $form->renewal_move_out_id,
                 'data' => $form->data,
             ],
         ]);
     }
 
     /** Stream a general-submission document (valid_id / visa) from the private disk. */
-    public function download(\Illuminate\Http\Request $request, PreTenancyForm $form, string $kind)
+    public function download(Request $request, PreTenancyForm $form, string $kind)
     {
+        if ($form->renewal_move_out_id) {
+            TenantDocument::authorizeStaff($request->user());
+        }
+
         abort_unless(in_array($kind, ['valid_id', 'visa'], true), 404);
         $doc = $form->data['documents'][$kind] ?? null;
         abort_unless($doc && ! empty($doc['path']) && Storage::disk('local')->exists($doc['path']), 404);

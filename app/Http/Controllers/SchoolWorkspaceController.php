@@ -10,7 +10,9 @@ use App\Models\SchoolWorkspaceFile;
 use App\Models\SchoolWorkspaceRecord;
 use App\Services\CommunicationService;
 use App\Services\SchoolWorkspaceData;
+use App\Support\LeadAccess;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
@@ -22,10 +24,107 @@ class SchoolWorkspaceController extends Controller
 
     private function authorizeStaff(Request $request): void
     {
-        $user = $request->user();
-        abort_unless($user?->is_active && ($user->isAdmin() || $user->role === 'education')
-            && ! $request->attributes->has('user_view_actor'), 403);
+        abort_unless(self::canManage($request), 403);
         abort_unless(SchoolWorkspaceRecord::available(), 503, 'School management is being installed. Existing school information and Programs remain available. Please retry shortly.');
+    }
+
+    public static function canManage(Request $request): bool
+    {
+        $user = $request->user();
+
+        return $user?->is_active && ($user->isAdmin() || $user->role === 'education')
+            && ! $request->attributes->has('user_view_actor');
+    }
+
+    public function studentEnrolments(Lead $lead): array
+    {
+        $records = SchoolWorkspaceRecord::where('kind', 'enrolment')->where('lead_id', $lead->id)
+            ->with(['school:id,name', 'program:id,title'])
+            ->latest('id')->get()
+            ->sortBy(fn ($record) => in_array(data_get($record->data, 'status'), ['Enrolled', 'Currently Studying'], true) ? 0 : 1)
+            ->values()
+            ->map(fn (SchoolWorkspaceRecord $record) => [
+                'id' => $record->id, 'version' => $record->version,
+                'school_id' => $record->school_id, 'school' => $record->school?->name,
+                'program_id' => $record->program_id, 'program' => $record->program?->title,
+                ...Arr::only($record->data ?? [], ['status', 'intake', 'starts_on', 'ends_on']),
+            ]);
+        $plan = $lead->studyPlans->first();
+
+        return [
+            'records' => $records,
+            'schools' => School::orderBy('name')->get(['id', 'name'])->map(fn (School $school) => $school->only('id', 'name')),
+            'programs' => Program::whereNotNull('school_id')->orderBy('title')->get(['id', 'school_id', 'title']),
+            'statuses' => self::STATUSES['enrolment'],
+            'plan' => [
+                'program' => $plan?->preferred_course,
+                'school_id' => $lead->school_id,
+                'school' => $lead->school?->name ?: ($lead->student_school ?: implode(' · ', array_unique(array_filter($plan?->program_schools ?? [])))),
+                'intake' => $plan?->preferred_intake,
+                'starts_on' => data_get($lead->education_notes, 'actual_course_started_on'),
+            ],
+        ];
+    }
+
+    public function saveStudentEnrolment(Request $request, int $leadId, ?int $recordId = null)
+    {
+        $this->authorizeStaff($request);
+        $lead = Lead::where(fn ($query) => $query->where('is_student', true)->orWhereNotNull('education_stage'))->findOrFail($leadId);
+        abort_unless(LeadAccess::canView($request->user(), $lead), 403);
+        $data = $request->validate([
+            'school_id' => ['required', 'integer', Rule::exists('schools', 'id')],
+            'program_id' => ['required', 'integer', Rule::exists('programs', 'id')->where('school_id', $request->integer('school_id'))],
+            'version' => [$recordId ? 'required' : 'nullable', 'integer', 'min:1'],
+        ] + $this->enrolmentFields());
+        $this->validateDateOrder($data, 'starts_on', 'ends_on');
+
+        DB::transaction(function () use ($request, $lead, $recordId, $data) {
+            School::whereKey($data['school_id'])->lockForUpdate()->firstOrFail();
+            Program::where('school_id', $data['school_id'])->whereKey($data['program_id'])->lockForUpdate()->firstOrFail();
+            $record = $recordId
+                ? SchoolWorkspaceRecord::where('lead_id', $lead->id)->where('kind', 'enrolment')->lockForUpdate()->findOrFail($recordId)
+                : new SchoolWorkspaceRecord(['kind' => 'enrolment', 'lead_id' => $lead->id, 'created_by' => $request->user()->id, 'version' => 0]);
+            if ($recordId && $record->version !== (int) $data['version']) {
+                throw ValidationException::withMessages(['record' => 'This enrolment changed. Refresh before editing again.']);
+            }
+            $this->validateUniqueEnrolment($data['school_id'], $data['program_id'], $lead->id, $data['intake'], $recordId);
+            $record->fill([
+                'school_id' => $data['school_id'], 'program_id' => $data['program_id'],
+                'data' => array_replace($record->data ?? [], Arr::only($data, array_keys($this->enrolmentFields()))),
+                'updated_by' => $request->user()->id, 'version' => $record->version + 1,
+            ])->save();
+            ActivityLog::record('school.workspace_saved', ['properties' => [
+                'school_id' => (int) $record->school_id, 'record_id' => $record->id, 'kind' => 'enrolment', 'version' => $record->version,
+            ]]);
+        });
+
+        return back()->with('success', 'School enrolment saved.');
+    }
+
+    private function enrolmentFields(): array
+    {
+        return [
+            'status' => ['required', Rule::in(self::STATUSES['enrolment'])],
+            'intake' => 'required|string|max:120',
+            'starts_on' => 'nullable|date_format:Y-m-d',
+            'ends_on' => 'nullable|date_format:Y-m-d',
+        ];
+    }
+
+    private function validateDateOrder(array $data, string $start, string $end): void
+    {
+        if (filled($data[$start] ?? null) && filled($data[$end] ?? null) && $data[$end] < $data[$start]) {
+            throw ValidationException::withMessages([$end => 'The end date must be on or after the start date.']);
+        }
+    }
+
+    private function validateUniqueEnrolment($schoolId, $programId, $leadId, $intake, $recordId): void
+    {
+        if (SchoolWorkspaceRecord::where('school_id', $schoolId)->where('kind', 'enrolment')
+            ->where('program_id', $programId)->where('lead_id', $leadId)->where('data->intake', $intake)
+            ->when($recordId, fn ($query) => $query->where('id', '!=', $recordId))->exists()) {
+            throw ValidationException::withMessages(['record' => 'This student already has an enrolment for this programme and intake. Edit the existing record.']);
+        }
     }
 
     public function show(Request $request, $id)
@@ -34,6 +133,24 @@ class SchoolWorkspaceController extends Controller
         $school = School::findOrFail($id);
 
         return inertia('portal/education/SchoolWorkspace', SchoolWorkspaceData::forSchool($request, $school));
+    }
+
+    public function storeNote(Request $request, $id)
+    {
+        $this->authorizeStaff($request);
+        $school = School::findOrFail($id);
+        $validated = $request->validate(['body' => 'required|string|max:5000']);
+        $author = $request->user();
+
+        SchoolWorkspaceRecord::create([
+            'school_id' => $school->id,
+            'kind' => SchoolWorkspaceRecord::KIND_NOTE,
+            'data' => ['body' => $validated['body'], 'author' => $author->name],
+            'created_by' => $author->id,
+            'updated_by' => $author->id,
+        ]);
+
+        return back();
     }
 
     public function sendEmail(Request $request, $id, CommunicationService $comms)
@@ -108,8 +225,7 @@ class SchoolWorkspaceController extends Controller
             'attachments.*' => 'file|mimes:pdf,doc,docx,xls,xlsx,csv,txt,jpg,jpeg,png,eml,msg|max:10240',
         ];
         $fields = match ($kind) {
-            'enrolment' => ['status' => ['required', Rule::in(self::STATUSES[$kind])], 'intake' => 'required|string|max:120',
-                'starts_on' => 'nullable|date_format:Y-m-d', 'ends_on' => 'nullable|date_format:Y-m-d'],
+            'enrolment' => $this->enrolmentFields(),
             'communication' => ['status' => ['required', Rule::in(self::STATUSES[$kind])], 'communicated_on' => 'required|date_format:Y-m-d',
                 'subject' => 'required|string|max:255', 'type' => 'required|in:Email,Meeting,Phone Call,Other', 'contact' => 'nullable|string|max:191',
                 'staff_id' => ['required', 'integer', Rule::exists('users', 'id')->where('is_active', true)->whereIn('role', ['admin', 'super_admin', 'education'])],
@@ -123,9 +239,7 @@ class SchoolWorkspaceController extends Controller
         };
         $validated = $request->validate($rules + $fields);
         foreach ([['starts_on', 'ends_on'], ['opens_on', 'closes_on']] as [$start, $end]) {
-            if (filled($validated[$start] ?? null) && filled($validated[$end] ?? null) && $validated[$end] < $validated[$start]) {
-                throw \Illuminate\Validation\ValidationException::withMessages([$end => 'The end date must be on or after the start date.']);
-            }
+            $this->validateDateOrder($validated, $start, $end);
         }
         $paths = [];
         try {
@@ -154,10 +268,8 @@ class SchoolWorkspaceController extends Controller
                         throw \Illuminate\Validation\ValidationException::withMessages(['record' => 'This course already has school details. Edit that record.']);
                     }
                 }
-                if ($kind === 'enrolment' && SchoolWorkspaceRecord::where('school_id', $id)->where('kind', 'enrolment')
-                    ->where('program_id', $validated['program_id'])->where('lead_id', $validated['lead_id'])->where('data->intake', $validated['intake'])
-                    ->when($recordId, fn ($q) => $q->where('id', '!=', $recordId))->exists()) {
-                    throw \Illuminate\Validation\ValidationException::withMessages(['record' => 'This student already has an enrolment for this programme and intake. Edit the existing record.']);
+                if ($kind === 'enrolment') {
+                    $this->validateUniqueEnrolment($id, $validated['program_id'], $validated['lead_id'], $validated['intake'], $recordId);
                 }
                 $retained = array_intersect_key($record->data ?? [], array_flip(['message_log_id', 'to', 'cc']));
                 $record->fill(['program_id' => $validated['program_id'] ?? null, 'lead_id' => $validated['lead_id'] ?? null,

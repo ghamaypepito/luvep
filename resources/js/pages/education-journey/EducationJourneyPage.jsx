@@ -19,9 +19,8 @@ import visaImg from "@assets/Services/visa.png";
 import settlementImg from "@assets/Services/settlement.png";
 import agentsImg from "@assets/Services/agents.png";
 import dinaImage from "@assets/team/dina.png";
-import bryllImage from "@assets/team/bryll.png";
 import emmaImage from "@assets/team/emma.png";
-import bannerTeam from "@assets/banner/team_education.png";
+import bannerTeam from "@assets/banner/team_education_emma_dinah.webp";
 
 // Partner Logos
 import logoAIS from "@assets/Partners/AIS.png";
@@ -43,7 +42,7 @@ import logoTawera from "@assets/Partners/tawera.png";
 import logoWhiteCliffe from "@assets/Partners/whitecligge.png";
 import logoWintec from "@assets/Partners/wintec.png";
 
-export default function EducationJourney({ activePromos = [], reviews = [], stats = { count: 0, average: 0 }, programs = [] }) {
+export default function EducationJourney({ activePromos = [], reviews = [], stats = { count: 0, average: 0 }, programs = [], featuredPrograms = null }) {
     const [activeProgram, setActiveProgram] = useState(0);
 
     const demandPrograms = [
@@ -190,7 +189,7 @@ export default function EducationJourney({ activePromos = [], reviews = [], stat
             </section>
 
             {/* Best 10 Green List programmes — numbered card carousel */}
-            <Top10GreenList programs={programs} />
+            <Top10GreenList programs={programs} featuredPrograms={featuredPrograms} />
 
             {/* Services Section */}
             <section id="services" className="bg-white text-[#282728] py-32 font-urbanist overflow-hidden">
@@ -492,18 +491,13 @@ export default function EducationJourney({ activePromos = [], reviews = [], stat
                         </motion.p>
                     </div>
 
-                    {/* Consultant Grid — 3 vertical cards in a row. Big
-                        portrait image on top gives each card real presence
-                        (the horizontal-inside-card layout was too cramped
-                        when squeezed into 3 columns). */}
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8 lg:gap-10">
+                    <div className="mx-auto grid max-w-[880px] grid-cols-1! gap-8 md:grid-cols-2! lg:gap-10">
                         {[
-                            { name: "Fhilip Bryll Añabeza", role: "Education Consultant", credential: "Student Enrolment Specialist", img: bryllImage },
                             { name: "Emma Ceballo", role: "Head of Education Dept", credential: "Enrolment & Student Success", img: emmaImage },
                             { name: "Dinah Jabone", role: "CEO / Founder", credential: "10+ years guiding journeys", img: dinaImage }
                         ].map((c, i) => (
                             <motion.div
-                                key={i}
+                                key={c.name}
                                 initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: i * 0.1 }}
                                 className="flex flex-col bg-white border border-gray-200 rounded-sm overflow-hidden group hover:border-[#282728] hover:shadow-xl transition-all duration-500"
                             >
@@ -664,7 +658,7 @@ export default function EducationJourney({ activePromos = [], reviews = [], stat
                     >
                         <img 
                             src={bannerTeam} 
-                            alt="Education Team" 
+                            alt="Emma Ceballo and Dinah Jabone, ePathways Education Team"
                             className="w-full h-auto transition-transform duration-1000 group-hover:scale-105"
                         />
                         <div className="absolute inset-0 bg-gradient-to-t from-[#0a0f0a]/30 to-transparent pointer-events-none"></div>

@@ -171,7 +171,7 @@ class FinanceReportController extends Controller
     private function aging(string $model, string $currency): array
     {
         $rows = $model::where('currency', $currency)->whereNotIn('status', ['draft', 'void'])->with('payments')->get()
-            ->filter(fn ($r) => ! in_array($r->payment_status, ['paid', 'void'], true) && $r->balance > 0.005);
+            ->filter(fn ($r) => $r->isOutstanding());
 
         $buckets = ['current' => 0, '1-30' => 0, '31-60' => 0, '61-90' => 0, '90+' => 0];
         $list = [];

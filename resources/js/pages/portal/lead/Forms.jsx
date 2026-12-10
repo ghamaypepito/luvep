@@ -68,7 +68,8 @@ function FormCard({ card }) {
     }
 
     return (
-        <Link href={card.href} className="flex items-start gap-3 rounded-xl border border-gray-100 bg-white shadow-sm px-4 py-3.5 hover:border-[#009688]/40 hover:shadow transition-all group">
+        <Link href={card.href} method={card.method ?? "get"} as={card.method === "post" ? "button" : "a"}
+            className="flex w-full text-left items-start gap-3 rounded-xl border border-gray-100 bg-white shadow-sm px-4 py-3.5 hover:border-[#009688]/40 hover:shadow transition-all group">
             {body}
         </Link>
     );

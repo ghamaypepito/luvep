@@ -13,7 +13,7 @@ class ProtectHrLegacyDtr
 {
     public function handle(Request $request, Closure $next)
     {
-        if ($request->user() && in_array($request->route()?->getName(), ['dtr.entry', 'dtr.pending.toggle', 'dtr.setup', 'admin.dtr.entry.update', 'admin.dtr.entry.delete'], true)) {
+        if ($request->user() && in_array($request->route()?->getName(), ['dtr.entry', 'dtr.pending.toggle', 'dtr.setup', 'admin.dtr.entry.update', 'admin.dtr.entry.delete', 'portal.accommodation.dtr.notes.store'], true)) {
             $target = in_array($request->route()?->getName(), ['admin.dtr.entry.update', 'admin.dtr.entry.delete', 'dtr.setup'], true) ? (int) ($request->input('user_id') ?? $request->user()->id) : $request->user()->id;
 
             try {

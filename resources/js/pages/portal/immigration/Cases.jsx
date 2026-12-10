@@ -5,13 +5,15 @@ import { toast } from "sonner";
 import {
     Globe, ChevronRight, ChevronDown, AlertTriangle, Search,
     FileText, ExternalLink, Users, Calendar, ArrowUpDown,
-    ArrowUp, ArrowDown, Plus, X, TrendingUp, Copy, MoreHorizontal,
+    ArrowUp, ArrowDown, Plus, X, TrendingUp, Copy,
     Archive, Pencil, Mail, Phone, Paperclip, KeyRound,
     ArrowLeftRight, UserPlus, Loader2, Check, Eye, Link2,
     Sparkles, Trash2,
 } from "lucide-react";
 import { AvatarPhoto } from "@/components/ui/Avatar";
 import CaseFilesModal from "@/components/immigration/CaseFilesModal";
+import VisaEffectiveDateField from "@/components/immigration/VisaEffectiveDateField";
+import RowMenu from "@/components/immigration/RowMenu";
 import { priorityRing, priorityRank } from "@/utils/priority";
 import { immBase, isAgentCasePortal } from "@/lib/caseRoutes";
 
@@ -1667,7 +1669,7 @@ function StagePicker({ caseId, stages, value, fallback, open, onToggle, onClose,
             return;
         }
         // "Request to Lodge" / "Withdrawn" — offer an optional note before moving.
-        if (stage === "Request to Lodge" || stage === "Withdrawn") {
+        if (["Request to Lodge", "Visa Lodged", "RFI Responded", "Withdrawn"].includes(stage)) {
             onClose();
             setNoteStage(stage);
             return;
@@ -1792,6 +1794,7 @@ function StagePicker({ caseId, stages, value, fallback, open, onToggle, onClose,
 // note; leaving it blank simply moves the stage.
 function StageNoteModal({ caseId, stage, onClose }) {
     const [note, setNote] = useState("");
+    const [effectiveOn, setEffectiveOn] = useState("");
     const [saving, setSaving] = useState(false);
 
     useEffect(() => {
@@ -1805,7 +1808,7 @@ function StageNoteModal({ caseId, stage, onClose }) {
         setSaving(true);
         router.post(
             `${immBase()}/cases/${caseId}/stage`,
-            { immigration_stage: stage, stage_note: note },
+            { immigration_stage: stage, stage_note: note, ...(effectiveOn ? { effective_on: effectiveOn } : {}) },
             {
                 preserveScroll: true,
                 preserveState: true,
@@ -1829,7 +1832,8 @@ function StageNoteModal({ caseId, stage, onClose }) {
                     <button type="button" onClick={onClose} className="text-gray-400 hover:text-gray-700"><X size={16} /></button>
                 </header>
 
-                <div className="px-5 py-4">
+                <div className="px-5 py-4 space-y-3">
+                    {stage !== "Request to Lodge" && <VisaEffectiveDateField value={effectiveOn} onChange={setEffectiveOn} />}
                     <label className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">Note (optional)</label>
                     <textarea
                         autoFocus
@@ -1867,6 +1871,7 @@ function StageNoteModal({ caseId, stage, onClose }) {
 function DeclineVisaModal({ caseId, onClose }) {
     const [file, setFile] = useState(null);
     const [note, setNote] = useState("");
+    const [effectiveOn, setEffectiveOn] = useState("");
     const [notify, setNotify] = useState(true);
     const [saving, setSaving] = useState(false);
 
@@ -1881,7 +1886,7 @@ function DeclineVisaModal({ caseId, onClose }) {
         setSaving(true);
         router.post(
             `${immBase()}/cases/${caseId}/decline`,
-            { document: file, note, notify: notify ? 1 : 0 },
+            { document: file, note, notify: notify ? 1 : 0, ...(effectiveOn ? { effective_on: effectiveOn } : {}) },
             {
                 forceFormData: true,
                 preserveScroll: true,
@@ -1906,6 +1911,7 @@ function DeclineVisaModal({ caseId, onClose }) {
                 </header>
 
                 <div className="px-5 py-4 space-y-4">
+                    <VisaEffectiveDateField value={effectiveOn} onChange={setEffectiveOn} />
                     {/* Document upload */}
                     <div>
                         <label className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">Decline letter (optional)</label>
@@ -1970,6 +1976,7 @@ function DeclineVisaModal({ caseId, onClose }) {
 function OutcomeModal({ caseId, stage, onClose }) {
     const [file, setFile] = useState(null);
     const [note, setNote] = useState("");
+    const [effectiveOn, setEffectiveOn] = useState("");
     const [notify, setNotify] = useState(true);
     const [saving, setSaving] = useState(false);
 
@@ -1984,7 +1991,7 @@ function OutcomeModal({ caseId, stage, onClose }) {
         setSaving(true);
         router.post(
             `${immBase()}/cases/${caseId}/outcome`,
-            { stage, document: file, note, notify: notify ? 1 : 0 },
+            { stage, document: file, note, notify: notify ? 1 : 0, ...(effectiveOn ? { effective_on: effectiveOn } : {}) },
             {
                 forceFormData: true,
                 preserveScroll: true,
@@ -2009,6 +2016,7 @@ function OutcomeModal({ caseId, stage, onClose }) {
                 </header>
 
                 <div className="px-5 py-4 space-y-4">
+                    <VisaEffectiveDateField value={effectiveOn} onChange={setEffectiveOn} />
                     {/* Document upload */}
                     <div>
                         <label className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">Document (optional)</label>
@@ -2074,10 +2082,12 @@ function OutcomeModal({ caseId, stage, onClose }) {
 // automation (PDFs attached to the email) when "notify" is ticked.
 export function RequestInfoModal({ caseId, onClose, medical = false }) {
     const STAGE = medical ? "Request for Medical" : "Request for Information";
+    const deadlineId = React.useId();
     const today = new Date().toISOString().slice(0, 10);
     const [files, setFiles] = useState([]);
     const [deadline, setDeadline] = useState("");
     const [note, setNote] = useState("");
+    const [effectiveOn, setEffectiveOn] = useState("");
     const [notify, setNotify] = useState(true);
     const [saving, setSaving] = useState(false);
     const [notificationRetry, setNotificationRetry] = useState(false);
@@ -2158,7 +2168,8 @@ export function RequestInfoModal({ caseId, onClose, medical = false }) {
         setSaving(true);
         router.post(
             `${immBase()}/cases/${caseId}/${medical ? "medical" : "rfi"}`,
-            notificationRetry ? { retry_notification: 1 } : { deadline, note, notify: notify ? 1 : 0, documents: files, ...(medical ? {} : { requested_documents }) },
+            notificationRetry ? { retry_notification: 1 } : { deadline, note, notify: notify ? 1 : 0, documents: files,
+                ...(effectiveOn ? { effective_on: effectiveOn } : {}), ...(medical ? {} : { requested_documents }) },
             {
                 forceFormData: true,
                 preserveScroll: true,
@@ -2213,6 +2224,7 @@ export function RequestInfoModal({ caseId, onClose, medical = false }) {
                     {/* Right pane — the form + extracted documents. */}
                     <div className={`px-5 py-4 space-y-4 overflow-y-auto min-h-0 flex-1 ${files.length ? "md:w-1/2" : ""}`}>
                     {notificationRetry && <p role="alert" className="text-sm text-amber-800">The medical request and notice are saved. The email could not be queued. Check the client email and active Request for Medical template, then retry notification. This will not upload the notice again.</p>}
+                    {!notificationRetry && <VisaEffectiveDateField value={effectiveOn} onChange={setEffectiveOn} />}
                     {/* Sequence: 1) upload the letter, 2) deadline (auto-filled
                         from it), 3) the documents it requests. */}
 
@@ -2242,12 +2254,13 @@ export function RequestInfoModal({ caseId, onClose, medical = false }) {
 
                     {/* 2 — Deadline (auto-filled from the letter when found) */}
                     <div>
-                        <label className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
+                        <label htmlFor={deadlineId} className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">
                             Response deadline <span className="text-rose-500">*</span>
                         </label>
                         <div className="relative">
                             <Calendar size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                             <input
+                                id={deadlineId}
                                 type="date"
                                 value={deadline}
                                 min={today}
@@ -2590,141 +2603,6 @@ function fmtDateTime(d) {
     } catch {
         return d;
     }
-}
-
-/**
- * Three-dot row action menu. Items are `{ key, label, icon, onClick?,
- * href? }`. Renders the popover in a React portal at body level so it
- * escapes any ancestor `overflow-hidden` on the table.
- */
-function RowMenu({ items = [] }) {
-    const [open, setOpen] = useState(false);
-    const [coords, setCoords] = useState({ top: 0, left: 0, openUp: false });
-    const triggerRef = useRef(null);
-    const menuRef = useRef(null);
-    const MENU_W = 220;
-
-    useEffect(() => {
-        if (!open || !triggerRef.current) return;
-        const place = () => {
-            const r = triggerRef.current.getBoundingClientRect();
-            // Anchor the menu's right edge to the trigger so it opens
-            // leftward (the actions column lives at the right of the row).
-            // Flip upward when there isn't room below (row near the viewport
-            // bottom) so the menu never gets clipped by the window edge.
-            const menuH = Math.min(360, items.length * 38 + 16);
-            const spaceBelow = window.innerHeight - r.bottom;
-            const openUp = spaceBelow < menuH + 12 && r.top > spaceBelow;
-            setCoords({
-                top:  openUp ? r.top - 6 : r.bottom + 6,
-                left: Math.min(r.right - MENU_W, window.innerWidth - MENU_W - 8),
-                openUp,
-            });
-        };
-        place();
-        const onScroll = () => place();
-        window.addEventListener('scroll', onScroll, true);
-        window.addEventListener('resize', onScroll);
-        return () => {
-            window.removeEventListener('scroll', onScroll, true);
-            window.removeEventListener('resize', onScroll);
-        };
-    }, [open]);
-
-    useEffect(() => {
-        if (!open) return;
-        const onDocClick = (e) => {
-            if (menuRef.current?.contains(e.target) || triggerRef.current?.contains(e.target)) return;
-            setOpen(false);
-        };
-        const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
-        document.addEventListener('mousedown', onDocClick);
-        document.addEventListener('keydown', onKey);
-        return () => {
-            document.removeEventListener('mousedown', onDocClick);
-            document.removeEventListener('keydown', onKey);
-        };
-    }, [open]);
-
-    const handleClick = (item) => {
-        setOpen(false);
-        item.onClick?.();
-    };
-
-    return (
-        <>
-            <button
-                ref={triggerRef}
-                type="button"
-                onClick={() => setOpen(!open)}
-                title="More actions"
-                className={`inline-flex items-center justify-center w-7 h-7 rounded-md transition-colors ${open ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100'}`}
-            >
-                <MoreHorizontal size={14} />
-            </button>
-
-            {open && typeof document !== 'undefined' && createPortal(
-                <div
-                    ref={menuRef}
-                    role="menu"
-                    style={{
-                        position: 'fixed',
-                        top:    coords.openUp ? 'auto' : coords.top,
-                        bottom: coords.openUp ? (window.innerHeight - coords.top) : 'auto',
-                        left:   Math.max(8, coords.left),
-                        width:  MENU_W,
-                        maxHeight: 360,
-                        overflowY: 'auto',
-                    }}
-                    className="z-[60] bg-white rounded-xl shadow-2xl border border-gray-100 py-1.5"
-                >
-                    {items.map((it, idx) => {
-                        const Icon = it.icon;
-                        if (it.disabled) {
-                            return (
-                                <div key={it.key} className="flex items-center gap-2.5 px-3 py-2 text-xs text-gray-400 cursor-default select-none">
-                                    {Icon && <Icon size={13} className="text-gray-300" />}
-                                    {it.label}
-                                </div>
-                            );
-                        }
-                        // Destructive items (Archive, Delete) sit at the
-                        // bottom of the menu separated by a divider.
-                        const showDivider = it.danger && items[idx - 1] && ! items[idx - 1].danger;
-                        const itemTone = it.danger
-                            ? 'text-red-700 hover:bg-red-50'
-                            : 'text-gray-700 hover:bg-gray-50';
-                        const iconTone = it.danger ? 'text-red-400' : 'text-gray-400';
-                        const inner = (
-                            <span className={`flex items-center gap-2.5 px-3 py-2 text-xs cursor-pointer ${itemTone}`}>
-                                {Icon && <Icon size={13} className={iconTone} />}
-                                {it.label}
-                            </span>
-                        );
-                        return (
-                            <React.Fragment key={it.key}>
-                                {showDivider && <div className="my-1 border-t border-gray-100" />}
-                                {it.href ? (
-                                    <Link href={it.href} onClick={() => setOpen(false)} className="block">
-                                        {inner}
-                                    </Link>
-                                ) : (
-                                    <button
-                                        type="button"
-                                        onClick={() => handleClick(it)}
-                                        className="w-full text-left block"
-                                    >
-                                        {inner}
-                                    </button>
-                                )}
-                            </React.Fragment>
-                        );
-                    })}
-                </div>,
-                document.body
-            )}
-        </>
-    );
 }
 
 // Write the public /track link + raw code to the clipboard in a single

@@ -75,7 +75,12 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
     const periodFilters = document.querySelector('[aria-label="Report period"]');
     const accomplishments = document.querySelector('[aria-label="My Education accomplishments"]');
     const weeklyNotes = [...document.querySelectorAll('h2')].find(heading => heading.textContent === 'Weekly notes');
+    const noteActivity = document.getElementById('education-note-activity');
     assert.ok(accomplishments && weeklyNotes, 'Both supporting sections remain available');
+    assert.ok(noteActivity && accomplishments.nextElementSibling === noteActivity,
+        'Automatic note activity follows My Education accomplishments directly');
+    assert.ok(noteActivity.compareDocumentPosition(weeklyNotes) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
+        'Keep the accomplishments and automatic activity above Weekly notes');
     assert.ok(periodFilters.compareDocumentPosition(cards) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
     assert.ok(cards.compareDocumentPosition(weeklyNotes) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
         'Show the main Education cards before Weekly notes');

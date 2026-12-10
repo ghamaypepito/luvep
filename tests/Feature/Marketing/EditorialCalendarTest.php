@@ -5,6 +5,7 @@ namespace Tests\Feature\Marketing;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 class EditorialCalendarTest extends TestCase
@@ -38,7 +39,7 @@ class EditorialCalendarTest extends TestCase
         ])->assertOk()->json();
     }
 
-    public function test_staff_can_save_and_submit_but_only_super_admins_can_approve_and_publish(): void
+    public function test_staff_without_an_approval_grant_can_submit_but_cannot_approve_or_publish(): void
     {
         $this->postJson(self::BASE, $this->article())->assertUnauthorized();
         $this->actingAs(User::factory()->create(['role' => 'sales']))
@@ -62,6 +63,59 @@ class EditorialCalendarTest extends TestCase
         $published = $this->stage($approved, 'publish');
         $this->assertSame('published', $published['status']);
         $this->assertSame('nz-study-checklist', $published['published_slug']);
+    }
+
+    public function test_granted_reviewer_can_approve_the_current_article_revision_without_publishing(): void
+    {
+        $reviewer = User::factory()->create(['role' => 'admin', 'module_permissions' => ['article_approval']]);
+        $this->withoutVite()->actingAs($reviewer);
+        $this->get('/admin/content-calendar')->assertInertia(fn (Assert $page) => $page
+            ->component('admin/editorial/ContentCalendar')
+            ->where('canApproveArticles', true)
+            ->where('canPublish', false)
+            ->where('canApproveSocialPosts', true)
+            ->where('canPublishSocialPosts', false));
+
+        $draft = $this->postJson(self::BASE, $this->article())->assertCreated()->json();
+        $url = self::BASE.'/'.$draft['id'];
+        $this->postJson($url.'/approve', ['revision' => $draft['revision']])->assertConflict();
+        $submitted = $this->stage($draft, 'submit');
+        $this->postJson($url.'/approve', ['revision' => $submitted['revision'] + 1])->assertConflict();
+        $approved = $this->stage($submitted, 'approve');
+        $this->assertDatabaseHas('editorial_articles', [
+            'id' => $draft['id'], 'status' => 'approved', 'approved_by' => $reviewer->id,
+            'approved_revision' => $approved['revision'], 'published_at' => null,
+        ]);
+        $this->postJson($url.'/publish', ['revision' => $approved['revision']])->assertForbidden();
+
+        $reviewer->update(['module_permissions' => []]);
+        $this->actingAs($reviewer)->postJson($url.'/approve', ['revision' => $approved['revision']])->assertForbidden();
+    }
+
+    public function test_granted_publisher_can_publish_only_the_current_approved_article_revision(): void
+    {
+        config(['services.ghl.article_facebook_enabled' => false]);
+        $publisher = User::factory()->create(['role' => 'admin', 'module_permissions' => ['article_publishing']]);
+        $this->withoutVite()->actingAs($publisher);
+        $this->get('/admin/content-calendar')->assertInertia(fn (Assert $page) => $page
+            ->component('admin/editorial/ContentCalendar')
+            ->where('canApproveArticles', false)
+            ->where('canPublish', true)
+            ->where('canPublishSocialPosts', false));
+
+        $draft = $this->postJson(self::BASE, $this->article())->assertCreated()->json();
+        $url = self::BASE.'/'.$draft['id'];
+        $this->postJson($url.'/publish', ['revision' => $draft['revision']])->assertConflict();
+        $submitted = $this->stage($draft, 'submit');
+        $this->postJson($url.'/approve', ['revision' => $submitted['revision']])->assertForbidden();
+
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'module_permissions' => ['article_approval']]));
+        $approved = $this->stage($submitted, 'approve');
+
+        $this->actingAs($publisher)->postJson($url.'/publish', ['revision' => $approved['revision'] + 1])->assertConflict();
+        $published = $this->stage($approved, 'publish');
+        $this->assertSame('published', $published['status']);
+        $this->get('/articles/'.$published['published_slug'])->assertOk();
     }
 
     public function test_saved_edits_restart_review_and_keep_the_public_snapshot_and_slug(): void

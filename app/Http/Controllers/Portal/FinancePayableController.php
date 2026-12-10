@@ -74,7 +74,7 @@ class FinancePayableController extends Controller
         $currency = strtoupper(config('services.booking.currency', 'nzd'));
 
         foreach ($rows->where('currency', $currency) as $r) {
-            if (in_array($r->payment_status, ['paid', 'void'], true) || $r->balance <= 0.005) {
+            if (! $r->isOutstanding()) {
                 continue;
             }
             $buckets[$r->aging_bucket] += $r->balance;

@@ -694,7 +694,7 @@ class LeadDocumentController extends Controller
             $consultancyScenario = $this->consultancyScenarioForType($type);
             $overrides = $this->feeOverridesFromRequest($request);
 
-            $isEnglishAgreement = in_array($type, ['english_engagement', 'english_offshore', 'english_offshore_1000'], true);
+            $isEnglishAgreement = in_array($type, \App\Services\ConsultancyReviewService::ENGLISH_TYPES, true);
 
             if ($consultancyScenario !== null
                 || in_array($type, ['consultancy_onshore', 'consultancy_offshore', 'consultancy_offshore_zero'], true)
@@ -704,12 +704,11 @@ class LeadDocumentController extends Controller
                 // fees + bank details onto the lead. The reviewer previews it
                 // live; the PDF is generated and attached only on approval, then
                 // posted to the client's tracking link.
-                \App\Services\ConsultancyReviewService::submit($lead, $type, $overrides, optional($request->user())->id);
+                $review = \App\Services\ConsultancyReviewService::submit($lead, $type, $overrides, optional($request->user())->id);
 
                 // Notify via the Education "Consultancy agreement submitted for
                 // verification" automation (a no-op unless an admin enabled it).
-                $review = is_array($lead->fresh()->consultancy_review) ? $lead->fresh()->consultancy_review : [];
-                app(\App\Services\EmailAutomationService::class)->fire('education.consultancy.submitted', $lead->fresh(), [
+                app(\App\Services\EmailAutomationService::class)->fireStaffOnly('education.consultancy.submitted', $lead->fresh(), [
                     'agreement_type' => \App\Services\ConsultancyReviewService::scenarioLabel($type),
                     'total_amount' => \App\Services\ConsultancyReviewService::totalAmount($review),
                 ]);
@@ -754,26 +753,17 @@ class LeadDocumentController extends Controller
             'Only a generated English agreement can be sent for verification.'
         );
 
-        // Already under review — don't clobber an in-flight review.
-        $review = is_array($lead->consultancy_review) ? $lead->consultancy_review : [];
-        if (in_array($review['status'] ?? null, ['pending', 'verified'], true)) {
+        $type = \App\Services\ConsultancyReviewService::englishTypeForVariant($doc->source_variant);
+        $overrides = ['currency' => $type === 'english_engagement' ? 'php' : 'nzd'];
+
+        $review = \App\Services\ConsultancyReviewService::submit($lead, $type, $overrides, optional($request->user())->id, $doc->id);
+        if ($review === null) {
             return back()->with('success', 'This agreement is already in the verification queue.');
         }
 
-        // Infer the variant + currency from the stored document.
-        $type = match ($doc->source_variant) {
-            'engagement-english-offshore' => 'english_offshore',
-            'engagement-english-offshore-1000' => 'english_offshore_1000',
-            default => 'english_engagement',
-        };
-        $overrides = ['currency' => $type === 'english_engagement' ? 'php' : 'nzd'];
-
-        \App\Services\ConsultancyReviewService::submit($lead, $type, $overrides, optional($request->user())->id);
-
-        $fresh = is_array($lead->fresh()->consultancy_review) ? $lead->fresh()->consultancy_review : [];
-        app(\App\Services\EmailAutomationService::class)->fire('education.consultancy.submitted', $lead->fresh(), [
+        app(\App\Services\EmailAutomationService::class)->fireStaffOnly('education.consultancy.submitted', $lead->fresh(), [
             'agreement_type' => \App\Services\ConsultancyReviewService::scenarioLabel($type),
-            'total_amount' => \App\Services\ConsultancyReviewService::totalAmount($fresh),
+            'total_amount' => \App\Services\ConsultancyReviewService::totalAmount($review),
         ]);
 
         return back()->with('success', "English agreement sent for verification — {$lead->first_name} {$lead->last_name}.");
@@ -1751,14 +1741,8 @@ class LeadDocumentController extends Controller
             $view = 'agreements.engagement-english';
             $payload = $this->englishEngagementPayload($lead, $overrides['currency'] ?? 'php', (int) ($overrides['english_fee'] ?? 14500), (int) ($overrides['pte_fee'] ?? 240))
                 + $generator->englishBankVars($overrides);
-        } elseif ($type === 'english_offshore' || $type === 'english_offshore_1000') {
-            $view = 'agreements.engagement-english-offshore';
-            $ov = $overrides;
-            if ($type === 'english_offshore_1000') {
-                $ov['offshore_variant'] = 'package_1000';
-            }
-            $payload = $generator->buildEnglishOffshorePayload($lead, $overrides['currency'] ?? 'nzd', $ov);
-            $payload['preview'] = true;
+        } elseif (in_array($type, \App\Services\ConsultancyReviewService::ENGLISH_NZD_TYPES, true)) {
+            [$view, $payload] = \App\Services\ConsultancyReviewService::previewPayload($generator, $lead, $type, $overrides);
         } else {
             return response('<html><body style="font-family:sans-serif;padding:2rem;color:#666">Unknown document type.</body></html>', 400)
                 ->header('Content-Type', 'text/html; charset=utf-8');
@@ -2111,9 +2095,10 @@ class LeadDocumentController extends Controller
         }
 
         $context = \App\Services\EnglishAgreementAccess::emailContext($document);
-        $result = app(\App\Services\CommunicationService::class)->sendTemplated('consultancy_agreement', $lead, $context);
-        if ($context && ! ($result['email'] ?? null)) {
-            Mail::to($lead->email)->send(new \App\Mail\DocumentReadyNotification($lead, 'agreement', $context['agreement_url']));
+        $attachments = \App\Services\ConsultancyReviewService::approvalAttachments($document);
+        $result = app(\App\Services\CommunicationService::class)->sendTemplated('consultancy_agreement', $lead, $context, attachments: $attachments);
+        if (($context || $attachments) && ! ($result['email'] ?? null)) {
+            Mail::to($lead->email)->send(new \App\Mail\DocumentReadyNotification($lead, 'agreement', $context['agreement_url'] ?? null, $attachments));
         }
 
         return true;
