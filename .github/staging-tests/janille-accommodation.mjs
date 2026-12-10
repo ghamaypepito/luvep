@@ -4,7 +4,7 @@ import { chromium, expect } from '@playwright/test';
 
 const f = JSON.parse(await readFile(process.argv[2], 'utf8'));
 assert.equal(f.origin, 'https://staging.epathways.co.nz');
-assert.equal(f.loopback, 'http://127.0.0.1:18643');
+assert.equal(f.loopback, 'http://127.0.0.1:18657');
 const browser = await chromium.launch();
 const schedule = '/portal/accommodation/payment-schedule';
 const errors = [];

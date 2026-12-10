@@ -41,7 +41,7 @@ try {
     if ($mode === 'serve') {
         $settings = config()->all();
         $settings['accommodation']['payment_schedule_editors'] = [$email];
-        $settings['app']['url'] = 'http://127.0.0.1:18643';
+        $settings['app']['url'] = 'http://127.0.0.1:18657';
         $settings['session']['domain'] = null;
         $settings['session']['secure'] = false;
         $settings['session']['cookie'] = 'accommodation_qa_session';
@@ -51,7 +51,7 @@ try {
         file_put_contents($cache, '<?php return '.var_export($settings, true).';');
         chmod($cache, 0600);
         $router = escapeshellarg(base_path('vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php'));
-        $command = 'cd public && APP_CONFIG_CACHE='.escapeshellarg($cache).' timeout 420s php -S 127.0.0.1:18643 '.$router;
+        $command = 'cd public && APP_CONFIG_CACHE='.escapeshellarg($cache).' timeout 420s php -S 127.0.0.1:18657 '.$router;
         passthru($command, $exit);
         unlink($cache);
         rmdir($temp);
@@ -81,7 +81,7 @@ try {
             'is_active' => true, 'total_rooms' => 2, 'rent_single' => 200, 'status' => 'unavailable',
         ]));
     });
-    echo json_encode(['origin' => $origin, 'loopback' => 'http://127.0.0.1:18643',
+    echo json_encode(['origin' => $origin, 'loopback' => 'http://127.0.0.1:18657',
         'id' => $property->id, 'code' => $code, 'email' => $email, 'password' => $password,
         'correction' => $correction], JSON_THROW_ON_ERROR);
 } catch (Throwable $exception) {

@@ -53,12 +53,13 @@ jobs:
           }
           trap cleanup EXIT
           mode=setup run_fixture > "$fixture"
-          mode=serve run_fixture -o ExitOnForwardFailure=yes -L 18643:127.0.0.1:18643 > /tmp/accommodation-server.log 2>&1 &
+          mode=serve run_fixture -o ExitOnForwardFailure=yes -L 18657:127.0.0.1:18657 > /tmp/accommodation-server.log 2>&1 &
           tunnel=$!
           for retry in {1..20}; do
-            if curl -fsS -o /dev/null http://127.0.0.1:18643/login; then break; fi
+            if curl -fsS -o /dev/null http://127.0.0.1:18657/login; then break; fi
             sleep 1
           done
+          curl -fsS -o /dev/null http://127.0.0.1:18657/login || { tail -n 6 /tmp/accommodation-server.log; exit 1; }
           node .github/staging-tests/janille-accommodation.mjs "$fixture"
       - uses: actions/upload-artifact@v4
         with:
