@@ -131,7 +131,7 @@ function AssessmentEditor({ assessment }) {
     const readOnly = assessment.read_only_fields || [];
     const setField = (k, v) => setValues((prev) => ({ ...prev, [k]: v }));
 
-    const save = () => {
+    const save = (submit = false) => {
         const changed = {};
         for (const [key, value] of Object.entries(values)) {
             if (readOnly.includes(key)) continue;
@@ -142,16 +142,18 @@ function AssessmentEditor({ assessment }) {
                 changed[key] = value;
             }
         }
-        if (!Object.keys(changed).length) return;
+        if (!submit && !Object.keys(changed).length) return;
         setSaving(true);
         setFieldErrors({});
-        router.post(assessment.save_url, { field_values: changed }, {
+        const payload = { field_values: changed };
+        if (submit) payload.submit_assessment = true;
+        router.post(assessment.save_url, payload, {
             preserveScroll: true,
             onSuccess: (page) => {
                 const saved = page?.props?.assessment?.values || values;
                 setValues(saved);
                 setBaseline(saved);
-                toast.success("Assessment saved");
+                toast.success(submit ? "Assessment submitted for adviser review" : "Assessment saved");
             },
             onError: (e) => { setFieldErrors(Object.fromEntries(Object.entries(e).map(([key, value]) => [key.replace(/^field_values\./, ""), value]))); toast.error(Object.values(e)[0] || "Could not save"); },
             onFinish: () => setSaving(false),
@@ -169,7 +171,7 @@ function AssessmentEditor({ assessment }) {
                         <h2 className="text-base font-semibold text-gray-900">Your assessment</h2>
                         <p className="text-[13px] text-gray-500 mt-0.5">Update any answer below. When you save, your form is refreshed and your adviser is notified.</p>
                     </div>
-                    <button type="button" onClick={save} disabled={saving}
+                    <button type="button" onClick={() => save()} disabled={saving}
                         className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-white text-sm font-semibold disabled:opacity-50"
                         style={{ backgroundColor: ACCENT }}>
                         <Save size={15} /> {saving ? "Saving…" : "Save changes"}
@@ -206,8 +208,14 @@ function AssessmentEditor({ assessment }) {
             </fieldset>
 
             {/* Save (again, at the bottom for long forms) */}
-            <div className="px-6 py-4 border-t border-gray-100 flex justify-end bg-gray-50/50">
-                <button type="button" onClick={save} disabled={saving}
+            <div className="px-6 py-4 border-t border-gray-100 flex justify-end gap-2 flex-wrap bg-gray-50/50">
+                {assessment.can_submit && (
+                    <button type="button" onClick={() => save(true)} disabled={saving}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-teal-700 text-teal-800 text-sm font-semibold disabled:opacity-50">
+                        Submit assessment
+                    </button>
+                )}
+                <button type="button" onClick={() => save()} disabled={saving}
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-white text-sm font-semibold disabled:opacity-50"
                     style={{ backgroundColor: ACCENT }}>
                     <Save size={15} /> {saving ? "Saving…" : "Save changes"}

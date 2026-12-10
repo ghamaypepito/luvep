@@ -38,6 +38,7 @@ class CaseAssessmentInvitationController extends Controller
                 $visa = VisaType::where('name', $lead->inz_visa_type)->first();
                 $class = match (true) {
                     CaseAssessmentDraft::isPartnerWorker($visa) => FamilyIntake::class,
+                    AssessmentFormSchema::isNzPartnerResidence($visa, $lead->inz_visa_type) => FamilyIntake::class,
                     default => match (strtolower($visa?->category ?? '')) {
                         'resident' => ResidentIntake::class,
                         'work' => WorkIntake::class,
@@ -47,7 +48,7 @@ class CaseAssessmentInvitationController extends Controller
                         default => null,
                     },
                 };
-                $this->require($class !== null, 'Choose a visa type with a supported assessment category before sending the form.');
+                $this->require($visa !== null && $class !== null, 'Choose a visa type with a supported assessment category before sending the form.');
                 $assessment = app(CaseAssessmentDraft::class)->create($lead, $visa, $class);
             }
 
