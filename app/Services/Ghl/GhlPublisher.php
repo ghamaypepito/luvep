@@ -59,7 +59,7 @@ class GhlPublisher
             'userId' => (string) Setting::get('ghl_connector.user_id'),
             'status' => 'scheduled',
             'scheduleDate' => $scheduledAt,
-        ] + $content + ['type' => 'post'];
+        ] + $content + ['type' => 'post', 'media' => []];
         try {
             $response = Http::withToken($this->connection->token())->acceptJson()
                 ->withHeaders(['Version' => 'v3'])->withOptions(['allow_redirects' => false])

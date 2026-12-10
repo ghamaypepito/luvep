@@ -2,12 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AccommodationMoveOut;
 use App\Models\EoiSubmission;
 use App\Models\PreTenancyForm;
+use App\Models\Tenant;
 use App\Services\Accommodation\WelcomePackages;
 use App\Services\OnboardingTransitionService;
 use App\Support\OnboardingPipeline;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -284,7 +287,28 @@ class PreTenancyFormController extends Controller
      */
     public function general()
     {
-        return inertia('accommodation/PreTenancyForm', [
+        return inertia('accommodation/PreTenancyForm', $this->standaloneProps());
+    }
+
+    public function renewal(Request $request, string $token)
+    {
+        $record = $this->renewalInvitation($token)->firstOrFail();
+        $property = $this->renewalProperty($record, $record->tenant);
+
+        return inertia('accommodation/PreTenancyForm', array_replace($this->standaloneProps([$property]), [
+            'completed' => (bool) $record->renewal_form_id,
+            'renewal' => true,
+            'submitUrl' => route('pre-tenancy.renewal.store', $token, false),
+            'prefill' => ['property_address' => $property],
+        ]))->toResponse($request)->withHeaders([
+            'Cache-Control' => 'private, no-store',
+            'Referrer-Policy' => 'no-referrer',
+        ]);
+    }
+
+    private function standaloneProps(?array $properties = null): array
+    {
+        return [
             'token' => 'general',
             'citizenshipOption' => self::NZ_CITIZEN,
             'general' => true,
@@ -294,15 +318,82 @@ class PreTenancyFormController extends Controller
                 'room_types' => self::ROOM_TYPES,
                 'lengths' => self::LENGTHS,
                 'funding' => self::FUNDING,
-                'properties' => $this->propertyOptions(),
+                'properties' => $properties ?? $this->propertyOptions(),
                 'visa_types' => $this->visaTypeOptions(),
                 'welcome_packages' => WelcomePackages::CATALOGUE,
                 'welcome_package_service_note' => WelcomePackages::SERVICE_NOTE,
             ],
-        ]);
+        ];
     }
 
     public function storeGeneral(Request $request)
+    {
+        $data = $this->validateStandalone($request);
+        try {
+            $this->saveStandalone($data);
+
+            return back()->with('success', 'Your pre-tenancy form has been submitted.');
+        } catch (\Throwable $e) {
+            Log::error('General pre-tenancy submit failed', ['error' => $e->getMessage()]);
+
+            return back()->with('error', 'Something went wrong submitting the form. Please try again.');
+        }
+    }
+
+    public function storeRenewal(Request $request, string $token)
+    {
+        $invitation = $this->renewalInvitation($token)->firstOrFail();
+        if ($invitation->renewal_form_id) {
+            return to_route('pre-tenancy.renewal', $token);
+        }
+        $data = $this->validateStandalone($request);
+        $stored = [];
+        try {
+            DB::transaction(function () use ($token, $data, &$stored) {
+                $record = $this->renewalInvitation($token)->lockForUpdate()->firstOrFail();
+                if ($record->renewal_form_id) {
+                    return;
+                }
+                $tenant = Tenant::whereKey($record->tenant_id)->lockForUpdate()->first();
+                $property = $this->renewalProperty($record, $tenant);
+                if ($data['property_address'] !== $property) {
+                    throw ValidationException::withMessages(['property_address' => 'Choose the property shown on your renewal form.']);
+                }
+                $form = $this->saveStandalone($data, $record, $stored);
+                $record->renewal_form_id = $form->id;
+                $record->save();
+                $record->events()->create([
+                    'action' => 'renewal_form_submitted',
+                    'actor' => 'Tenant',
+                    'details' => ['renewal_form_id' => $form->id],
+                ]);
+            });
+        } catch (\Throwable $error) {
+            Storage::disk('local')->delete($stored);
+            throw $error;
+        }
+
+        return to_route('pre-tenancy.renewal', $token)->with('success', 'Your renewal form has been submitted.');
+    }
+
+    private function renewalInvitation(string $token)
+    {
+        return AccommodationMoveOut::where('renewal_token_hash', hash('sha256', $token))
+            ->where('renewal_token_expires_at', '>', now())->whereNull('closed_at')
+            ->where('stage', 'decision')->where('decision', 'renewal');
+    }
+
+    private function renewalProperty(AccommodationMoveOut $record, ?Tenant $tenant): string
+    {
+        abort_unless($tenant && ! $tenant->trashed() && $record->property_id
+            && $tenant->property_id === $record->property_id
+            && in_array($tenant->current_status, Tenant::ACTIVE_STATUSES, true)
+            && $record->property, 404);
+
+        return $record->property->address ?: $record->property->name;
+    }
+
+    private function validateStandalone(Request $request): array
     {
         $data = $request->validate([
             'full_legal_name' => 'required|string|max:191',
@@ -344,70 +435,77 @@ class PreTenancyFormController extends Controller
             throw ValidationException::withMessages(['rent_funding_other' => 'Please describe how you will fund your rent.']);
         }
 
-        try {
-            $form = PreTenancyForm::create([
+        return $data;
+    }
+
+    private function saveStandalone(array $data, ?AccommodationMoveOut $renewal = null, ?array &$stored = null): PreTenancyForm
+    {
+        $form = PreTenancyForm::create([
+            'full_legal_name' => $data['full_legal_name'],
+            'email' => $data['email'],
+            'mobile' => $data['mobile'],
+            'current_address' => $data['current_address'],
+            'property_address' => $data['property_address'],
+            'submitted_at' => now(),
+            'renewal_move_out_id' => $renewal?->id,
+        ]);
+
+        $documents = $this->storeDocuments($data, "pre-tenancy-general/{$form->id}", $stored);
+
+        $occupants = collect($data['has_additional_occupants'] === 'yes' ? ($data['occupants'] ?? []) : [])
+            ->filter(fn ($o) => ! empty($o['full_name']))->values()->all();
+
+        $form->data = [
+            'main' => [
                 'full_legal_name' => $data['full_legal_name'],
+                'id_number' => $data['id_number'],
+                'age' => $data['age'],
                 'email' => $data['email'],
                 'mobile' => $data['mobile'],
                 'current_address' => $data['current_address'],
+                'visa_type' => $data['visa_type'] ?? '',
+            ],
+            'has_additional_occupants' => $data['has_additional_occupants'] === 'yes',
+            'occupants' => $occupants,
+            'documents' => $documents,
+            'bank' => [
+                'account_name' => $data['account_name'],
+                'account_number' => $data['account_number'],
+            ],
+            'tenancy' => [
                 'property_address' => $data['property_address'],
-                'submitted_at' => now(),
-            ]);
+                'move_in_date' => $data['move_in_date'],
+                'length_of_stay' => $data['length_of_stay'],
+                'room_type' => $data['room_type'],
+                'rent_funding' => $data['rent_funding'] === 'Other' ? 'Other — '.$data['rent_funding_other'] : $data['rent_funding'],
+            ],
+            'reference' => [
+                'referee_name' => $data['referee_name'],
+                'referee_phone' => $data['referee_phone'],
+                'referee_email' => $data['referee_email'],
+            ],
+            'submitted_at' => now()->toIso8601String(),
+            'arriving_from_overseas' => $data['arriving_from_overseas'] ?? null,
+            'welcome_packages' => WelcomePackages::snapshot($data['welcome_packages'] ?? []),
+        ];
+        $form->save();
 
-            $documents = $this->storeDocuments($data, "pre-tenancy-general/{$form->id}");
-
-            $occupants = collect($data['has_additional_occupants'] === 'yes' ? ($data['occupants'] ?? []) : [])
-                ->filter(fn ($o) => ! empty($o['full_name']))->values()->all();
-
-            $form->data = [
-                'main' => [
-                    'full_legal_name' => $data['full_legal_name'],
-                    'id_number' => $data['id_number'],
-                    'age' => $data['age'],
-                    'email' => $data['email'],
-                    'mobile' => $data['mobile'],
-                    'current_address' => $data['current_address'],
-                    'visa_type' => $data['visa_type'] ?? '',
-                ],
-                'has_additional_occupants' => $data['has_additional_occupants'] === 'yes',
-                'occupants' => $occupants,
-                'documents' => $documents,
-                'bank' => [
-                    'account_name' => $data['account_name'],
-                    'account_number' => $data['account_number'],
-                ],
-                'tenancy' => [
-                    'property_address' => $data['property_address'],
-                    'move_in_date' => $data['move_in_date'],
-                    'length_of_stay' => $data['length_of_stay'],
-                    'room_type' => $data['room_type'],
-                    'rent_funding' => $data['rent_funding'] === 'Other' ? 'Other — '.$data['rent_funding_other'] : $data['rent_funding'],
-                ],
-                'reference' => [
-                    'referee_name' => $data['referee_name'],
-                    'referee_phone' => $data['referee_phone'],
-                    'referee_email' => $data['referee_email'],
-                ],
-                'submitted_at' => now()->toIso8601String(),
-                'arriving_from_overseas' => $data['arriving_from_overseas'] ?? null,
-                'welcome_packages' => WelcomePackages::snapshot($data['welcome_packages'] ?? []),
-            ];
-            $form->save();
-
-            return back()->with('success', 'Your pre-tenancy form has been submitted.');
-        } catch (\Throwable $e) {
-            Log::error('General pre-tenancy submit failed', ['error' => $e->getMessage()]);
-
-            return back()->with('error', 'Something went wrong submitting the form. Please try again.');
-        }
+        return $form;
     }
 
-    private function storeDocuments(array $data, string $directory): array
+    private function storeDocuments(array $data, string $directory, ?array &$stored = null): array
     {
         $documents = [];
         foreach (array_intersect_key($data, ['valid_id' => true, 'visa' => true]) as $kind => $file) {
+            $path = $file->store($directory, 'local');
+            if ($stored !== null) {
+                if (! $path) {
+                    throw new \RuntimeException('Could not store the renewal attachment.');
+                }
+                $stored[] = $path;
+            }
             $documents[$kind] = [
-                'path' => $file->store($directory, 'local'),
+                'path' => $path,
                 'name' => $file->getClientOriginalName(),
             ];
         }

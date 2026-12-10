@@ -1,6 +1,7 @@
 import MediaAttachButton from '@/components/media/MediaAttachButton';
 import { educationDocumentSections } from '@/components/education/educationDocumentSections';
 import EducationAge from '@/components/education/EducationAge';
+import StudentEnrolmentProfile from '@/components/education/StudentEnrolmentProfile';
 import EducationNoteReportControl, { educationNoteSubmission } from '@/components/education/EducationNoteReportControl';
 import EducationNoteDocuments from '@/components/education/EducationNoteDocuments';
 import ImmigrationLeadFollowUpForm from '@/components/immigration/LeadFollowUpForm';
@@ -175,7 +176,7 @@ function ProgramAddPicker({ options = [], excludeIds = [], disabled = false, onP
 // The student's enrolment programs (multi-select on the education student
 // modal, stored delimited). One card per program showing its school; each
 // clickable card opens the full program-detail modal. Only rendered with data.
-function EnrolmentProgramsCard({ programText, programSchools = [], unionSchools = "", programOptions = [], onViewProgram }) {
+function EnrolmentProgramsCard({ programText, programSchools = [], unionSchools = "", programOptions = [], onViewProgram, planned = false }) {
     const split = (t) => (t && String(t).trim() ? String(t).split(" · ").map((s) => s.trim()).filter(Boolean) : []);
     const programs = split(programText);
     if (programs.length === 0) return null;
@@ -200,7 +201,7 @@ function EnrolmentProgramsCard({ programText, programSchools = [], unionSchools 
                         <GraduationCap size={16} strokeWidth={2.25} />
                     </div>
                     <div>
-                        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-500 mb-0.5">Enrolment</p>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-gray-500 mb-0.5">{planned ? "Study plan" : "Enrolment"}</p>
                         <h2 className="text-base font-bold text-gray-900 tracking-tight">Programs &amp; schools</h2>
                     </div>
                 </div>
@@ -550,7 +551,7 @@ function ProgramReviewModal({ program, leadId, writeBase, onClose }) {
 const WriteBaseContext = React.createContext('/admin');
 const useWriteBase = () => useContext(WriteBaseContext);
 
-export default function LeadDetails({ lead: backendLead, proposal = null, activity = [], showRecentActivity = false, canAddRecentNote = false, recentCommunications = [], stageTimeline = [], checklistFiles = {}, documentThreads = [], programOptions = [], documentOrphans = [], statuses = [], stageLists = {}, notes = [], tags = [], allTags = [], tasks = [], staffOptions = [], eventRegistration = null, currentUser = null, portalBase = '/admin', writeBase = '/admin', overview = null, ageReferenceDate = null }) {
+export default function LeadDetails({ lead: backendLead, proposal = null, activity = [], showRecentActivity = false, canAddRecentNote = false, recentCommunications = [], stageTimeline = [], checklistFiles = {}, documentThreads = [], programOptions = [], documentOrphans = [], statuses = [], stageLists = {}, notes = [], tags = [], allTags = [], tasks = [], staffOptions = [], eventRegistration = null, currentUser = null, portalBase = '/admin', writeBase = '/admin', overview = null, ageReferenceDate = null, studentEnrolmentProfile = null }) {
     // Derive the "Back to Leads" URL from the current path so sales users
     // return to /portal/sales/leads, education users to /portal/education/leads,
     // and admins to /admin/leads — never a 403.
@@ -654,7 +655,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
     const showParallelStages = isEducationView && hasEducationStage && hasImmigrationStage;
 
     const leadDept = (() => {
-        if (showParallelStages) return 'education';
+        if (studentEnrolmentProfile || showParallelStages) return 'education';
         if (hasImmigrationStage) return 'immigration';
         if (hasEducationStage) return 'education';
         if (backendLead?.is_english_student || backendLead?.english_stage) return 'english';
@@ -935,7 +936,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                         </div>
                         <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                                <h1 className="text-[20px] font-bold text-gray-900 tracking-tight truncate">
+                                <h1 className={`text-[20px] font-bold text-gray-900 tracking-tight ${studentEnrolmentProfile ? 'basis-full break-words' : 'truncate'}`}>
                                     {lead.personal.firstName} {lead.personal.surname}
                                 </h1>
                                 <div ref={stageRef} className="relative">
@@ -944,7 +945,8 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                                         disabled={savingStage}
                                         onClick={() => setStageOpen(!stageOpen)}
                                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wide hover:shadow-sm transition-all disabled:opacity-50 ${stageClass(stageValue)}`}
-                                        title={showParallelStages ? 'Change Education stage' : 'Click to change stage'}
+                                          title={studentEnrolmentProfile || showParallelStages ? 'Change Education stage' : 'Click to change stage'}
+                                          aria-expanded={stageOpen}
                                     >
                                         {showParallelStages && <span className="normal-case font-medium">Education</span>}
                                         {stageValue || "Set stage"}
@@ -1044,6 +1046,8 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                         onEditShortlist={canEditShortlistFromHeader ? editShortlist : undefined} />
                 </div>
             </div>
+
+            {studentEnrolmentProfile && <StudentEnrolmentProfile key={backendLead.id} leadId={backendLead.id} profile={studentEnrolmentProfile} />}
 
             <SendUpdateModal
                 leadId={backendLead.id}
@@ -1169,7 +1173,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                 <ProposedProgramsCard proposal={proposal} leadId={backendLead.id} programOptions={programOptions}
                     onViewProgram={setViewProgramId} cardRef={canEditShortlistFromHeader ? shortlistCard : undefined} />
                 {immigrationFollowUp && <ImmigrationLeadFollowUpForm key={backendLead.id} leadId={backendLead.id} options={immigrationFollowUp} />}
-                <EnrolmentProgramsCard programText={studyPlan.preferred_course} programSchools={studyPlan.program_schools} unionSchools={backendLead.student_school} programOptions={programOptions} onViewProgram={setViewProgramId} />
+                <EnrolmentProgramsCard programText={studyPlan.preferred_course} programSchools={studyPlan.program_schools} unionSchools={backendLead.student_school} programOptions={programOptions} onViewProgram={setViewProgramId} planned={Boolean(studentEnrolmentProfile)} />
                 <AICapabilityHero lead={backendLead} />
                 <TagsPanel leadId={backendLead.id} tags={tags} allTags={allTags} />
 

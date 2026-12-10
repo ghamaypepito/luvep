@@ -18,8 +18,20 @@ const sameDay = (a, b) => ymd(a) === ymd(b);
 const mondayOf = (d) => { const x = startOfDay(d); const day = (x.getDay() + 6) % 7; return addDays(x, -day); };
 const fmtTime = (d) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const fmtDay = (d) => d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
-const eventDay = (event) => event.meta?.viewing_date ?? ymd(new Date(event.starts_at));
-const eventTime = (event) => event.meta?.start_time ? viewingTime(event.meta.start_time) : fmtTime(new Date(event.starts_at));
+const TIME_ZONE = "Pacific/Auckland";
+const nzDateTime = new Intl.DateTimeFormat("en-NZ", {
+    timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+function nzFields(value) {
+    const parts = Object.fromEntries(nzDateTime.formatToParts(new Date(value)).map(({ type, value }) => [type, value]));
+    return { date: `${parts.year}-${parts.month}-${parts.day}`, time: `${parts.hour}:${parts.minute}` };
+}
+
+const eventDay = (event) => event.meta?.viewing_date
+    ?? (event.source_type === "custom" ? nzFields(event.starts_at).date : ymd(new Date(event.starts_at)));
+const eventTime = (event) => event.meta?.start_time ? viewingTime(event.meta.start_time)
+    : event.source_type === "custom" ? viewingTime(nzFields(event.starts_at).time) : fmtTime(new Date(event.starts_at));
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const VIEWS = ["month", "week", "day", "agenda"];
 
@@ -326,6 +338,7 @@ function EventDrawer({ event, currentUser, onClose, onChanged, onEdit }) {
     const m = event.meta ?? {};
     const isCustom = event.source_type === "custom";
     const canEdit = isCustom && (m.created_by_user_id === currentUser?.id || currentUser?.role === "admin");
+    const linkedProperties = event.properties ?? [];
 
     const markViewingCompleted = () => {
         router.patch(`/portal/accommodation/applications/${event.source_id}/status`, { status: "viewing_completed" }, {
@@ -354,7 +367,7 @@ function EventDrawer({ event, currentUser, onClose, onChanged, onEdit }) {
                     <h2 className="text-xl font-bold text-gray-900">{event.title}</h2>
                     {event.subtitle && <p className="text-sm text-gray-500">{event.subtitle}</p>}
                     <p className="text-sm text-gray-700">
-                        {event.is_all_day ? "All day" : m.viewing_date
+                        {isCustom ? <CustomEventDates event={event} /> : event.is_all_day ? "All day" : m.viewing_date
                             ? `${viewingDate(m.viewing_date)} · ${eventTime(event)} NZ time`
                             : `${fmtDay(new Date(event.starts_at))} · ${eventTime(event)}`}
                     </p>
@@ -402,7 +415,12 @@ function EventDrawer({ event, currentUser, onClose, onChanged, onEdit }) {
                         <div className="space-y-1 text-sm text-gray-700">
                             {m.description && <p className="text-gray-700">{m.description}</p>}
                             <Detail label="Location" value={m.location} />
-                            <Detail label="Property" value={event.property_address} />
+                            {linkedProperties.length > 0 && <div>
+                                <span className="text-gray-500">Properties</span>
+                                <ul className="mt-1 list-disc space-y-1 pl-5 font-medium">
+                                    {linkedProperties.map(property => <li key={property.id}>{property.address}</li>)}
+                                </ul>
+                            </div>}
                             <Detail label="Created by" value={m.created_by} />
                             {canEdit && (
                                 <div className="flex gap-2 pt-3">
@@ -418,6 +436,16 @@ function EventDrawer({ event, currentUser, onClose, onChanged, onEdit }) {
     );
 }
 
+function CustomEventDates({ event }) {
+    const start = nzFields(event.starts_at);
+    const end = event.ends_at ? nzFields(event.ends_at) : null;
+    const endDay = end && end.date !== start.date ? viewingDate(end.date) : null;
+    const dates = endDay ? `${viewingDate(start.date)} – ${endDay}` : viewingDate(start.date);
+    if (event.is_all_day) return `${dates} · All day`;
+    const startLabel = `${viewingDate(start.date)} · ${viewingTime(start.time)}`;
+    return end ? `${startLabel} – ${endDay ? `${endDay} · ` : ""}${viewingTime(end.time)} NZ time` : `${startLabel} NZ time`;
+}
+
 const Detail = ({ label, value }) => value ? <div className="flex justify-between gap-4"><span className="text-gray-400">{label}</span><span className="font-medium text-gray-800">{value}</span></div> : null;
 const DrawerLink = ({ href, label }) => <a href={href} className="inline-flex items-center gap-1.5 rounded-full bg-[#1F5A8B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#184A73]"><ExternalLink size={14} /> {label}</a>;
 const DrawerBtn = ({ onClick, label, icon }) => <button onClick={onClick} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">{icon} {label}</button>;
@@ -429,16 +457,21 @@ const LABEL = "block text-[11px] font-semibold uppercase tracking-wider text-gra
 
 function EventFormModal({ event, properties, onClose, onSaved }) {
     const editing = Boolean(event);
-    const localDT = (iso) => iso ? new Date(iso).toISOString().slice(0, 16) : "";
-    const [form, setForm] = useState({
-        title: event?.title ?? "",
-        description: event?.meta?.description ?? "",
-        is_all_day: event?.is_all_day ?? false,
-        starts_at: localDT(event?.starts_at) || new Date().toISOString().slice(0, 16),
-        ends_at: localDT(event?.ends_at),
-        property_id: event?.property_id ?? "",
-        location: event?.meta?.location ?? "",
-        color_hex: event?.color ?? "#6B7280",
+    const [form, setForm] = useState(() => {
+        const start = nzFields(event?.starts_at ?? new Date());
+        const end = event?.ends_at ? nzFields(event.ends_at) : null;
+        return {
+            title: event?.title ?? "",
+            description: event?.meta?.description ?? "",
+            is_all_day: event?.is_all_day ?? false,
+            start_date: start.date,
+            start_time: event?.is_all_day ? "" : start.time,
+            end_date: end?.date ?? "",
+            end_time: event?.is_all_day ? "" : (end?.time ?? ""),
+            property_ids: event?.properties?.map(property => property.id) ?? (event?.property_id ? [event.property_id] : []),
+            location: event?.meta?.location ?? "",
+            color_hex: event?.color ?? "#6B7280",
+        };
     });
     const [saving, setSaving] = useState(false);
     const [errors, setErrors] = useState({});
@@ -449,7 +482,13 @@ function EventFormModal({ event, properties, onClose, onSaved }) {
         e.preventDefault();
         setSaving(true);
         setErrors({});
-        const payload = { ...form, property_id: form.property_id || null, ends_at: form.is_all_day ? null : (form.ends_at || null) };
+        const { start_date, start_time, end_date, end_time, ...fields } = form;
+        const payload = {
+            ...fields,
+            time_zone: TIME_ZONE,
+            starts_at: form.is_all_day ? start_date : `${start_date}T${start_time}`,
+            ends_at: form.is_all_day ? (end_date || null) : (end_time ? `${end_date || start_date}T${end_time}` : null),
+        };
         const req = editing
             ? window.axios.patch(`/portal/accommodation/calendar/events/${event.source_id}`, payload)
             : window.axios.post("/portal/accommodation/calendar/events", payload);
@@ -459,10 +498,18 @@ function EventFormModal({ event, properties, onClose, onSaved }) {
     };
 
     const err = (k) => errors[k] && <p className="mt-1 text-xs text-rose-600">{errors[k][0]}</p>;
+    const propertyOptions = [...properties, ...(event?.properties ?? []).filter(link => !properties.some(p => p.id === link.id))];
+    const count = form.property_ids.length;
+    const toggleProperty = (id) => setForm(current => ({
+        ...current,
+        property_ids: current.property_ids.includes(id)
+            ? current.property_ids.filter(selected => selected !== id)
+            : [...current.property_ids, id],
+    }));
 
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-            <form onSubmit={submit} onClick={(e) => e.stopPropagation()} className="flex max-h-[88vh] w-full max-w-md flex-col overflow-hidden rounded-3xl bg-white shadow-xl">
+            <form aria-label={editing ? "Edit event" : "Add event"} onSubmit={submit} onClick={(e) => e.stopPropagation()} className="flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl bg-white shadow-xl">
                 <div className="flex shrink-0 items-center justify-between border-b border-gray-100 px-6 py-4">
                     <h3 className="text-lg font-bold text-gray-900">{editing ? "Edit event" : "Add event"}</h3>
                     <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-gray-400 hover:bg-gray-100"><X size={18} /></button>
@@ -481,25 +528,41 @@ function EventFormModal({ event, properties, onClose, onSaved }) {
                         <input type="checkbox" checked={form.is_all_day} onChange={(e) => set("is_all_day", e.target.checked)} className="h-4 w-4 rounded border-gray-300" /> All day
                     </label>
                     <div className="grid grid-cols-2 gap-3">
-                        <div>
-                            <label className={LABEL}>Starts</label>
-                            <input type={form.is_all_day ? "date" : "datetime-local"} className={FIELD} value={form.is_all_day ? form.starts_at.slice(0, 10) : form.starts_at} onChange={(e) => set("starts_at", e.target.value)} />
-                            {err("starts_at")}
-                        </div>
-                        {!form.is_all_day && (
-                            <div>
-                                <label className={LABEL}>Ends</label>
-                                <input type="datetime-local" className={FIELD} value={form.ends_at} onChange={(e) => set("ends_at", e.target.value)} />
-                                {err("ends_at")}
-                            </div>
-                        )}
+                        <label className={form.is_all_day ? "col-span-2" : undefined}>
+                            <span className={LABEL}>Start date</span>
+                            <input type="date" required className={FIELD} value={form.start_date} onChange={(e) => set("start_date", e.target.value)} />
+                        </label>
+                        {!form.is_all_day && <label>
+                            <span className={LABEL}>Start time</span>
+                            <input type="time" required className={FIELD} value={form.start_time} onChange={(e) => set("start_time", e.target.value)} />
+                        </label>}
+                        <div className="col-span-2 empty:hidden">{err("starts_at")}</div>
+                        <label className={form.is_all_day ? "col-span-2" : undefined}>
+                            <span className={LABEL}>End date</span>
+                            <input type="date" min={form.start_date} className={FIELD} value={form.end_date} onChange={(e) => set("end_date", e.target.value)} />
+                        </label>
+                        {!form.is_all_day && <label>
+                            <span className={LABEL}>End time</span>
+                            <input type="time" required={Boolean(form.end_date)} className={FIELD} value={form.end_time} onChange={(e) => set("end_time", e.target.value)} />
+                        </label>}
+                        <div className="col-span-2 empty:hidden">{err("ends_at")}</div>
                     </div>
+                    {!form.is_all_day && <p className="text-xs text-gray-500">Times are in New Zealand time.</p>}
                     <div>
-                        <label className={LABEL}>Property (optional)</label>
-                        <select className={FIELD} value={form.property_id} onChange={(e) => set("property_id", e.target.value)}>
-                            <option value="">None</option>
-                            {properties.map((p) => <option key={p.id} value={p.id}>{p.code ? `#${p.code} · ` : ""}{p.address}</option>)}
-                        </select>
+                        <span className={LABEL} id="event-property-label">Property (optional)</span>
+                        <details>
+                            <summary aria-labelledby="event-property-label event-property-count" className={`${FIELD} cursor-pointer`}>
+                                <span id="event-property-count">{count === 0 ? "None selected" : `${count} ${count === 1 ? "property" : "properties"} selected`}</span>
+                            </summary>
+                            <div className="mt-1 max-h-44 space-y-1 overflow-y-auto rounded-xl border border-gray-200 bg-white p-2">
+                                {propertyOptions.length === 0 && <p className="text-sm text-gray-500">No properties available.</p>}
+                                {propertyOptions.map((p) => <label key={p.id} className="flex items-start gap-2 rounded-lg px-2 py-1 text-sm hover:bg-gray-50">
+                                    <input type="checkbox" checked={form.property_ids.includes(p.id)} onChange={() => toggleProperty(p.id)} className="mt-0.5 rounded border-gray-300" />
+                                    <span>{p.code ? `#${p.code} · ` : ""}{p.address}</span>
+                                </label>)}
+                            </div>
+                        </details>
+                        {Object.keys(errors).filter(key => key === "property_ids" || key.startsWith("property_ids.")).map(key => <div key={key}>{err(key)}</div>)}
                     </div>
                     <div>
                         <label className={LABEL}>Location (optional)</label>

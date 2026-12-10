@@ -5,10 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\Program;
 use App\Models\School;
 use App\Models\SchoolWorkspaceRecord;
+use App\Services\ProgramSchoolBranding;
 use App\Services\PromoFeed;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 
 class ProgramController extends Controller
 {
@@ -18,6 +20,11 @@ class ProgramController extends Controller
             'title' => 'required|string|max:255',
             'institution' => 'nullable|string|max:255',
             'school_id' => 'nullable|integer|exists:schools,id',
+            'school_offerings' => 'sometimes|array|list|max:50',
+            'school_offerings.*' => 'required|array:school_id,tuition_fee,intake_months',
+            'school_offerings.*.school_id' => 'required|integer|distinct|exists:schools,id',
+            'school_offerings.*.tuition_fee' => 'nullable|numeric|min:0|max:9999999999.99|decimal:0,2',
+            'school_offerings.*.intake_months' => 'nullable|string|max:255',
             'location' => 'nullable|string|max:255',
             'level' => 'required|integer|min:1|max:10',
             'category' => 'required|in:certificate,diplomas,bachelors,masters',
@@ -63,6 +70,60 @@ class ProgramController extends Controller
         ];
     }
 
+    private function validateProgram(Request $request): array
+    {
+        // Multipart requests need a JSON value to distinguish an empty list from an omitted field.
+        if (is_string($request->input('school_offerings'))) {
+            try {
+                $request->merge(['school_offerings' => json_decode($request->input('school_offerings'), true, 512, JSON_THROW_ON_ERROR)]);
+            } catch (\JsonException) {
+                throw ValidationException::withMessages(['school_offerings' => 'The additional schools could not be read. Reload and try again.']);
+            }
+        }
+
+        $validated = $request->validate($this->rules());
+        $offerings = $validated['school_offerings'] ?? null;
+        unset($validated['school_offerings']);
+        if ($offerings !== null && ! Program::schoolOfferingsInstalled()) {
+            if ($offerings) {
+                throw ValidationException::withMessages(['school_offerings' => 'Additional schools are temporarily unavailable. Try again after the deployment finishes.']);
+            }
+            $offerings = null;
+        }
+
+        return [$validated, $offerings];
+    }
+
+    private function offeringPivot(int|string|null $primarySchool, array $offerings): array
+    {
+        if ($offerings && ! $primarySchool) {
+            throw ValidationException::withMessages(['school_id' => 'Choose a primary school before adding other schools.']);
+        }
+
+        $pivot = [];
+        foreach ($offerings as $position => $offering) {
+            $id = (int) $offering['school_id'];
+            if ($id === (int) $primarySchool || isset($pivot[$id])) {
+                throw ValidationException::withMessages(['school_offerings' => 'Choose each school only once.']);
+            }
+            $pivot[$id] = [
+                'tuition_fee' => $offering['tuition_fee'] ?? null,
+                'intake_months' => $offering['intake_months'] ?? null,
+                'position' => $position,
+            ];
+        }
+
+        return $pivot;
+    }
+
+    private function lockSchools(array $ids, array $required): void
+    {
+        $lockedIds = School::whereIn('id', array_filter($ids))->orderBy('id')->lockForUpdate()->pluck('id');
+        if (array_diff(array_filter($required), $lockedIds->all())) {
+            throw ValidationException::withMessages(['school_offerings' => 'A selected school is no longer available. Reload before saving.']);
+        }
+    }
+
     private function appendImageUrl(Program $program): Program
     {
         $program->image_url = $program->image
@@ -76,7 +137,7 @@ class ProgramController extends Controller
     {
         // Eager-load the school so the table can show its name without an
         // N+1, and expose the picker options for the modal dropdown.
-        $programs = Program::with('school:id,name')->latest()->get();
+        $programs = Program::with('school:id,name')->withAdditionalSchools()->latest()->get();
         $programs->each(fn ($p) => $this->appendImageUrl($p));
 
         $schools = School::orderBy('name')->get(['id', 'name']);
@@ -84,18 +145,37 @@ class ProgramController extends Controller
         return inertia('admin/Programs', [
             'programs' => $programs,
             'schools' => $schools,
+            'featuredCatalog' => app(\App\Services\FeaturedEducationPrograms::class)->catalog(),
         ]);
     }
 
     public function store(Request $request)
     {
-        $validated = $request->validate($this->rules());
-
-        if ($request->hasFile('image')) {
-            $validated['image'] = $request->file('image')->store('programs/banners', 'public');
+        [$validated, $offerings] = $this->validateProgram($request);
+        $primary = $validated['school_id'] ?? null;
+        $pivot = $this->offeringPivot($primary, $offerings ?? []);
+        $image = $this->uploadImage($request);
+        if ($image) {
+            $validated['image'] = $image;
+        } else {
+            unset($validated['image']);
         }
 
-        Program::create($validated);
+        try {
+            DB::transaction(function () use ($validated, $primary, $pivot) {
+                $ids = [$primary, ...array_keys($pivot)];
+                $this->lockSchools($ids, $ids);
+                $program = Program::create($validated);
+                if ($pivot) {
+                    $program->additionalSchools()->attach($pivot);
+                }
+            });
+        } catch (\Throwable $error) {
+            if ($image) {
+                Storage::disk('public')->delete($image);
+            }
+            throw $error;
+        }
 
         return redirect()->back()->with('success', 'Program created successfully.');
     }
@@ -103,39 +183,43 @@ class ProgramController extends Controller
     public function update(Request $request, $id)
     {
         $program = Program::findOrFail($id);
-        $validated = $request->validate($this->rules());
-        $newImage = null;
+        [$validated, $offerings] = $this->validateProgram($request);
+        $primary = array_key_exists('school_id', $validated) ? $validated['school_id'] : $program->school_id;
+        $pivot = $offerings === null ? null : $this->offeringPivot($primary, $offerings);
+        $newImage = $this->uploadImage($request);
         $previousImage = null;
-        if ($request->hasFile('image')) {
-            $newImage = $request->file('image')->store('programs/banners', 'public');
-            if (! $newImage) {
-                throw \Illuminate\Validation\ValidationException::withMessages(['image' => 'The programme banner could not be stored. Please try again.']);
-            }
+        if ($newImage) {
             $validated['image'] = $newImage;
         } else {
             unset($validated['image']);
         }
 
         try {
-            DB::transaction(function () use ($request, $program, $validated, &$previousImage) {
+            DB::transaction(function () use ($request, $program, $validated, $primary, $pivot, &$previousImage) {
                 // Match school-workspace writes: lock schools before the programme.
-                $schoolIds = array_filter([$program->school_id, $validated['school_id'] ?? $program->school_id]);
-                School::whereIn('id', $schoolIds)->orderBy('id')->lockForUpdate()->get();
+                $required = [$primary, ...array_keys($pivot ?? [])];
+                $this->lockSchools([$program->school_id, ...$required], $required);
                 $locked = Program::whereKey($program->id)->lockForUpdate()->firstOrFail();
                 if ((string) $locked->school_id !== (string) $program->school_id) {
-                    throw \Illuminate\Validation\ValidationException::withMessages(['school_id' => 'The programme school changed. Reload before editing again.']);
+                    throw ValidationException::withMessages(['school_id' => 'The programme school changed. Reload before editing again.']);
                 }
                 $movingSchool = $request->has('school_id') && (string) ($validated['school_id'] ?? '') !== (string) ($locked->school_id ?? '');
                 $guardHistory = function () use ($locked, $movingSchool) {
                     if ($movingSchool && SchoolWorkspaceRecord::available() && SchoolWorkspaceRecord::where('program_id', $locked->id)->exists()) {
-                        throw \Illuminate\Validation\ValidationException::withMessages(['school_id' => 'This programme has school management history. Keep its school association; archive it and create a separate programme if needed.']);
+                        throw ValidationException::withMessages(['school_id' => 'This programme has school management history. Keep its school association; archive it and create a separate programme if needed.']);
                     }
                 };
                 $guardHistory();
+                if ($movingSchool && $pivot === null && Program::schoolOfferingsInstalled() && $locked->additionalSchools()->when($primary, fn ($schools) => $schools->whereKey($primary))->exists()) {
+                    throw ValidationException::withMessages(['school_id' => 'This school is already an additional provider. Edit the school list together.']);
+                }
                 $previousImage = $locked->image;
                 // Only supplied fields are patched; omitted fields remain intact.
                 $patch = collect($validated)->filter(fn ($value, $key) => $key === 'image' || $request->has($key))->all();
                 $locked->update($patch);
+                if ($pivot !== null) {
+                    $locked->additionalSchools()->sync($pivot);
+                }
                 // A model observer can add history inside this same transaction.
                 $guardHistory();
             });
@@ -150,6 +234,20 @@ class ProgramController extends Controller
         }
 
         return redirect()->back()->with('success', 'Program updated successfully.');
+    }
+
+    private function uploadImage(Request $request): ?string
+    {
+        if (! $request->hasFile('image')) {
+            return null;
+        }
+
+        $image = $request->file('image')->store('programs/banners', 'public');
+        if (! $image) {
+            throw ValidationException::withMessages(['image' => 'The programme banner could not be stored. Please try again.']);
+        }
+
+        return $image;
     }
 
     public function destroy($id)
@@ -178,7 +276,7 @@ class ProgramController extends Controller
     public function publicIndex()
     {
         return inertia('programs/ProgramsLevels', [
-            'programs' => $this->fetchPublishedPrograms(),
+            'programs' => ProgramSchoolBranding::apply($this->fetchPublishedPrograms()),
             'activePromos' => PromoFeed::active(),
         ]);
     }
@@ -212,6 +310,7 @@ class ProgramController extends Controller
     {
         abort_if($program->status !== 'published', 404);
         $this->appendImageUrl($program);
+        ProgramSchoolBranding::apply($program->newCollection([$program]));
 
         return inertia('programs/ProgramDetails', [
             'program' => $program,

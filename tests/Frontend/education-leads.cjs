@@ -162,6 +162,23 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
     await render(LeadStatStrip, { overview });
     assert.equal(document.querySelector('ul[aria-label="Shortlisted programs"]'), null);
     assert.match(document.body.textContent, /Programs shortlisted3Chosen/);
+    const at = '2026-10-04T00:30:00+13:00';
+    for (const [days, tone] of [
+        [0, 'bg-emerald-50'], [6, 'bg-emerald-50'], [7, 'bg-orange-50'], [13, 'bg-orange-50'],
+        [14, 'bg-orange-200'], [20, 'bg-orange-200'], [21, 'bg-red-50'], [27, 'bg-red-50'], [28, 'bg-red-200'],
+    ]) {
+        await render(LeadStatStrip, { overview: { student_last_contact: { at, days } } });
+        const date = document.querySelector('time');
+        assert.equal(date.textContent, '4 Oct 2026');
+        assert.equal(date.getAttribute('datetime'), at);
+        assert.ok(date.parentElement.classList.contains(tone), `Expected ${tone} at ${days} days`);
+        assert.match(date.parentElement.parentElement.parentElement.textContent, days === 0 ? /Today/ : new RegExp(`${days} days ago`));
+    }
+    await render(LeadStatStrip, { overview: { student_last_contact: null } });
+    assert.match(document.body.textContent, /No contact recorded/);
+    await render(LeadStatStrip, { overview: { last_contact: { label: 'Email sent', at, replied: true } } });
+    assert.match(document.body.textContent, /Email sent.*replied/);
+    assert.equal(document.querySelector('time'), null);
 
     const LeadDetails = await load('resources/js/pages/admin/LeadDetails.jsx');
     const profileProps = {
