@@ -117,6 +117,11 @@ return [
             'description' => 'Approve/reject/revoke client portal invitations and generate credentials.',
             'admin_default' => true,
         ],
+        'employer_portal_invitation' => [
+            'label' => 'Employer Portal Invitations',
+            'description' => 'Review employer portal requests and generate employer credentials.',
+            'admin_default' => false,
+        ],
         // Read-only Students list inside the Agent / Sub-agent portals, scoped
         // to that portal's own referrals. Deliberately NOT admin_default: it
         // ships hidden and a super admin grants it per agent from Module

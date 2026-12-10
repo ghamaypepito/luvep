@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
@@ -22,6 +23,8 @@ class AccommodationMoveOut extends Model
 
     protected $table = 'accommodation_move_outs';
 
+    protected $hidden = ['renewal_token_hash'];
+
     protected $fillable = [
         'tenant_id', 'tenant_label', 'property_id', 'property_label', 'agreement_id', 'assignee_id', 'agreement_ends_on',
         'move_out_on', 'check_in_on', 'reminder_on', 'automatic_email', 'stage', 'decision', 'closed_at',
@@ -34,7 +37,16 @@ class AccommodationMoveOut extends Model
         'reminder_on' => 'immutable_date',
         'automatic_email' => 'boolean',
         'closed_at' => 'datetime',
+        'renewal_token_expires_at' => 'datetime',
     ];
+
+    public function scopePendingRenewals(Builder $query): Builder
+    {
+        return $query->where('decision', 'renewal')->whereNull('closed_at')->whereNotNull('renewal_form_id')
+            ->whereHas('tenant', fn (Builder $tenant) => $tenant->whereNull('deleted_at')
+                ->whereIn('current_status', Tenant::ACTIVE_STATUSES)
+                ->whereColumn('accommodation_tenants.property_id', 'accommodation_move_outs.property_id'));
+    }
 
     public function tenant(): BelongsTo
     {

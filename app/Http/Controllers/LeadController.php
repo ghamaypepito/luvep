@@ -16,6 +16,7 @@ use App\Services\Reports\ReportPeriod;
 use App\Support\CaseRecordAccess;
 use App\Support\LeadAccess;
 use App\Support\LeadDiscussionAccess;
+use App\Support\VisaIntakeDraft;
 use App\Traits\BuildsLeadRow;
 use App\Traits\CreatesDashboardLead;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -1382,6 +1383,15 @@ class LeadController extends Controller
         }
 
         $viewer = auth()->user();
+        $educationStudentProfile = ($lead->is_student || filled($lead->education_stage))
+            && ($portalBase === '/portal/education' || ($portalBase === '/admin'
+                && ($viewer?->role === 'education' || request()->query('nav') === 'students')))
+            && SchoolWorkspaceController::canManage(request())
+            && LeadAccess::canView($viewer, $lead)
+            && \App\Models\SchoolWorkspaceRecord::available();
+        $profileEnrolments = $educationStudentProfile
+            ? app(SchoolWorkspaceController::class)->studentEnrolments($lead)
+            : null;
         $showRecentActivity = $viewer?->is_active && in_array($viewer->role, config('hr.internal_roles', []), true);
         $canDiscussLead = $showRecentActivity && \App\Support\LeadDiscussionAccess::staffCanDiscuss($viewer, $lead);
 
@@ -1478,7 +1488,7 @@ class LeadController extends Controller
         // Unified Activity log — every source touchpoint AND every field/
         // stage update merged into one chronological feed. Replaces the
         // separate History tab + Sources panel.
-        $activity = $this->buildActivityFeed($lead, $history);
+        $activity = $this->buildActivityFeed($lead, $history, $portalBase === '/portal/education');
 
         // Stage timeline — distinct entries per pipeline stage the lead has
         // moved through, with entered/exited timestamps for the Journey panel.
@@ -1699,6 +1709,7 @@ class LeadController extends Controller
 
         return inertia($page, [
             'portalBase' => $portalBase,
+            ...($profileEnrolments !== null ? ['studentEnrolmentProfile' => $profileEnrolments] : []),
             ...($portalBase === '/portal/immigration' && LeadDiscussionAccess::staffCanDiscuss(auth()->user(), $lead)
                 && Lead::inLeadPipeline()->whereKey($lead->id)->exists()
                 ? ['immigrationFollowUp' => [
@@ -1710,7 +1721,11 @@ class LeadController extends Controller
             ...(($portalBase === '/portal/education' || ($portalBase === '/admin' && auth()->user()?->role === 'education'))
                 ? ['ageReferenceDate' => now()->toDateString()] : []),
             'writeBase' => $writeBase,
-            'overview' => $this->buildOverview($lead, $proposal, $notes),
+            'overview' => [
+                ...$this->buildOverview($lead, $proposal, $notes),
+                ...($portalBase === '/portal/education' && request()->query('nav') === 'students' && $canDiscussLead
+                    ? ['student_last_contact' => $this->studentLastContact($lead, $notes)] : []),
+            ],
             'lead' => $lead,
             'proposal' => $proposal,
             'activity' => $activity,
@@ -2038,12 +2053,12 @@ class LeadController extends Controller
      * AND the audit-log entries (field/stage updates) into one
      * chronological feed for the Activity log tab.
      */
-    private function buildActivityFeed(Lead $lead, $history): array
+    private function buildActivityFeed(Lead $lead, $history, bool $foldStudentDraftSaves): array
     {
         $items = collect();
 
         // 1. Source touchpoints — origin + bookings + event + resubmits.
-        foreach ($this->collectSources($lead) as $src) {
+        foreach ($this->collectSources($lead, $foldStudentDraftSaves) as $src) {
             $items->push([
                 'kind' => 'source.'.$src['kind'],
                 'title' => $src['label'],
@@ -2074,6 +2089,43 @@ class LeadController extends Controller
         }
 
         return $items->sortByDesc('date')->values()->all();
+    }
+
+    private function studentLastContact(Lead $lead, $notes): ?array
+    {
+        $now = now();
+        $sentAt = 'COALESCE(sent_at, created_at)';
+        $receivedAt = 'COALESCE(received_at, created_at)';
+
+        // Contact can be recorded by the messaging service, the replies inbox, or a tagged note.
+        $message = \App\Models\MessageLog::whereIn('recipient_type', ['lead', Lead::class])
+            ->where('recipient_id', $lead->id)
+            ->where('status', \App\Models\MessageLog::STATUS_SENT)
+            ->whereRaw("$sentAt <= ?", [$now])
+            ->orderByRaw("$sentAt DESC")
+            ->first(['sent_at', 'created_at']);
+        $reply = \App\Models\EmailReply::where('lead_id', $lead->id)
+            ->where('direction', 'inbound')
+            ->whereRaw("$receivedAt <= ?", [$now])
+            ->orderByRaw("$receivedAt DESC")
+            ->first(['received_at', 'created_at']);
+        $noteAt = $notes->where('kind', 'client_contact')->pluck('created_at')
+            ->filter(fn ($date) => $date && $date->lte($now))
+            ->max();
+
+        $at = collect([$message?->sent_at ?? $message?->created_at, $reply?->received_at ?? $reply?->created_at, $noteAt])
+            ->filter()->max();
+        if (! $at) {
+            return null;
+        }
+
+        $local = $at->copy()->setTimezone(ReportPeriod::TIMEZONE);
+        $today = $now->copy()->setTimezone(ReportPeriod::TIMEZONE)->startOfDay();
+
+        return [
+            'at' => $local->toIso8601String(),
+            'days' => $local->copy()->startOfDay()->diff($today)->days,
+        ];
     }
 
     private function recentCommunicationEvents(Lead $lead): array
@@ -2109,7 +2161,7 @@ class LeadController extends Controller
      * Combines the initial intake, linked bookings, event registration,
      * and any later resubmit entries logged by LeadIntakeService.
      */
-    private function collectSources(Lead $lead): array
+    private function collectSources(Lead $lead, bool $foldStudentDraftSaves): array
     {
         $items = collect();
 
@@ -2148,20 +2200,37 @@ class LeadController extends Controller
             ])
             : null;
 
-        // 4. Resubmits — every other form they filled after the first.
-        \App\Models\ActivityLog::where('action', 'lead.resubmitted')
+        // The visa form autosaves one mutable draft. For Education's overview,
+        // show the latest routine save and keep entries that filled profile fields.
+        $latestStudentDraft = null;
+        $resubmissions = \App\Models\ActivityLog::where('action', 'lead.resubmitted')
             ->where('properties->subject_id', $lead->id)
-            ->orderBy('created_at')
-            ->get()
-            ->each(fn ($a) => $items->push([
+            ->orderBy('created_at')->orderBy('id')
+            ->get();
+
+        foreach ($resubmissions as $log) {
+            $source = $log->properties['form_type'] ?? null;
+            $backfilled = $log->properties['backfilled'] ?? [];
+            $entry = [
                 'kind' => 'resubmit',
-                'label' => data_get($a->properties, 'form_type') ?: 'Resubmitted',
+                'label' => $source ?: 'Resubmitted',
                 'reference' => null,
-                'date' => optional($a->created_at)->toIso8601String(),
-                'detail' => count(data_get($a->properties, 'backfilled', [])) > 0
-                    ? 'Backfilled: '.implode(', ', data_get($a->properties, 'backfilled', []))
-                    : null,
-            ]));
+                'date' => $log->created_at?->toIso8601String(),
+                'detail' => $backfilled ? 'Backfilled: '.implode(', ', $backfilled) : null,
+            ];
+
+            if ($foldStudentDraftSaves && $source === VisaIntakeDraft::SOURCES['student'] && $backfilled === []) {
+                $latestStudentDraft = [...$entry, 'label' => 'Student visa draft saved'];
+
+                continue;
+            }
+
+            $items->push($entry);
+        }
+
+        if ($latestStudentDraft !== null) {
+            $items->push($latestStudentDraft);
+        }
 
         return $items->sortBy('date')->values()->all();
     }

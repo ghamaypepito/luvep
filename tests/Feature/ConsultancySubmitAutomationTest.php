@@ -19,7 +19,7 @@ class ConsultancySubmitAutomationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_submit_for_verification_fires_the_automation(): void
+    public function test_submit_for_verification_excludes_client_messages_but_keeps_internal_automation(): void
     {
         Mail::fake();
         MessageTemplate::create([
@@ -32,6 +32,11 @@ class ConsultancySubmitAutomationTest extends TestCase
         ]);
 
         $admin = User::factory()->create(['role' => 'admin']);
+        EmailAutomationMessage::create([
+            'event_key' => 'education.consultancy.submitted', 'recipient' => 'team',
+            'template_key' => 'consultancy_submitted_notice', 'channel' => 'email', 'enabled' => true, 'sort_order' => 1,
+        ]);
+        $staff = User::factory()->create(['role' => 'education', 'email' => 'staff@example.test']);
         $lead = Lead::create(['first_name' => 'Emma', 'last_name' => 'T', 'email' => 'emma@example.com']);
 
         $this->actingAs($admin)
@@ -40,12 +45,13 @@ class ConsultancySubmitAutomationTest extends TestCase
 
         // It entered verification as pending (no PDF generated at submit).
         $this->assertSame('pending', $lead->refresh()->consultancy_review['status']);
-        Mail::assertQueued(TemplatedMessage::class, fn ($m) => $m->hasTo('emma@example.com'));
+        Mail::assertNotQueued(TemplatedMessage::class, fn ($m) => $m->hasTo('emma@example.com'));
+        Mail::assertQueued(TemplatedMessage::class, fn ($m) => $m->hasTo($staff->email));
     }
 
     public function test_english_submit_automation_excludes_separate_usd_exam_fee(): void
     {
-        $this->mock(\App\Services\EmailAutomationService::class)->shouldReceive('fire')->once()
+        $this->mock(\App\Services\EmailAutomationService::class)->shouldReceive('fireStaffOnly')->once()
             ->with('education.consultancy.submitted', \Mockery::type(Lead::class), \Mockery::on(fn ($context) => $context['total_amount'] === 14500));
         $lead = Lead::create(['first_name' => 'Synthetic', 'last_name' => 'Client']);
         $this->actingAs(User::factory()->create(['role' => 'admin']))

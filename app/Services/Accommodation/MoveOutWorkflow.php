@@ -7,6 +7,7 @@ use App\Models\Tenant;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Throwable;
 
@@ -15,6 +16,7 @@ class MoveOutWorkflow
     public const ACTIONS = [
         'check_in' => ['check_in'],
         'renew' => ['check_in', 'decision', 'reminded'],
+        'resend_renewal' => ['decision'],
         'confirm_move' => ['check_in', 'decision', 'reminded'],
         'complete_renewal' => ['decision'],
         'remind' => ['decision'],
@@ -27,7 +29,7 @@ class MoveOutWorkflow
         'close_move' => ['refunded'],
     ];
 
-    public function apply(AccommodationMoveOut $record, string $action, array $input, string $actor, array &$stored): void
+    public function apply(AccommodationMoveOut $record, string $action, array $input, string $actor, array &$stored, ?int $actorId = null): void
     {
         $today = now('Pacific/Auckland')->toDateString();
         $has = fn (string $event) => $record->events()->where('action', $event)->exists();
@@ -42,7 +44,7 @@ class MoveOutWorkflow
             case 'check_in':
                 $require(! $has('check_in'), 'The check-in email has already been sent.');
                 $require($today >= $record->check_in_on->toDateString() && $today <= $record->agreement_ends_on->toDateString(), 'Send the check-in during the month before the agreement ends.');
-                $require($record->property_id && $record->tenant->property_id === $record->property_id
+                $require(! $record->tenant->trashed() && $record->property_id && $record->tenant->property_id === $record->property_id
                     && $record->tenant->contract_end?->toDateString() === $record->agreement_ends_on->toDateString()
                     && in_array($record->tenant->current_status, Tenant::ACTIVE_STATUSES, true), 'The tenant or agreement has changed. Review the current tenancy before sending.');
                 $subject = 'Would you like to renew your Exalt agreement?';
@@ -62,12 +64,12 @@ class MoveOutWorkflow
                     $record->decision = 'renewal';
                     $record->move_out_on = null;
                     $record->reminder_on = null;
-                    $subject = 'Your Exalt tenancy renewal';
-                    $body = 'Thank you for requesting a renewal. Please complete this tenancy form so we can prepare the renewal agreement: '.route('pre-tenancy.general')
-                        ."\n\nPlease continue your regular payments. Your existing bond will carry over.";
                 } else {
                     $require($record->decision !== 'move_out' || $record->move_out_on?->toDateString() !== $input['move_out_on'], 'This move-out date is already on record.');
                     $record->decision = 'move_out';
+                    $record->renewal_token_hash = null;
+                    $record->renewal_token_expires_at = null;
+                    $record->renewal_form_id = null;
                     $record->move_out_on = $input['move_out_on'];
                     $record->reminder_on = \Carbon\CarbonImmutable::parse($input['move_out_on'], 'Pacific/Auckland')->subWeek()->toDateString();
                     $details['move_out_on'] = $input['move_out_on'];
@@ -76,11 +78,30 @@ class MoveOutWorkflow
                 }
                 break;
 
+            case 'resend_renewal':
+                $require($record->decision === 'renewal' && ! $record->renewal_form_id, 'This renewal is no longer awaiting a form.');
+                $require(! $record->events()->whereIn('action', ['renew', 'resend_renewal'])
+                    ->where('created_at', '>', now()->subMinutes(2))->exists(), 'Wait two minutes before sending a replacement link.');
+                break;
+
             case 'complete_renewal':
                 $tenant = Tenant::whereKey($record->tenant_id)->lockForUpdate()->firstOrFail();
                 $require($record->decision === 'renewal' && $record->property_id && $tenant->property_id === $record->property_id
                     && in_array($tenant->current_status, Tenant::ACTIVE_STATUSES, true)
                     && $tenant->contract_end?->gt($record->agreement_ends_on), 'Use the existing Renew action to record the new term after the renewal agreement is fully signed.');
+                $require(! $record->renewal_token_hash || (bool) $record->renewal_form_id, 'Wait for the tenant to submit the renewal form before completing this renewal.');
+                $file = array_values($input['files'])[0];
+                $path = $file->store('tenants/'.$tenant->id, 'tenant_private');
+                $require((bool) $path, 'The signed renewal PDF could not be saved.');
+                $stored[] = $path;
+                $name = mb_substr(basename($file->getClientOriginalName()), 0, 255);
+                $document = $tenant->documents()->create([
+                    'category' => 'tenancy_agreement', 'name' => $name, 'path' => $path,
+                    'size' => $file->getSize(), 'uploaded_by' => $actorId,
+                ]);
+                $details['tenant_document_id'] = $document->id;
+                $details['files'][] = ['path' => $path, 'name' => $name];
+                unset($input['files']);
                 $record->closed_at = now();
                 $details['renewed_through'] = $tenant->contract_end->toDateString();
                 break;
@@ -161,6 +182,26 @@ class MoveOutWorkflow
                 break;
         }
 
+        $renewalUrl = null;
+        if (in_array($action, ['renew', 'resend_renewal'], true)) {
+            $tenant = Tenant::whereKey($record->tenant_id)->lockForUpdate()->first();
+            $require($tenant && $tenant->property_id === $record->property_id && $record->property_id
+                && in_array($tenant->current_status, Tenant::ACTIVE_STATUSES, true)
+                && $tenant->contract_end?->toDateString() === $record->agreement_ends_on->toDateString(),
+                'The tenant, property or agreement has changed. Review the current tenancy before sending.');
+            $require(! AccommodationMoveOut::where('tenant_id', $tenant->id)->whereKeyNot($record->id)
+                ->where('decision', 'renewal')->whereNull('closed_at')->exists(),
+                'This tenant already has an open renewal. Complete it or record the change of decision first.');
+            $record->setRelation('tenant', $tenant);
+            $token = Str::random(64);
+            $record->renewal_token_hash = hash('sha256', $token);
+            $record->renewal_token_expires_at = now()->addDays(30);
+            $renewalUrl = route('pre-tenancy.renewal', $token);
+            $subject = 'Your Exalt tenancy renewal';
+            $body = 'Please complete this tenancy form so we can prepare the renewal agreement: '.$renewalUrl
+                ."\n\nPlease continue your regular payments. Your existing bond will carry over.";
+        }
+
         foreach ($input['files'] ?? [] as $file) {
             /** @var UploadedFile $file */
             $path = $file->store('move-out/'.$record->id, 'tenant_private');
@@ -186,7 +227,8 @@ class MoveOutWorkflow
                 throw ValidationException::withMessages(['action' => 'The mail connection failed. Check delivery before retrying.']);
             }
             $require($sent !== null, 'The mail service did not accept the message.');
-            $details['email'] = ['to' => $tenant->email, 'subject' => $subject, 'body' => $body];
+            $details['email'] = ['to' => $tenant->email, 'subject' => $subject,
+                'body' => $renewalUrl ? str_replace($renewalUrl, '[Private renewal link sent by email]', $body) : $body];
         }
 
         $record->save();
