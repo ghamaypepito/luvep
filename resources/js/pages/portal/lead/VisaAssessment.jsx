@@ -145,7 +145,9 @@ function AssessmentEditor({ assessment }) {
         if (!submit && !Object.keys(changed).length) return;
         setSaving(true);
         setFieldErrors({});
-        router.post(assessment.save_url, { field_values: changed, submit_assessment: submit }, {
+        const payload = { field_values: changed };
+        if (submit) payload.submit_assessment = true;
+        router.post(assessment.save_url, payload, {
             preserveScroll: true,
             onSuccess: (page) => {
                 const saved = page?.props?.assessment?.values || values;
