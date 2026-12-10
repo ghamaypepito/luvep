@@ -90,7 +90,7 @@ class AuthController extends Controller
             // Leads always land on their own dashboard — bypass intended()
             // which can carry over an admin URL from a prior session and
             // cause a misleading 403 immediately after login.
-            if ($user->isLead()) {
+            if ($user->isLead() || $user->role === \App\Models\User::ROLE_EMPLOYER) {
                 return redirect()->to($user->homeRoute())
                     ->with('success', 'Welcome back, '.$user->name.'!');
             }

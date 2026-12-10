@@ -1,0 +1,48 @@
+<?php
+
+namespace App\Services\Immigration;
+
+use App\Models\{Assessment, FamilyIntake, Lead, ResidentIntake, VisaType};
+use Illuminate\Support\Str;
+
+class CaseAssessmentDraft
+{
+    public const PARTNER_WORKER_VISA = 'Partner of a Worker Work Visa';
+
+    public static function isPartnerWorker(?VisaType $visa): bool
+    {
+        return $visa !== null && strcasecmp(trim($visa->name), self::PARTNER_WORKER_VISA) === 0;
+    }
+
+    /** The caller holds the case row lock and has checked its existing assessment link. */
+    public function create(Lead $lead, VisaType $visa, string $intakeClass): Assessment
+    {
+        $intake = $intakeClass::create([
+            'intake_id' => 'CASE-'.Str::uuid(),
+            'status' => 'Draft',
+            'first_name' => $lead->first_name,
+            $intakeClass === ResidentIntake::class ? 'last_name' : 'family_name' => $lead->last_name,
+            'email' => $lead->email,
+            'phone' => $lead->phone,
+            'dob' => $lead->dob,
+            ...($intakeClass === FamilyIntake::class && self::isPartnerWorker($visa)
+                ? ['applying_as' => 'Partner', 'visa_type' => self::PARTNER_WORKER_VISA]
+                : []),
+        ]);
+
+        $assessment = Assessment::create([
+            'visa_type_id' => $visa->id,
+            'intakeable_type' => $intakeClass,
+            'intakeable_id' => $intake->id,
+            'applicant_first_name' => $lead->first_name,
+            'applicant_last_name' => $lead->last_name,
+            'applicant_email' => $lead->email,
+            'applicant_phone' => $lead->phone,
+            'status' => 'draft',
+            'payment_status' => 'pending',
+        ]);
+        $lead->forceFill(['assessment_id' => $assessment->id])->save();
+
+        return $assessment;
+    }
+}

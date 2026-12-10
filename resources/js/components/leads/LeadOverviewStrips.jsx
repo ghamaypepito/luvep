@@ -1,9 +1,9 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 
 /**
  * The three presentational strips that make up a lead profile's Overview tab:
  * the five-tile stat bar under the header, the six-step progress rail, and the
- * activity timeline at the foot of the tab.
+ * activity timeline.
  *
  * Everything rendered here is a fact counted server-side in
  * LeadController::buildOverview(). Nothing is inferred in the browser — where a
@@ -73,6 +73,34 @@ function Tile({ label, value, chip, caption, valueTone = 'text-gray-900' }) {
     );
 }
 
+function StudentLastContactTile({ contact }) {
+    if (!contact) {
+        return <Tile label="Last contact" value="No contact recorded" valueTone="text-gray-600" />;
+    }
+
+    const { at, days } = contact;
+    const bands = [
+        [28, 'bg-red-200 text-red-950'],
+        [21, 'bg-red-50 text-red-800'],
+        [14, 'bg-orange-200 text-orange-950'],
+        [7, 'bg-orange-50 text-orange-800'],
+        [0, 'bg-emerald-50 text-emerald-800'],
+    ];
+    const [, tone] = bands.find(([minimum]) => days >= minimum);
+    const date = new Date(at).toLocaleDateString('en-NZ', {
+        timeZone: 'Pacific/Auckland', day: 'numeric', month: 'short', year: 'numeric',
+    });
+
+    return (
+        <Tile
+            label="Last contact"
+            value={<time dateTime={at}>{date}</time>}
+            valueTone={`rounded px-1.5 py-0.5 ${tone}`}
+            caption={days === 0 ? 'Today' : `${days} ${days === 1 ? 'day' : 'days'} ago`}
+        />
+    );
+}
+
 /**
  * The five-tile bar: stage, owner, readiness, programs, last contact.
  *
@@ -122,13 +150,17 @@ export function LeadStatStrip({ overview }) {
                 )}
                 caption={programTitles || 'none shortlisted yet'}
             />
-            <Tile
-                label="Last contact"
-                value={lastContact?.label}
-                caption={lastContact
-                    ? `${fmtDateTime(lastContact.at)} · ${lastContact.replied ? 'replied' : 'no reply'}`
-                    : 'no messages sent yet'}
-            />
+            {Object.hasOwn(overview, 'student_last_contact') ? (
+                <StudentLastContactTile contact={overview.student_last_contact} />
+            ) : (
+                <Tile
+                    label="Last contact"
+                    value={lastContact?.label}
+                    caption={lastContact
+                        ? `${fmtDateTime(lastContact.at)} · ${lastContact.replied ? 'replied' : 'no reply'}`
+                        : 'no messages sent yet'}
+                />
+            )}
         </div>
         </div>
     );
@@ -204,24 +236,76 @@ const dotFor = (a) => {
     return 'bg-emerald-600';
 };
 
-/** Chronological audit feed for the lead — newest first. */
-export function LeadActivityTimeline({ activity = [], pending = [] }) {
+const RECENT_ACTIVITY_TYPES = ['All', 'Notes', 'Email', 'Calls', 'Other'];
+const ACTIVITY_PAGE_SIZE = 20;
+
+function activityType(entry) {
+    if (/call/i.test(entry.kind || '')) return 'Calls';
+    if (/mail/i.test(entry.kind || '')) return 'Email';
+    return 'Other';
+}
+
+/** Chronological feed for the lead. The staff Overview also includes saved notes. */
+export function LeadActivityTimeline({ activity = [], pending = [], notes, renderNote, children }) {
     const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
+    const [type, setType] = useState('All');
+    const [search, setSearch] = useState('');
+    const [limit, setLimit] = useState(ACTIVITY_PAGE_SIZE);
+    const isRecent = Array.isArray(notes);
+    const query = search.trim().toLowerCase();
+    const entries = useMemo(() => {
+        const events = activity.map((entry, index) => ({
+            entry, date: entry.date, type: activityType(entry), key: entry.key || `event-${index}`,
+            text: [entry.title, entry.detail, entry.reference, entry.actor_name, entry.actor_role],
+        }));
+        if (!notes) return events;
+
+        return [
+            ...events,
+            ...notes.map(note => ({
+                note, date: note.created_at, type: 'Notes', key: `note-${note.id}`,
+                text: [note.body, note.author_name, note.author_role, note.kind,
+                    note.pre_screened_by, note.goal_setting_by, note.goal_setting_status, ...(note.programs || [])],
+            })),
+        ].sort((a, b) => (Date.parse(b.date) || 0) - (Date.parse(a.date) || 0)
+            || (b.note?.id ?? 0) - (a.note?.id ?? 0));
+    }, [activity, notes]);
+    const matches = entries.filter(row => (type === 'All' || row.type === type
+        || (type === 'Calls' && (row.note?.pre_screen_mode === 'call' || row.note?.follow_up_channel === 'phone')))
+        && (!query || row.text.some(value => String(value ?? '').toLowerCase().includes(query))));
+    const shown = isRecent ? matches.slice(0, limit) : matches;
+    const pendingRows = type === 'All' && !query && shown.length === matches.length ? pending : [];
 
     return (
-        <section className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+        <section aria-label={isRecent ? 'Recent Activity' : undefined} className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
             <div className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-gray-100 bg-gray-50/40">
                 <h2 className="text-[14px] font-bold text-gray-900">
-                    Activity <span className="text-[11px] font-normal text-gray-400 ml-1">{activity.length} event{activity.length === 1 ? '' : 's'}</span>
+                    {isRecent ? 'Recent Activity' : 'Activity'} <span className="text-[11px] font-normal text-gray-500 ml-1">{matches.length} {isRecent ? 'entries' : matches.length === 1 ? 'event' : 'events'}</span>
                 </h2>
-                <span className="text-[11px] text-gray-400 shrink-0">All times {tz}</span>
+                <span className="text-right text-[11px] text-gray-500">{isRecent && 'Newest first · '}All times {tz}</span>
             </div>
+            {isRecent && <div className="space-y-3 border-b border-gray-100 px-5 py-4">
+                {children}
+                <div role="group" aria-label="Activity type" className="flex flex-wrap gap-1.5">
+                    {RECENT_ACTIVITY_TYPES.map(label => <button key={label} type="button" aria-pressed={type === label}
+                        onClick={() => { setType(label); setLimit(ACTIVITY_PAGE_SIZE); }}
+                        className="rounded-full border border-gray-200 px-3 py-1 text-xs font-semibold text-gray-700 aria-pressed:border-green-200 aria-pressed:bg-green-50">
+                        {label}
+                    </button>)}
+                </div>
+                <input type="search" aria-label="Search activity" placeholder="Search activity…"
+                    value={search} onChange={event => { setSearch(event.target.value); setLimit(ACTIVITY_PAGE_SIZE); }}
+                    className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm" />
+            </div>}
 
-            {activity.length === 0 && pending.length === 0 ? (
-                <p className="px-5 py-10 text-center text-[12px] text-gray-400">Nothing has happened on this lead yet.</p>
+            {shown.length === 0 && pendingRows.length === 0 ? (
+                <p className="px-5 py-10 text-center text-[12px] text-gray-500">
+                    {type !== 'All' || query ? 'No activity matches these filters.' : 'No activity recorded for this lead yet.'}
+                </p>
             ) : (
                 <ul className="divide-y divide-gray-50">
-                    {activity.map((a, i) => {
+                    {shown.map(({ entry: a, note, key }) => {
+                        if (note) return renderNote(note);
                         const [chip, chipCls] = chipFor(a);
                         // Who / what, on one line under the title. Entries with no
                         // actor (a source record, say) fall back to their detail.
@@ -231,7 +315,7 @@ export function LeadActivityTimeline({ activity = [], pending = [] }) {
                             a.reference,
                         ].filter(Boolean).join(' · ');
                         return (
-                            <li key={`${a.kind}-${a.date}-${i}`} className="flex items-start gap-3 px-5 py-3">
+                            <li key={key} className="flex items-start gap-3 px-5 py-3">
                                 <div className="w-[86px] shrink-0 pt-0.5">
                                     <p className="text-[11px] font-mono text-gray-500 leading-tight">{fmtDate(a.date)}</p>
                                     <p className="text-[11px] font-mono text-gray-400 leading-tight">{fmtTime(a.date)}</p>
@@ -253,7 +337,7 @@ export function LeadActivityTimeline({ activity = [], pending = [] }) {
                     })}
 
                     {/* What has not happened yet, shown hollow so it never reads as done. */}
-                    {pending.map((p) => (
+                    {pendingRows.map((p) => (
                         <li key={p.key} className="flex items-start gap-3 px-5 py-3">
                             <div className="w-[86px] shrink-0 pt-0.5">
                                 <p className="text-[11px] font-mono text-gray-300 leading-tight">Pending</p>
@@ -268,6 +352,10 @@ export function LeadActivityTimeline({ activity = [], pending = [] }) {
                     ))}
                 </ul>
             )}
+            {shown.length < matches.length && <div className="border-t border-gray-100 px-5 py-3">
+                <button type="button" onClick={() => setLimit(value => value + ACTIVITY_PAGE_SIZE)}
+                    className="rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-700">Show older activity</button>
+            </div>}
         </section>
     );
 }

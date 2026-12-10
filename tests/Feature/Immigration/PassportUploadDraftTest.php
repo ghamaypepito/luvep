@@ -52,7 +52,7 @@ class PassportUploadDraftTest extends TestCase
                 return true;
             }
 
-            public function chat(array $messages, ?string $model = null): array
+            public function chat(array $messages, ?string $model = null, ?string $reasoningEffort = null): array
             {
                 $this->calls++;
 

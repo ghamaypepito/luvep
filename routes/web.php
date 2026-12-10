@@ -168,6 +168,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/portal/english/dtr', [\App\Http\Controllers\DtrController::class, 'show'])->name('portal.english.dtr');
     Route::get('/portal/immigration/dtr', [\App\Http\Controllers\DtrController::class, 'show'])->name('portal.immigration.dtr');
     Route::get('/portal/accommodation/dtr', [\App\Http\Controllers\DtrController::class, 'show'])->name('portal.accommodation.dtr');
+    Route::post('/portal/accommodation/dtr/notes', [\App\Http\Controllers\DtrController::class, 'storeAccommodationNote'])->name('portal.accommodation.dtr.notes.store');
     Route::post('/portal/accommodation/dtr/shared-tasks', [\App\Http\Controllers\AccommodationDtrTaskController::class, 'store']);
     Route::patch('/portal/accommodation/dtr/shared-tasks/{id}', [\App\Http\Controllers\AccommodationDtrTaskController::class, 'update'])->whereNumber('id');
     Route::post('/portal/accommodation/dtr/shared-tasks/{id}/complete', [\App\Http\Controllers\AccommodationDtrTaskController::class, 'complete'])->whereNumber('id');
@@ -185,21 +186,25 @@ Route::post('/stripe/webhook', [\App\Http\Controllers\PaymentController::class, 
 require __DIR__.'/education-public.php';
 
 Route::get('/education-journey', function () {
+    $featuredPrograms = app(\App\Services\FeaturedEducationPrograms::class)->publicLineup();
+
     // Published programmes (title/slug/image) so the "Best 10 Green List"
     // carousel can match its curated cards to real programme records and
     // link + illustrate them. Matching is done client-side by title.
-    $programs = \App\Models\Program::where('status', 'published')
-        ->get(['title', 'slug', 'image'])
+    $published = \App\Models\Program::where('status', 'published')
+        ->get(['id', 'school_id', 'institution', 'title', 'slug', 'image', 'intake_months']);
+    $programs = \App\Services\ProgramSchoolBranding::apply($published)
         ->map(fn ($p) => [
             'title' => $p->title,
             'slug' => $p->slug,
             'image_url' => $p->image ? \Illuminate\Support\Facades\Storage::disk('public')->url($p->image) : null,
+            'schools' => array_map(fn ($school) => array_intersect_key($school, array_flip(['id', 'name', 'logo_url'])), $p->school_offerings),
         ])
         ->values();
 
     return inertia('education-journey/EducationJourneyPage', array_merge(
         UserReviewController::publicPayload(\App\Models\UserReview::DEPT_EDUCATION),
-        ['activePromos' => PromoFeed::active(), 'programs' => $programs]
+        ['activePromos' => PromoFeed::active(), 'programs' => $programs, 'featuredPrograms' => $featuredPrograms]
     ));
 });
 
@@ -269,6 +274,10 @@ Route::middleware('throttle:30,1')->group(function () {
     // onboarding record. Submissions feed the Forms → Pre-Tenancy list.
     Route::get('/apply/pre-tenancy', [\App\Http\Controllers\PreTenancyFormController::class, 'general'])->name('pre-tenancy.general');
     Route::post('/apply/pre-tenancy', [\App\Http\Controllers\PreTenancyFormController::class, 'storeGeneral'])->name('pre-tenancy.general.store');
+    Route::get('/apply/tenancy-renewal/{token}', [\App\Http\Controllers\PreTenancyFormController::class, 'renewal'])
+        ->where('token', '[A-Za-z0-9]{64}')->name('pre-tenancy.renewal');
+    Route::post('/apply/tenancy-renewal/{token}', [\App\Http\Controllers\PreTenancyFormController::class, 'storeRenewal'])
+        ->where('token', '[A-Za-z0-9]{64}')->name('pre-tenancy.renewal.store');
 
     // Tokenised accommodation-agreement e-signing (emailed link). The signing
     // token is the bearer credential, like the immigration tracker signing.
@@ -762,6 +771,7 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('/admin/events/{id}', [EventController::class, 'destroy']);
 
         Route::get('/admin/programs', [ProgramController::class, 'index'])->name('admin.programs');
+        Route::post('/admin/programs/best-10', \App\Http\Controllers\FeaturedEducationProgramController::class)->name('admin.programs.best-10');
         Route::get('/admin/facebook-live', [App\Http\Controllers\FacebookLiveController::class, 'index'])->name('admin.facebook-live');
         Route::post('/admin/facebook-live', [App\Http\Controllers\FacebookLiveController::class, 'store']);
         Route::post('/admin/facebook-live/{id}', [App\Http\Controllers\FacebookLiveController::class, 'update']);
@@ -953,6 +963,21 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/admin/leads/{id}/portal-invitation/reset-password', [LeadPortalInvitationController::class, 'resetPassword'])
             ->name('admin.portal-invitation.reset-password');
     });
+
+    $employerPortal = \App\Http\Controllers\Immigration\EmployerPortalController::class;
+    Route::middleware('module:employer_portal_invitation')->group(function () use ($employerPortal) {
+        Route::get('/admin/portal-invitations/employers', [$employerPortal, 'invitations'])->name('admin.employer-portal-invitations');
+        Route::post('/admin/portal-invitations/employers/{employer}/generate', [$employerPortal, 'generate'])->whereNumber('employer');
+    });
+    Route::get('/portal/employer/dashboard', [$employerPortal, 'dashboard'])->name('employer-portal.dashboard');
+    Route::get('/portal/employer/track/{employer}', [$employerPortal, 'track'])->whereNumber('employer')->name('employer-portal.track');
+    Route::post('/portal/employer/password', [$employerPortal, 'changePassword'])->name('employer-portal.password');
+    Route::get('/portal/employer/engagements/{pack}/{document}', [$employerPortal, 'engagementPdf'])
+        ->whereNumber('pack')->whereIn('document', ['agreement', 'invoice', 'signed'])->name('employer-portal.engagement.pdf');
+    Route::get('/portal/employer/invoices/{invoice}', [$employerPortal, 'standaloneInvoice'])
+        ->whereNumber('invoice')->name('employer-portal.invoice.pdf');
+    Route::post('/portal/employer/engagements/{pack}/sign', [$employerPortal, 'signEngagement'])
+        ->whereNumber('pack')->name('employer-portal.engagement.sign');
 
     // Consultation bookings — admin + education (education triages/converts
     // booking requests; the page has All / Education / Immigration tabs).
@@ -1231,8 +1256,14 @@ Route::middleware(['auth'])->group(function () {
         // Tax invoice — live preview, generate, and per-case delete.
         Route::get('/admin/leads/{id}/invoice/preview', [LeadDocumentController::class, 'previewInvoice'])
             ->name('admin.leads.invoice.preview');
-        Route::post('/admin/leads/{id}/invoice/generate', [LeadDocumentController::class, 'generateInvoice'])
+        Route::post('/admin/leads/{id}/invoice/generate', [LeadDocumentController::class, 'saveInvoiceDraft'])
             ->name('admin.leads.invoice.generate');
+        Route::get('/admin/leads/{id}/invoice/drafts/{key}/review', [LeadDocumentController::class, 'reviewInvoiceDraft'])
+            ->whereUuid('key')->name('admin.leads.invoice.draft.review');
+        Route::get('/admin/leads/{id}/invoice/drafts/{key}/pdf', [LeadDocumentController::class, 'previewInvoiceDraft'])
+            ->whereUuid('key')->name('admin.leads.invoice.draft.pdf');
+        Route::post('/admin/leads/{id}/invoice/drafts/{key}/send', [LeadDocumentController::class, 'sendInvoiceDraft'])
+            ->whereUuid('key')->name('admin.leads.invoice.draft.send');
         Route::delete('/admin/leads/{id}/invoice/documents', [LeadDocumentController::class, 'destroyInvoices'])
             ->name('admin.leads.invoice.destroy');
         // Live HTML preview of the same Blade template — feeds the iframe
@@ -1743,7 +1774,7 @@ Route::middleware(['auth'])->group(function () {
             // Installment payment plan (pay-later) — set terms + mark a payment paid.
             Route::post('/cases/{lead}/installment-plan', [$cp, 'setInstallmentPlan']);
             Route::post('/cases/{lead}/installments/{installment}/pay', [$cp, 'payInstallment']);
-            // Multi-visa — start the client's next visa application after a decision.
+            // Multi-visa — start a linked application from the case workspace.
             Route::post('/cases/{lead}/next-visa', [$cp, 'startNextVisa'])->name('cases.next-visa');
             Route::post('/cases/{lead}/inz-forms/{code}/generate', [$cp, 'generateInzForm'])->where('code', 'INZ[0-9]+');
             Route::post('/cases/{lead}/inz-forms/{code}/assign', [$cp, 'assignInzForm'])->where('code', 'INZ[0-9]+');
@@ -1869,6 +1900,8 @@ Route::middleware(['auth'])->group(function () {
             // flag the chosen one as a student (links, does not duplicate).
             Route::get('/students/search-existing', [EducationController::class, 'searchExistingLeads'])->name('students.search-existing');
             Route::post('/students/link-existing', [EducationController::class, 'linkExistingStudent'])->name('students.link-existing');
+            Route::post('/students/{leadId}/enrolments/{recordId?}', [\App\Http\Controllers\SchoolWorkspaceController::class, 'saveStudentEnrolment'])
+                ->whereNumber(['leadId', 'recordId'])->name('students.enrolments.save');
             Route::post('/students/{id}/update', [EducationController::class, 'updateStudent'])->name('students.update');
             Route::post('/students/{id}/destroy', [EducationController::class, 'destroyStudent'])->name('students.destroy');
             // Schools catalog — same SchoolController as /admin/schools,
@@ -1877,6 +1910,7 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/schools', [\App\Http\Controllers\SchoolController::class, 'index'])->name('schools');
             Route::get('/schools/{id}/profile', [\App\Http\Controllers\SchoolController::class, 'show'])->name('schools.show');
             Route::get('/schools/{id}/management', [\App\Http\Controllers\SchoolWorkspaceController::class, 'show']);
+            Route::post('/schools/{id}/management-notes', [\App\Http\Controllers\SchoolWorkspaceController::class, 'storeNote'])->whereNumber('id');
             Route::post('/schools/{id}/management-email', [\App\Http\Controllers\SchoolWorkspaceController::class, 'sendEmail'])->middleware('throttle:15,1');
             Route::post('/schools/{id}/management/{kind}/{recordId?}', [\App\Http\Controllers\SchoolWorkspaceController::class, 'save']);
             Route::get('/schools/{id}/management-records/{recordId}/files/{fileId}', [\App\Http\Controllers\SchoolWorkspaceController::class, 'download']);
@@ -1892,6 +1926,7 @@ Route::middleware(['auth'])->group(function () {
 
             // SETUP
             Route::get('/programs', [EducationController::class, 'programs'])->name('programs');
+            Route::post('/programs/best-10', \App\Http\Controllers\FeaturedEducationProgramController::class)->name('programs.best-10');
             // Education staff can add / edit / remove programs from their portal
             // — same ProgramController as admin (each action redirects back),
             // just reachable under the education prefix.
@@ -2023,6 +2058,8 @@ Route::middleware(['auth'])->group(function () {
             // Declared before /leads/{id} so the two static segments win.
             Route::post('/leads/bulk-agent', [SalesController::class, 'bulkAssignAgent'])->name('leads.bulk-agent');
             Route::post('/leads/bulk-delete', [SalesController::class, 'bulkDelete'])->name('leads.bulk-delete');
+            Route::post('/leads/{id}/follow-up', [\App\Http\Controllers\Immigration\LeadFollowUpController::class, 'store'])
+                ->whereNumber('id')->name('leads.follow-up.store');
             Route::post('/leads/{id}/notes', [\App\Http\Controllers\LeadNoteController::class, 'store'])->name('leads.notes.store');
             Route::post('/leads/{id}', [ImmigrationController::class, 'updateLead'])->name('leads.update');
             Route::post('/leads/{id}/visa', [LeadController::class, 'updateLeadVisa'])->name('leads.visa');
@@ -2116,6 +2153,43 @@ Route::middleware(['auth'])->group(function () {
                 ->where(['type' => 'resident|work|student|visitor|family|free', 'id' => '[0-9]+'])
                 ->name('assessments.notes.store');
             Route::get('/cases', [ImmigrationController::class, 'cases'])->name('cases');
+            $employerCases = \App\Http\Controllers\Portal\ImmigrationEmployerController::class;
+            Route::get('/employers', [$employerCases, 'directory'])->name('employers.index');
+            Route::get('/employers/{employer}', [$employerCases, 'directory'])->whereNumber('employer')->name('employers.show');
+            Route::patch('/employers/{employer}/referral', [$employerCases, 'assignEmployer'])->whereNumber('employer')->name('employers.referral');
+            Route::patch('/employers/{employer}/archive', [$employerCases, 'setEmployerArchive'])->whereNumber('employer')->name('employers.archive');
+            Route::post('/employers/{employer}/request-access', [\App\Http\Controllers\Immigration\EmployerPortalController::class, 'requestAccess'])
+                ->whereNumber('employer')->name('employers.request-access');
+            Route::get('/employers/job-checks', [$employerCases, 'index'])->name('employers.job-checks');
+            Route::get('/employers/job-checks/{jobCheck}', [$employerCases, 'index'])
+                ->whereNumber('jobCheck')->name('employers.job-checks.show');
+            Route::get('/employers/documents/{section}', [$employerCases, 'documentIndex'])
+                ->whereIn('section', array_keys(\App\Models\ImmigrationEmployerDocument::SECTIONS))->name('employers.documents.index');
+            Route::get('/employers/composer/{kind}/jobs', [$employerCases, 'composerSearch'])->whereIn('kind', ['engagement', 'invoice']);
+            Route::group(['prefix' => '/employers/composer/{kind}/{jobCheck}', 'where' => ['kind' => 'engagement|invoice', 'jobCheck' => '[0-9]+']], function () use ($employerCases) {
+                Route::get('/', [$employerCases, 'composerDraft']);
+                Route::put('/', [$employerCases, 'saveComposerDraft']);
+                Route::post('/preview', [$employerCases, 'previewComposerDocument']);
+                Route::get('/review', [$employerCases, 'reviewComposerEmail']);
+                Route::post('/send', [$employerCases, 'sendComposerEmail'])->middleware('throttle:12,1');
+            });
+            Route::get('/employers/files/{document}', [$employerCases, 'downloadDocument'])->whereNumber('document')->name('employers.documents.download');
+            Route::post('/employers/{employer}/documents', [$employerCases, 'storeEmployerDocument'])->whereNumber('employer')->name('employers.documents.store');
+            Route::get('/employer-job-checks', [$employerCases, 'index'])->name('employer-job-checks.index');
+            Route::get('/employer-job-checks/{jobCheck}', [$employerCases, 'index'])->whereNumber('jobCheck')->name('employer-job-checks.show');
+            Route::post('/employer-job-checks/employers', [$employerCases, 'storeEmployer'])->name('employer-job-checks.employers.store');
+            Route::patch('/employer-job-checks/employers/{employer}', [$employerCases, 'updateEmployer'])->whereNumber('employer')->name('employer-job-checks.employers.update');
+            Route::post('/employer-job-checks', [$employerCases, 'storeCase'])->name('employer-job-checks.store');
+            Route::post('/employer-job-checks/{jobCheck}/documents', [$employerCases, 'storeCaseDocument'])->whereNumber('jobCheck')->name('employer-job-checks.documents.store');
+            Route::patch('/employer-job-checks/{jobCheck}', [$employerCases, 'updateCase'])->whereNumber('jobCheck')->name('employer-job-checks.update');
+            Route::patch('/employer-job-checks/{jobCheck}/engagement-pricing', [$employerCases, 'saveEngagementPricing'])
+                ->whereNumber('jobCheck')->name('employer-job-checks.engagement-pricing.update');
+            Route::get('/employer-job-checks/{jobCheck}/engagement/preview/{document}', [$employerCases, 'previewEngagement'])
+                ->whereNumber('jobCheck')->whereIn('document', ['agreement', 'invoice'])->name('employer-job-checks.engagement.preview');
+            Route::post('/employer-job-checks/{jobCheck}/engagement', [$employerCases, 'issueEngagement'])
+                ->whereNumber('jobCheck')->name('employer-job-checks.engagement.issue');
+            Route::post('/employer-job-checks/{jobCheck}/engagement/email', [$employerCases, 'emailEngagement'])
+                ->whereNumber('jobCheck')->name('employer-job-checks.engagement.email');
             $archive = \App\Http\Controllers\Immigration\CaseArchiveController::class;
             Route::get('/cases/archived', [$archive, 'index'])->name('cases.archived');
             Route::post('/cases/{id}/archive', [$archive, 'archive'])->whereNumber('id')->name('cases.archive');
@@ -2412,6 +2486,14 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/properties', [PropertyController::class, 'store'])->name('properties.store');
             Route::get('/properties/{property}', [PropertyController::class, 'show'])->name('properties.show');
             Route::post('/properties/{property}/room-occupancy', [\App\Http\Controllers\Portal\RoomInventoryController::class, 'store'])->name('properties.room-occupancy');
+            $propertyRecords = \App\Http\Controllers\Portal\Accommodation\PropertyRecordsController::class;
+            Route::prefix('/properties/{property}/details')->name('properties.details.')->group(function () use ($propertyRecords) {
+                Route::get('/', [$propertyRecords, 'index'])->name('index');
+                Route::post('/documents', [$propertyRecords, 'storeDocument'])->name('documents.store');
+                Route::get('/documents/{document}', [$propertyRecords, 'viewDocument'])->whereNumber('document')->name('documents.view');
+                Route::post('/safety', [$propertyRecords, 'storeSafetyRecord'])->name('safety.store');
+                Route::post('/reviews', [$propertyRecords, 'storeReview'])->name('reviews.store');
+            });
             Route::get('/properties/{property}/edit', [PropertyController::class, 'edit'])->name('properties.edit');
             Route::match(['POST', 'PUT'], '/properties/{property}', [PropertyController::class, 'update'])->name('properties.update');
             Route::patch('/properties/{property}/archive', [PropertyController::class, 'archive'])->name('properties.archive');
@@ -2429,8 +2511,8 @@ Route::middleware(['auth'])->group(function () {
             Route::patch('/tenants/{tenant}/archive', [TenantController::class, 'archive'])->name('tenants.archive');
             Route::patch('/tenants/{tenant}/restore', [TenantController::class, 'restore'])->name('tenants.restore')->withTrashed();
             Route::post('/tenants/{tenant}/documents', [\App\Http\Controllers\Portal\Accommodation\TenantDocumentController::class, 'store'])->name('tenants.documents.store');
-            Route::get('/tenants/{tenant}/documents/{document}', [\App\Http\Controllers\Portal\Accommodation\TenantDocumentController::class, 'download'])->name('tenants.documents.download');
-            Route::resource('tenants', TenantController::class);
+            Route::get('/tenants/{tenant}/documents/{document}', [\App\Http\Controllers\Portal\Accommodation\TenantDocumentController::class, 'download'])->name('tenants.documents.download')->withTrashed();
+            Route::resource('tenants', TenantController::class)->withTrashed(['show']);
 
             // Onboarding pipeline (EOI submissions). Route NAMES stay
             // `applications.*` to match the model/controller; the canonical URL
@@ -2459,6 +2541,8 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/applications/{submission}/convert', [EoiSubmissionController::class, 'convertToTenant'])->name('applications.convert');
             // Stream a tenant-uploaded pre-tenancy document (Valid ID / Visa).
             Route::get('/applications/{submission}/pre-tenancy/{kind}/download', [\App\Http\Controllers\PreTenancyFormController::class, 'download'])->name('applications.pre-tenancy.download');
+            Route::patch('/applications/{submission}/archive', [EoiSubmissionController::class, 'archive'])->name('applications.archive');
+            Route::patch('/applications/{submission}/restore', [EoiSubmissionController::class, 'restore'])->name('applications.restore');
             Route::delete('/applications/{submission}', [EoiSubmissionController::class, 'destroy'])->name('applications.destroy');
 
             // My Profile — staff account + e-signature (used as the Exalt admin
@@ -2489,6 +2573,13 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/forms/agreements/preview', [\App\Http\Controllers\Portal\AccommodationAgreementController::class, 'preview'])->name('forms.agreements.preview');
             Route::post('/forms/agreements/generate', [\App\Http\Controllers\Portal\AccommodationAgreementController::class, 'generate'])->name('forms.agreements.generate');
             Route::get('/forms/agreements/{agreement}/download', [\App\Http\Controllers\Portal\AccommodationAgreementController::class, 'download'])->name('forms.agreements.download');
+            Route::controller(\App\Http\Controllers\Portal\Accommodation\AgreementHistoryController::class)
+                ->prefix('/forms/agreements/{agreement}')->name('forms.agreements.')->group(function () {
+                    Route::get('/history', 'show')->name('history');
+                    Route::post('/countersign', 'countersign')->name('countersign');
+                    Route::get('/countersigned-pdf', 'download')->name('countersigned-pdf');
+                    Route::post('/email-exalt', 'emailExalt')->name('email-exalt');
+                });
             Route::post('/forms/agreements/{agreement}/resend', [\App\Http\Controllers\Portal\AccommodationAgreementController::class, 'resend'])->name('forms.agreements.resend');
             Route::delete('/forms/agreements/{agreement}', [\App\Http\Controllers\Portal\AccommodationAgreementController::class, 'destroy'])->name('forms.agreements.destroy');
             Route::patch('/forms/agreements/{agreement}/archive', [\App\Http\Controllers\Portal\AccommodationAgreementController::class, 'archive'])->name('forms.agreements.archive');
@@ -2581,6 +2672,8 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/visa-forms/{id}', [App\Http\Controllers\LeadPortalController::class, 'visaFormSubmit'])->name('visa-forms.submit');
             // Visa Information Form — client generates from their assessment.
             Route::get('/forms', [App\Http\Controllers\LeadPortalController::class, 'forms'])->name('forms');
+            Route::post('/visa-assessment/partner-worker', [App\Http\Controllers\LeadPortalController::class, 'startPartnerWorkerAssessment'])
+                ->name('partner-worker-assessment.start');
             Route::get('/visa-assessment', [App\Http\Controllers\LeadPortalController::class, 'visaAssessment'])->name('visa-assessment');
             Route::post('/visa-assessment', [App\Http\Controllers\LeadPortalController::class, 'updateAssessment'])->name('visa-assessment.update');
             Route::post('/vif', [App\Http\Controllers\LeadPortalController::class, 'generateVif'])->name('vif.generate');

@@ -1,5 +1,6 @@
 import ProofReviewModal from '@/components/payments/ProofReviewModal';
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useState, useMemo, useEffect, useRef } from "react";
+import axios from "axios";
 import { Head, router, Link } from "@inertiajs/react";
 import { toast } from "sonner";
 import {
@@ -67,7 +68,7 @@ function CaseDetails({ row = {} }) {
  * left (case, number, dates, fee lines) and a live preview of the tax
  * invoice on the right. Amounts default from the case's visa fees.
  */
-export default function Invoice({ cases = [], generated = [], suggestions = [], proofs = [], nextNumber = null }) {
+export default function Invoice({ cases = [], generated = [], suggestions = [], proofs = [], drafts = [], nextNumber = null }) {
     const [modalOpen, setModalOpen] = useState(false);
     const [view, setView] = useState("invoices"); // "invoices" | "proofs"
     const pendingProofs = proofs.filter((p) => p.status !== "Approved").length;
@@ -75,13 +76,17 @@ export default function Invoice({ cases = [], generated = [], suggestions = [], 
     // used by the "generate invoice" suggestion cards.
     const [preselectId, setPreselectId] = useState(null);
 
-    const openNew = (caseId = null) => {
+    const [selectedDraft, setSelectedDraft] = useState(null);
+
+    const openNew = (caseId = null, draft = null) => {
+        setSelectedDraft(draft);
         setPreselectId(caseId);
         setModalOpen(true);
     };
     const closeModal = () => {
         setModalOpen(false);
         setPreselectId(null);
+        setSelectedDraft(null);
     };
 
     return (
@@ -130,6 +135,27 @@ export default function Invoice({ cases = [], generated = [], suggestions = [], 
 
             {view === "invoices" && suggestions.length > 0 && (
                 <SuggestionStrip suggestions={suggestions} onGenerate={openNew} />
+            )}
+
+
+            {view === "invoices" && drafts.length > 0 && (
+                <section className="rounded-2xl border border-gray-100 bg-white shadow-sm">
+                    <h2 className="border-b border-gray-100 px-5 py-3 text-xs font-bold uppercase tracking-wider text-gray-500">Invoice drafts</h2>
+                    <ul className="divide-y divide-gray-100">
+                        {drafts.map((draft) => (
+                            <li key={draft.draft_key} className="flex items-center justify-between gap-4 px-5 py-3 text-sm">
+                                <div>
+                                    <div className="font-semibold">{draft.options.invoice_number} · {draft.client_name}</div>
+                                    <div className="text-xs text-gray-500">{money(draft.total)} NZD · Saved {fmtDate(draft.updated_at)}</div>
+                                </div>
+                                <button type="button" onClick={() => openNew(draft.lead_id, draft)}
+                                        className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold">
+                                    Open draft
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
             )}
 
             {/* Generated invoices — one row per case */}
@@ -254,7 +280,7 @@ export default function Invoice({ cases = [], generated = [], suggestions = [], 
             )}
 
             {modalOpen && (
-                <NewInvoiceModal cases={cases} nextNumber={nextNumber} preselectId={preselectId} onClose={closeModal} />
+                <NewInvoiceModal cases={cases} nextNumber={nextNumber} preselectId={preselectId} initialDraft={selectedDraft} onClose={closeModal} />
             )}
         </div>
     );
@@ -418,7 +444,7 @@ function DeleteInvoicesButton({ caseId, caseName, count }) {
     );
 }
 
-function NewInvoiceModal({ cases, nextNumber, preselectId = null, onClose }) {
+function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft = null, onClose }) {
     const [caseSearch, setCaseSearch] = useState("");
     // Pre-select the case when the modal was opened from a suggestion card.
     const [selectedCase, setSelectedCase] = useState(
@@ -426,34 +452,38 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, onClose }) {
     );
     const [submitting, setSubmitting] = useState(false);
     const [previewLoading, setPreviewLoading] = useState(false);
+    const [reviewLoaded, setReviewLoaded] = useState(false);
+    const [newDraftKey] = useState(() => window.crypto.randomUUID());
+    const options = initialDraft?.options;
 
     const today = new Date().toISOString().slice(0, 10);
     const plus7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
 
     const [form, setForm] = useState({
-        invoice_number: nextNumber || "",
-        invoice_date: today,
-        due_date: plus7,
+        invoice_number: options?.invoice_number ?? nextNumber ?? "",
+        invoice_date: options?.invoice_date ?? today,
+        due_date: options?.due_date ?? plus7,
     });
     // Which price the invoice quotes for the service fee — "normal" (payment
     // plan) or "discounted" (pay now).
-    const [feeTier, setFeeTier] = useState("normal");
+    const [feeTier, setFeeTier] = useState(options?.fee_tier ?? "normal");
     // Applicant location — "onshore" (in NZ) or "offshore" (abroad). Picks
     // which of the visa's two fee schedules the service fee is seeded from.
-    const [feeLocation, setFeeLocation] = useState("onshore");
+    const [feeLocation, setFeeLocation] = useState(options?.fee_location ?? "onshore");
     // Fees are stored excluding GST; this decides whether the service-fee
     // line is seeded ex-GST or as the GST-inclusive RRP.
-    const [includeGst, setIncludeGst] = useState(false);
+    const [includeGst, setIncludeGst] = useState(options?.include_gst ?? false);
     // Fully editable line items — starts from the visa's fees, staff can
     // edit any row or add their own.
-    const [items, setItems] = useState([]);
+    const [items, setItems] = useState(options?.items ?? []);
     // Family invoice: a section per applicant (principal + dependants), built
     // server-side. On by default when the case has dependants. Turning it off
     // reveals the manual line-item editor.
-    const [familyMode, setFamilyMode] = useState(false);
-    useEffect(() => {
-        setFamilyMode(!!selectedCase?.has_family);
-    }, [selectedCase]);
+    const [familyMode, setFamilyMode] = useState(() => options ? !Array.isArray(options.items) : !!selectedCase?.has_family);
+    const selectCase = (item) => {
+        setSelectedCase(item);
+        setFamilyMode(!!item?.has_family);
+    };
 
     const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
@@ -479,13 +509,17 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, onClose }) {
         ? null
         : (feeTier === "discounted" && discountedFee != null ? discountedFee : normalFee);
     useEffect(() => {
-        if (!hasDiscounted && feeTier === "discounted") setFeeTier("normal");
+        if (!hasDiscounted && feeTier === "discounted" && options?.fee_tier !== feeTier) setFeeTier("normal");
     }, [hasDiscounted, feeTier]);
 
     // Pre-fill the standard lines from the picked case's visa fees, at the
     // chosen tier. Re-seeds when the tier changes so the service-fee line
     // follows pay-now vs payment-plan.
+    const pricingInputs = JSON.stringify([selectedCase?.id, feeTier, feeLocation, includeGst]);
+    const initialPricing = useRef(options ? pricingInputs : null);
     useEffect(() => {
+        if (initialPricing.current === pricingInputs) return;
+        initialPricing.current = null;
         if (! selectedCase) return;
         const visa = selectedCase.inz_visa_type || "Visa";
         const baseFee = feeTier === "discounted" && discountedFee != null
@@ -515,7 +549,7 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, onClose }) {
             },
         ];
         setItems(seed);
-    }, [selectedCase, feeTier, feeLocation, includeGst]);
+    }, [selectedCase, feeTier, feeLocation, includeGst, pricingInputs]);
 
     const filteredCases = useMemo(() => {
         const q = caseSearch.trim().toLowerCase();
@@ -545,37 +579,113 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, onClose }) {
         return `/admin/leads/${selectedCase.id}/invoice/preview?${p.toString()}`;
     }, [selectedCase, form, items, feeTier, feeLocation, includeGst, familyMode]);
 
-    // Debounce preview reloads while typing amounts.
-    const [debouncedUrl, setDebouncedUrl] = useState(null);
+
+    const endpoint = selectedCase ? '/admin/leads/' + selectedCase.id + '/invoice' : null;
+    const settings = {
+        ...form,
+        fee_tier: feeTier,
+        fee_location: feeLocation,
+        include_gst: includeGst,
+        ...(familyMode ? {} : { items }),
+    };
+    const signature = selectedCase ? JSON.stringify([selectedCase.id, settings]) : null;
+    const [generatedSignature, setGeneratedSignature] = useState(null);
+    const [savedSignature, setSavedSignature] = useState(null);
+    const [draft, setDraft] = useState(initialDraft);
+    const [review, setReview] = useState(null);
+    const reviewDialog = useRef(null);
     useEffect(() => {
-        if (! previewUrl) { setDebouncedUrl(null); return; }
-        setPreviewLoading(true);
-        const t = setTimeout(() => setDebouncedUrl(previewUrl), 450);
-        return () => clearTimeout(t);
-    }, [previewUrl]);
+        if (review && !reviewDialog.current.open) reviewDialog.current.showModal();
+    }, [review]);
+    const canSave = !!signature && signature === generatedSignature && signature !== savedSignature;
+    const initialSignature = useRef(signature);
+    const canReview = draft && (signature === savedSignature
+        || (savedSignature === null && signature === initialSignature.current));
+    const previewCurrent = signature === generatedSignature && !!signature;
 
     const generate = () => {
-        if (! selectedCase) return;
-        setSubmitting(true);
-        router.post(`/admin/leads/${selectedCase.id}/invoice/generate`, { ...form, fee_tier: feeTier, fee_location: feeLocation, include_gst: includeGst, ...(familyMode ? {} : { items }) }, {
-            preserveScroll: true,
-            onSuccess: () => onClose(),
-            onError: () => toast.error("Could not generate the invoice."),
-            onFinish: () => setSubmitting(false),
-        });
+        setGeneratedSignature(signature);
+        setPreviewLoading(true);
     };
+
+    const request = async (action) => {
+        if (submitting) return;
+        setSubmitting(true);
+        try {
+            await action();
+        } catch (error) {
+            const data = error.response?.data;
+            toast.error(Object.values(data?.errors ?? {})[0]?.[0] || data?.message || "The invoice request could not be completed.");
+        } finally {
+            setSubmitting(false);
+        }
+    };
+
+    const saveDraft = () => request(async () => {
+        const { data } = await axios.post(endpoint + "/generate", {
+            ...settings,
+            draft_key: draft?.draft_key ?? newDraftKey,
+            revision: draft?.revision,
+        });
+        setDraft(data);
+        setSavedSignature(JSON.stringify([selectedCase.id, { ...settings, invoice_number: data.options.invoice_number }]));
+        set("invoice_number", data.options.invoice_number);
+        router.reload({ only: ["drafts", "nextNumber"] });
+        toast.success("Invoice saved as draft.");
+    });
+
+    const openReview = () => request(async () => {
+        const { data } = await axios.get(endpoint + "/drafts/" + draft.draft_key + "/review", {
+            params: { revision: draft.revision },
+        });
+        setReview(data);
+        setReviewLoaded(false);
+    });
+
+    const confirmEmail = () => request(async () => {
+        await axios.post(endpoint + "/drafts/" + draft.draft_key + "/send", { review: review.review });
+        router.reload({ only: ["drafts", "generated", "suggestions", "nextNumber"] });
+        onClose();
+        toast.success("Invoice email queued.");
+    });
 
     const inputCls = "w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-lg text-xs text-gray-800 focus:outline-none focus:bg-white focus:border-gray-300";
 
+    if (review) {
+        return (
+            <dialog ref={reviewDialog} aria-labelledby="invoice-review-title"
+                    onCancel={(event) => { event.preventDefault(); if (!submitting) setReview(null); }}
+                    className="m-auto h-[88vh] w-[calc(100%_-_2rem)] max-w-4xl overflow-hidden rounded-xl bg-white p-0 shadow-xl backdrop:bg-black/40">
+                <div className="flex h-full flex-col">
+                    <header className="border-b p-4">
+                        <h2 id="invoice-review-title" className="font-bold">Verify &amp; Email</h2>
+                        <p className="mt-2 text-sm">To <strong>{review.recipient}</strong></p>
+                        <p className="text-sm text-gray-600">Attachment · Invoice {review.number}.pdf</p>
+                    </header>
+                    <iframe src={review.pdf_url} title="Invoice PDF to email" className="min-h-0 w-full flex-1 bg-gray-100"
+                            onLoad={() => setReviewLoaded(true)} />
+                    <footer className="flex justify-end gap-3 border-t p-4">
+                        <button type="button" autoFocus disabled={submitting} onClick={() => setReview(null)}
+                                className="rounded-lg px-4 py-2 text-sm font-semibold text-gray-700">Cancel</button>
+                        <button type="button" disabled={submitting || !reviewLoaded} onClick={confirmEmail}
+                                className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                            {submitting ? "Queuing email…" : "Confirm & Email"}
+                        </button>
+                    </footer>
+                </div>
+            </dialog>
+        );
+    }
+
     return (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/40" onClick={onClose}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/40" onClick={submitting ? undefined : onClose}>
             <div className="bg-white w-full max-w-[1400px] h-[94vh] shadow-xl flex flex-col overflow-hidden rounded-lg"
                  onClick={(e) => e.stopPropagation()}>
                 <div className="px-5 py-3.5 border-b border-gray-100 flex items-center justify-between flex-shrink-0">
                     <h3 className="text-sm font-bold text-gray-900 flex items-center gap-2">
-                        <ReceiptText size={16} className="text-gray-700" /> New invoice
+                        <ReceiptText size={16} className="text-gray-700" /> {initialDraft ? "Invoice draft" : "New invoice"}
                     </h3>
-                    <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
+                    <button disabled={submitting} onClick={onClose} className="text-gray-400 hover:text-gray-600"><X size={18} /></button>
                 </div>
 
                 <div className="flex-1 flex flex-col sm:flex-row min-h-0">
@@ -590,7 +700,7 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, onClose }) {
                                         <p className="text-sm font-semibold text-white truncate">{selectedCase.name}</p>
                                         <p className="text-[11px] text-gray-300 truncate">{selectedCase.inz_visa_type || "No visa set"}</p>
                                     </div>
-                                    <button onClick={() => setSelectedCase(null)} className="text-gray-400 hover:text-white"><X size={15} /></button>
+                                    <button disabled={!!initialDraft} onClick={() => selectCase(null)} className="text-gray-400 hover:text-white"><X size={15} /></button>
                                 </div>
                             ) : (
                                 <>
@@ -604,7 +714,7 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, onClose }) {
                                             <div className="px-3 py-4 text-center text-xs text-gray-400">No cases found.</div>
                                         )}
                                         {filteredCases.map((c) => (
-                                            <button key={c.id} onClick={() => setSelectedCase(c)}
+                                            <button key={c.id} onClick={() => selectCase(c)}
                                                     className="w-full text-left px-3 py-2 hover:bg-gray-50 transition-colors">
                                                 <p className="text-xs font-semibold text-gray-900 truncate">{c.name}</p>
                                                 <p className="text-[10.5px] text-gray-400 truncate">{c.lead_id} · {c.inz_visa_type || "No visa"}</p>
@@ -774,25 +884,30 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, onClose }) {
                         </div>
                     </div>
 
-                    {/* ── Live preview (right) ── */}
+                    {/* Invoice preview */}
                     <div className="flex-1 min-w-0 min-h-[240px] bg-gray-100 relative">
                         {! selectedCase ? (
                             <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-6">
                                 <ReceiptText size={30} className="text-gray-300" />
                                 <p className="text-sm font-semibold text-gray-500 mt-2">Pick a case to preview</p>
-                                <p className="text-xs text-gray-400 mt-1">The live invoice preview will appear here.</p>
+
                             </div>
                         ) : (
                             <>
-                                {previewLoading && (
+                                {!previewCurrent && (
+                                    <div className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-gray-500">
+                                        Generate the invoice to preview your current changes.
+                                    </div>
+                                )}
+                                {previewCurrent && previewLoading && (
                                     <div className="absolute inset-0 flex items-center justify-center bg-gray-100/70 z-10">
                                         <Loader2 size={22} className="text-gray-700 animate-spin" />
                                     </div>
                                 )}
-                                {debouncedUrl && (
+                                {previewCurrent && (
                                     <iframe
-                                        key={debouncedUrl}
-                                        src={debouncedUrl}
+                                        key={previewUrl}
+                                        src={previewUrl}
                                         title="Invoice preview"
                                         className="w-full h-full bg-white"
                                         onLoad={() => setPreviewLoading(false)}
@@ -803,18 +918,25 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, onClose }) {
                     </div>
                 </div>
 
-                <div className="px-5 py-3 border-t border-gray-100 flex items-center justify-between gap-4 flex-shrink-0">
-                    <p className="text-xs text-gray-400">
-                        {selectedCase ? <>Total <span className="font-semibold text-gray-700">{money(total)}</span> · {form.invoice_number}</> : "No case selected"}
+
+                <div className="px-5 py-3 border-t border-gray-100 flex flex-wrap items-center justify-between gap-4 flex-shrink-0">
+                    <p className="text-xs text-gray-500">
+                        Generate and Save as Draft do not send email.
+                        {selectedCase && <> · {familyMode ? "Family invoice" : money(total)} · {form.invoice_number}</>}
                     </p>
-                    <div className="flex items-center gap-2">
-                        <button onClick={onClose} className="px-4 py-2 text-sm font-semibold text-gray-600 hover:text-gray-800">Cancel</button>
-                        <button
-                            onClick={generate}
-                            disabled={! selectedCase || total <= 0 || submitting}
-                            className="px-4 py-2 bg-gray-900 text-white text-sm font-semibold rounded-xl hover:bg-black transition-colors flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                            {submitting ? <Loader2 size={14} className="animate-spin" /> : <ReceiptText size={14} />} Generate invoice
+                    <div className="flex flex-wrap items-center gap-2">
+                        <button type="button" onClick={onClose} disabled={submitting} className="px-4 py-2 text-sm font-semibold text-gray-600">Close</button>
+                        <button type="button" onClick={generate} disabled={!selectedCase || submitting || previewCurrent}
+                                className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold disabled:opacity-50">
+                            Generate invoice
+                        </button>
+                        <button type="button" onClick={saveDraft} disabled={!canSave || previewLoading || submitting}
+                                className="rounded-lg border border-gray-200 px-4 py-2 text-sm font-semibold disabled:opacity-50">
+                            {submitting && canSave ? "Saving…" : "Save as Draft"}
+                        </button>
+                        <button type="button" onClick={openReview} disabled={!canReview || submitting}
+                                className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                            Verify &amp; Email
                         </button>
                     </div>
                 </div>

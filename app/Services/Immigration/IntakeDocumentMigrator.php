@@ -5,6 +5,7 @@ namespace App\Services\Immigration;
 use App\Models\Lead;
 use App\Models\LeadDocument;
 use App\Models\ResidentIntake;
+use App\Support\SmcIntakeDocuments;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -41,7 +42,7 @@ class IntakeDocumentMigrator
 
     public static function fromResidentIntake(ResidentIntake $intake, Lead $lead): int
     {
-        return self::migratePaths($lead, self::normalize($intake->document_files), 'local');
+        return self::migratePaths($lead, self::normalize($intake->document_files), 'local', SmcIntakeDocuments::labels());
     }
 
     public static function residentFileCount(ResidentIntake $intake): int
@@ -111,7 +112,7 @@ class IntakeDocumentMigrator
         return collect($map)->reduce(fn ($n, $paths) => $n + count((array) $paths), 0);
     }
 
-    private static function migratePaths(Lead $lead, array $map, string $disk): int
+    private static function migratePaths(Lead $lead, array $map, string $disk, array $extraLabels = []): int
     {
         $created = 0;
         foreach ($map as $key => $paths) {
@@ -121,7 +122,7 @@ class IntakeDocumentMigrator
                 }
                 $onDisk = Storage::disk($disk)->exists($path);
                 $ext = pathinfo($path, PATHINFO_EXTENSION) ?: 'pdf';
-                $label = self::LABELS[$key] ?? ucwords(str_replace(['_', '-'], ' ', (string) $key));
+                $label = $extraLabels[$key] ?? self::LABELS[$key] ?? ucwords(str_replace(['_', '-'], ' ', (string) $key));
 
                 LeadDocument::create([
                     'lead_id' => $lead->id,

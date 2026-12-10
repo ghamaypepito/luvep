@@ -49,6 +49,7 @@ export default function AgreementSignModal({
     agreementId = null,
     title = "Sign agreement",
     requireTerms = false,
+    termsLabel = "I have read and agree to the terms of this Affiliate Partner Agreement.",
     reviewUrl = null,
     // Optional extra inputs collected alongside the signature (e.g. the
     // Affiliate Partner's Schedule B bank + contact details). Each is
@@ -208,7 +209,7 @@ export default function AgreementSignModal({
                         <>
                             <label className="flex items-start gap-2.5 cursor-pointer">
                                 <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} className="mt-1 w-4 h-4" />
-                                <span className="text-sm text-gray-900">I have read and agree to the terms of this Affiliate Partner Agreement.</span>
+                                <span className="text-sm text-gray-900">{termsLabel}</span>
                             </label>
                             {errors.terms_accepted && <p className="text-xs text-red-700 -mt-2">{errors.terms_accepted}</p>}
                         </>

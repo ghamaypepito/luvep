@@ -9,6 +9,7 @@ use App\Http\Requests\Onboarding\ConvertToTenantRequest;
 use App\Http\Requests\Onboarding\LinkPropertyRequest;
 use App\Http\Requests\Onboarding\UpdateStatusRequest;
 use App\Models\ActivityLog;
+use App\Models\AccommodationAgreement;
 use App\Models\EoiSubmission;
 use App\Models\Property;
 use App\Models\Tenant;
@@ -35,13 +36,24 @@ class EoiSubmissionController extends Controller
             'search' => 'nullable|string|max:150',
             'stage' => 'nullable|string|max:60',
             'assigned_to' => 'nullable|string|max:24',
+            'view' => 'nullable|in:active,archived',
         ]);
+        $archived = ($filters['view'] ?? null) === 'archived';
+        $query = $this->filteredQuery($request);
+        $stageCounts = $archived ? [] : $this->stageCounts((clone $query)->unarchived());
         $shared = [
             'filters' => $filters,
             'options' => ['stages' => AccommodationOnboardingStages::options(), 'team' => OnboardingOwners::options()],
+            'stageCounts' => $stageCounts,
         ];
 
-        $submissions = $this->filteredQuery($request)
+        $stage = $filters['stage'] ?? '';
+        $query->when($archived, fn ($q) => $q->whereNotNull('archived_at'), fn ($q) => $q->unarchived())
+            ->when(isset(AccommodationOnboardingStages::STAGES[$stage]), fn ($q) => $stage === 'welcome_sent'
+                ? $q->whereNotNull('welcome_email_sent_at')
+                : $q->whereNull('welcome_email_sent_at')->whereIn('status', AccommodationOnboardingStages::STAGES[$stage][1]));
+
+        $submissions = $this->applySort($query, $request->query('sort'))->orderByDesc('id')
             ->with(['property', 'assignedTo'])
             ->paginate(15)
             ->withQueryString()
@@ -70,7 +82,7 @@ class EoiSubmissionController extends Controller
 
         // The generated flat/house-sharing agreement built for this client in
         // Forms → Agreements, so the Agreement stage can source & show it.
-        $agreement = \App\Models\AccommodationAgreement::where('eoi_submission_id', $submission->id)
+        $agreement = AccommodationAgreement::where('eoi_submission_id', $submission->id)
             ->when(! (request()->user()->isAdmin() || request()->user()->hasRole('accommodation')), fn ($q) => $q->whereRaw('1 = 0'))
             ->latest()->first();
 
@@ -78,6 +90,8 @@ class EoiSubmissionController extends Controller
             'submission' => $submission,
             'stageLabel' => AccommodationOnboardingStages::label($submission),
             'history' => $this->history($submission),
+            'canManageRecord' => $this->canManageRecord(request()),
+            'hasLinkedRecords' => $agreement !== null || $this->hasLinkedRecords($submission, checkAgreements: false),
             'onboardingComposeUrl' => ! $submission->welcome_email_sent_at
                 && isset(OnboardingEmailMilestones::TEMPLATE_BY_STATUS[$submission->status])
                 && ViewingSchedule::staffCanManage(request()->user())
@@ -275,17 +289,62 @@ class EoiSubmissionController extends Controller
             ->with('success', 'Payment confirmed — the tenant is now active.');
     }
 
-    public function destroy(EoiSubmission $submission)
+    public function archive(Request $request, EoiSubmission $submission)
     {
-        if (! in_array($submission->status, OnboardingPipeline::TERMINALS, true)) {
-            return redirect()->back()
-                ->with('error', 'Only declined or not-proceeding applications can be deleted.');
-        }
+        return $this->setArchive($request, $submission, true);
+    }
 
-        $submission->delete(); // soft delete
+    public function restore(Request $request, EoiSubmission $submission)
+    {
+        return $this->setArchive($request, $submission, false);
+    }
 
-        return redirect()->route('portal.accommodation.applications.index')
-            ->with('success', 'Application removed.');
+    private function setArchive(Request $request, EoiSubmission $submission, bool $archive)
+    {
+        abort_unless($this->canManageRecord($request), 403);
+        DB::transaction(function () use ($submission, $archive) {
+            $current = EoiSubmission::lockForUpdate()->findOrFail($submission->id);
+            if ($archive !== (bool) $current->archived_at) {
+                // Archiving changes list visibility without resetting the stage clock.
+                $current->timestamps = false;
+                $current->forceFill(['archived_at' => $archive ? now() : null])->save();
+            }
+        }, 3);
+
+        return back()->with('success', $archive ? 'Application archived.' : 'Application restored.');
+    }
+
+    public function destroy(Request $request, EoiSubmission $submission)
+    {
+        abort_unless($this->canManageRecord($request), 403);
+        $request->validate(['test_record' => 'sometimes|accepted']);
+        $error = DB::transaction(function () use ($request, $submission) {
+            $current = EoiSubmission::lockForUpdate()->findOrFail($submission->id);
+            if ($this->hasLinkedRecords($current)) {
+                return 'This application has linked workflow records. Archive it to preserve them.';
+            }
+            if (! $request->boolean('test_record') && ! in_array($current->status, OnboardingPipeline::TERMINALS, true)) {
+                return 'Confirm this is a test application before deleting it.';
+            }
+            $current->delete();
+
+            return null;
+        }, 3);
+
+        return $error ? back()->with('error', $error) : redirect()->route('portal.accommodation.onboarding')
+            ->with('success', 'Application deleted.');
+    }
+
+    private function canManageRecord(Request $request): bool
+    {
+        return ! $request->attributes->has('user_view_actor') && ViewingSchedule::staffCanManage($request->user());
+    }
+
+    private function hasLinkedRecords(EoiSubmission $submission, bool $checkAgreements = true): bool
+    {
+        return (bool) ($submission->converted_to_tenant_id || $submission->move_in_invoice_id || $submission->viewing_attendee_id
+            || Tenant::withTrashed()->where('converted_from_viewer_id', $submission->id)->exists()
+            || ($checkAgreements && AccommodationAgreement::where('eoi_submission_id', $submission->id)->exists()));
     }
 
     // ---- Helpers ----------------------------------------------------------
@@ -299,8 +358,6 @@ class EoiSubmissionController extends Controller
         $assigned = $request->query('assigned_to');
         $propertyId = $request->query('property_id');
         $daysMin = $request->query('days_at_stage_min');
-        $stage = $request->query('stage');
-
         $query = EoiSubmission::query()
             ->when($search, fn ($q) => $q->where(fn ($w) => $w
                 ->where('full_legal_name', 'like', "%{$search}%")
@@ -308,9 +365,6 @@ class EoiSubmissionController extends Controller
                 ->orWhere('email', 'like', "%{$search}%")
                 ->orWhere('mobile', 'like', "%{$search}%")))
             ->when(OnboardingPipeline::isValidStatus((string) $status), fn ($q) => $q->where('status', $status))
-            ->when(is_string($stage) && isset(AccommodationOnboardingStages::STAGES[$stage]), fn ($q) => $stage === 'welcome_sent'
-                ? $q->whereNotNull('welcome_email_sent_at')
-                : $q->whereNull('welcome_email_sent_at')->whereIn('status', AccommodationOnboardingStages::STAGES[$stage][1]))
             ->when(in_array($formType, ['hot', 'cold'], true), fn ($q) => $q->where('form_type', $formType))
             ->when(in_array($temperature, ['hot', 'cold'], true), fn ($q) => $q->where('lead_temperature', $temperature))
             ->when($propertyId, fn ($q) => $q->where('property_id', $propertyId))
@@ -323,7 +377,24 @@ class EoiSubmissionController extends Controller
             $query->inActivePipeline();
         }
 
-        return $this->applySort($query, $request->query('sort'));
+        return $query;
+    }
+
+    private function stageCounts($query): array
+    {
+        $counts = array_fill_keys(array_keys(AccommodationOnboardingStages::STAGES), 0);
+        $counts['all'] = 0;
+        $groups = $query->selectRaw('status, CASE WHEN welcome_email_sent_at IS NULL THEN 0 ELSE 1 END AS welcomed, COUNT(*) AS total')
+            ->groupBy('status', 'welcomed')->toBase()->get();
+        foreach ($groups as $group) {
+            $key = AccommodationOnboardingStages::key($group->status, (bool) $group->welcomed);
+            if ($key !== null) {
+                $counts[$key] += (int) $group->total;
+            }
+            $counts['all'] += (int) $group->total;
+        }
+
+        return $counts;
     }
 
     private function applySort($query, ?string $sort)

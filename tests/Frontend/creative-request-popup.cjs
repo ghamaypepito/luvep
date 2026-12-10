@@ -26,7 +26,7 @@ function loadPage(entryPoint) {
     return loaded.exports.default;
 }
 const Page = loadPage('resources/js/pages/creative/Index.jsx'), Show = loadPage('resources/js/pages/creative/Show.jsx'), root = createRoot(document.getElementById('root'));
-const props = { requests: { data: [{ id: 1, title: 'Existing request', request_ref: 'CR-EXAMPLE', status: 'not_started', deadline: '2026-11-20', types: ['Other'], attachment_count: 0 }], links: [] }, owner: { name: 'Creative owner' }, designTypes: ['Digital media', 'Print media', 'Video / reel', 'Other'], isAdmin: true };
+const props = { requests: { data: [{ month: 'December 2026', week: 'Dec 1–6', id: 1, title: 'Existing request', request_ref: 'CR-EXAMPLE', status: 'not_started', deadline: '2026-11-20', types: ['Other'], attachment_count: 0 }], links: [] }, owner: { name: 'Creative owner' }, designTypes: ['Digital media', 'Print media', 'Video / reel', 'Other'], isAdmin: true };
 props.requests.data.push({ ...props.requests.data[0], id: 2, title: 'Undated request', request_ref: 'CR-UNDATED', deadline: null, types: ['Digital media'] });
 const button = text => [...document.querySelectorAll('button')].find(node => node.textContent.trim() === text);
 const click = node => act(async () => { assert.ok(node); node.focus(); node.dispatchEvent(new MouseEvent('click', { bubbles: true })); });
@@ -36,6 +36,7 @@ const file = (name, type) => new File(['synthetic content'], name, { type });
 const input = (name, value) => act(async () => { const node = document.querySelector(`[name="${name}"]`); const prototype = node.tagName === 'TEXTAREA' ? dom.window.HTMLTextAreaElement.prototype : dom.window.HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(prototype, 'value').set.call(node, value); node.dispatchEvent(new Event('input', { bubbles: true })); });
 (async () => {
     await render(); assert.equal(document.querySelector('dialog'), null);
+    assert.deepEqual([...document.querySelectorAll('.cw-request-month, .cw-request-week')].map(el => el.textContent), ['December 2026', 'Dec 1–6']);
     await click(button('New creative request'));
     const dialog = document.querySelector('dialog[open]'); assert.ok(dialog);
     assert.equal(document.activeElement.getAttribute('name'), 'project');

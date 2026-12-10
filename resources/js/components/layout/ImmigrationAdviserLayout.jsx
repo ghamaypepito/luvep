@@ -2,7 +2,7 @@ import DashboardLayout from "./DashboardLayout";
 import { usePage } from "@inertiajs/react";
 import {
     LayoutDashboard, Globe, UserCheck, BadgeCheck, LineChart, User, ClipboardCheck,
-    FileSignature, ReceiptText, FileText, FileBadge, CheckSquare, UserSquare2, GraduationCap,
+    FileSignature, ReceiptText, FileText, FileBadge, CheckSquare, UserSquare2, GraduationCap, Building2,
 } from "lucide-react";
 
 // Portal for the Licensed Immigration Adviser (LIA). Distinct from the manager's
@@ -20,6 +20,7 @@ export default function ImmigrationAdviserLayout({ children }) {
         { name: "Leads", href: "/portal/immigration-adviser/leads", icon: <UserSquare2 size={20} /> },
         { name: "Students", href: "/portal/immigration-adviser/students", icon: <GraduationCap size={20} /> },
         { name: "Cases", href: "/portal/immigration-adviser/cases", icon: <Globe size={20} /> },
+        { name: "Employer", href: "/portal/immigration/employers", icon: <Building2 size={20} /> },
         { name: "My Cases", href: "/portal/immigration-adviser/my-cases", icon: <UserCheck size={20} />, badge: badges.my_cases, badgeTone: "default" },
         { name: "Task Board", href: "/portal/immigration-adviser/tasks", icon: <CheckSquare size={20} /> },
         { name: "Verification", href: "/portal/immigration-adviser/verification", icon: <BadgeCheck size={20} />, badge: badges.pending_verification, badgeTone: "teal" },

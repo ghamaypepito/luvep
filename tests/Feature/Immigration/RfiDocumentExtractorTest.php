@@ -20,7 +20,7 @@ class RfiDocumentExtractorTest extends TestCase
         {
             public function __construct(private string $canned) {}
 
-            public function chat(array $messages, ?string $model = null): array
+            public function chat(array $messages, ?string $model = null, ?string $reasoningEffort = null): array
             {
                 return ['content' => $this->canned, 'tokens' => 10, 'model' => 'test'];
             }

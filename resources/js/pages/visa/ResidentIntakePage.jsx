@@ -27,6 +27,7 @@ import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import ResidentIntakeStepper from "@/components/visa/ResidentIntakeStepper";
 import IntakeSuccessModal from "@/components/visa/IntakeSuccessModal";
+import smcIntakeDocuments from "../../data/smcIntakeDocuments.json";
 
 const TEAL = '#00A693';
 const TEAL_DARK = '#008c7c';
@@ -369,7 +370,7 @@ export default function ResidentIntakePage({ editIntake = null, editToken = null
             ? { ...FORM_DEFAULTS, documents: { ...FORM_DEFAULTS.documents }, document_files: freshDocumentFiles(), family_members: [], ...editIntakeToFormData(editIntake) }
             : buildInitialFormData()
     ));
-    const { data, setData, post, processing, transform } = useForm(initialFormData);
+    const { data, setData, post, processing, transform, errors } = useForm(initialFormData);
 
     // Auto-save a draft to this device on every change so a refresh keeps everything.
     // Uploaded PDF files can't be serialised, so they're left out (the checklist ticks are kept).
@@ -634,13 +635,14 @@ export default function ResidentIntakePage({ editIntake = null, editToken = null
 
         const submitUrl = isEditing ? `/resident-interest/edit/${editToken}` : '/resident-interest';
         post(submitUrl, {
-            forceFormData: true, // always multipart so attached PDFs are sent reliably
+            forceFormData: true, // always multipart so attached files are sent reliably
             onSuccess: () => {
                 setShowConfirm(false);
                 setIsSuccess(true);
             },
             onError: (errs) => {
                 setShowConfirm(false);
+                if (Object.keys(errs || {}).some(key => key.startsWith('document_files'))) setStep(8);
                 toast.error(
                     errs?.error
                         || Object.values(errs || {})[0]
@@ -669,8 +671,9 @@ export default function ResidentIntakePage({ editIntake = null, editToken = null
     }
 
     const stepLabel = step < 10 ? `0${step}` : `${step}`;
-    const docTotal = Object.keys(data.documents).length;
-    const docChecked = Object.values(data.documents).filter(Boolean).length;
+    const checklistKeys = Object.keys(FORM_DEFAULTS.documents);
+    const docTotal = checklistKeys.length;
+    const docChecked = checklistKeys.filter(key => data.documents?.[key]).length;
 
     return (
         <div className="min-h-screen bg-[#f8f9fb] font-urbanist text-[#212121] overflow-x-hidden">
@@ -762,7 +765,8 @@ export default function ResidentIntakePage({ editIntake = null, editToken = null
                                             {step === 5 && <StepQualifications data={data} setData={setData} errors={localErrors} />}
                                             {step === 6 && <StepExperience data={data} setData={setData} errors={localErrors} />}
                                             {step === 7 && <StepEnglishFamily data={data} setData={setData} errors={localErrors} />}
-                                            {step === 8 && <StepDocuments data={data} setData={setData} docChecked={docChecked} docTotal={docTotal} />}
+                                            {step === 8 && <StepDocuments data={data} setData={setData} docChecked={docChecked} docTotal={docTotal}
+                                                existingFiles={existingFiles} serverErrors={errors} />}
                                             {step === 9 && <><VifSupplementFields type="resident" values={data} onChange={setData} errors={localErrors} /><StepDisclosures data={data} setData={setData} errors={localErrors} /></>}
                                         </motion.div>
                                     </AnimatePresence>
@@ -1418,7 +1422,7 @@ function FamilyMembersList({ data, setData, errors }) {
     );
 }
 
-function StepDocuments({ data, setData, docChecked, docTotal }) {
+function StepDocuments({ data, setData, docChecked, docTotal, existingFiles, serverErrors }) {
     const items = [
         { key: 'passport', title: 'Passport', desc: 'Valid passport, all pages including blank pages' },
         { key: 'visa_copies', title: 'All NZ visa copies', desc: 'Every visa label or e-visa received in New Zealand' },
@@ -1436,16 +1440,21 @@ function StepDocuments({ data, setData, docChecked, docTotal }) {
 
     const clearFileError = (k) => setFileErrors((p) => { const n = { ...p }; delete n[k]; return n; });
 
-    // Accept one *or more* PDFs and append them to whatever's already attached for that key.
+    // Append uploads to the selected designation, including any already queued files.
     const handleFiles = (k, fileList) => {
         const incoming = Array.from(fileList || []);
         if (incoming.length === 0) return;
 
         const accepted = [];
         let firstError = null;
+        const photo = smcIntakeDocuments[k]?.photo === true;
         for (const file of incoming) {
-            const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-            if (!isPdf) { firstError = firstError || `${file.name}: only PDFs are accepted.`; continue; }
+            const valid = photo ? file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name)
+                : file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
+            if (!valid) {
+                firstError ||= `${file.name}: only ${photo ? 'JPEG photos' : 'PDF files'} are accepted.`;
+                continue;
+            }
             if (file.size > MAX_BYTES) { firstError = firstError || `${file.name}: file is larger than 10 MB.`; continue; }
             accepted.push(file);
         }
@@ -1462,7 +1471,7 @@ function StepDocuments({ data, setData, docChecked, docTotal }) {
                 [k]: [...(prev.document_files?.[k] || []), ...accepted],
             },
             // a non-"other" upload also satisfies the checklist tick
-            ...(k !== 'other'
+            ...(Object.hasOwn(FORM_DEFAULTS.documents, k)
                 ? { documents: { ...prev.documents, [k]: true } }
                 : null),
         }));
@@ -1510,7 +1519,7 @@ function StepDocuments({ data, setData, docChecked, docTotal }) {
             <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
                 <div>
                     <h2 className="text-3xl font-black text-[#282728] uppercase tracking-tighter mb-3">Document Checklist</h2>
-                    <p className="text-sm text-gray-500">Tick each item you have, and attach one or more PDFs where you can — uploads (max 10 MB each) speed up your assessment.</p>
+                    <p className="text-sm text-gray-500">Tick each checklist item you have. Attach supporting files in their named section. Each file can be up to 10 MB.</p>
                 </div>
                 <div className="flex items-center gap-8">
                     <div className="text-center">
@@ -1573,6 +1582,34 @@ function StepDocuments({ data, setData, docChecked, docTotal }) {
                 })}
             </div>
 
+            {['Applicant', 'Partner'].map(group => (
+                <section key={group} aria-label={`${group} supporting documents`} className="space-y-3">
+                    <h3 className="text-lg font-bold text-[#282728]">{group} supporting documents</h3>
+                    {group === 'Partner' && <p className="text-sm text-gray-500">Use these fields if a partner is included in this application.</p>}
+                    {Object.entries(smcIntakeDocuments).filter(([, category]) => category.group === group).map(([key, category]) => {
+                        const files = filesOf(key);
+                        const attached = Array.isArray(existingFiles[key]) ? existingFiles[key].length : Number(!!existingFiles[key]);
+                        const error = fileErrors[key] || Object.entries(serverErrors || {}).find(([field]) => field.startsWith(`document_files.${key}.`))?.[1];
+                        return <div key={key} className="rounded-2xl border border-gray-200 bg-white p-5">
+                            <h4 className="font-semibold text-[#282728]">{category.label}</h4>
+                            <p className="mt-1 text-xs text-gray-500">{category.photo ? 'JPG or JPEG photo' : 'PDF'} · Up to 10 MB per file</p>
+                            {attached > 0 && <p className="mt-2 text-xs text-gray-600">{attached} already attached</p>}
+                            {files.length > 0 && <div className="mt-3 flex flex-wrap gap-2">
+                                {files.map((file, index) => renderFileChip(key, file, index))}
+                            </div>}
+                            <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-xl border border-dashed border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700 hover:border-teal-600 focus-within:outline focus-within:outline-teal-700">
+                                <Plus size={14} aria-hidden="true" /> {category.photo ? 'Attach photo' : 'Attach PDF'}
+                                <input type="file" className="sr-only" multiple
+                                    accept={category.photo ? "image/jpeg,.jpg,.jpeg" : "application/pdf,.pdf"}
+                                    aria-label={`Attach ${category.label}`}
+                                    onChange={event => { handleFiles(key, event.target.files); event.target.value = ''; }} />
+                            </label>
+                            {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
+                        </div>;
+                    })}
+                </section>
+            ))}
+
             {/* ── Other supporting documents ───────────────────────────── */}
             <div className={`rounded-2xl border-2 border-dashed p-5 ${otherFiles.length > 0 ? 'border-[#00A693] bg-[#00A693]/5' : 'border-gray-200 bg-gray-50/50'}`}>
                 <div className="flex items-start gap-4">
@@ -1582,7 +1619,7 @@ function StepDocuments({ data, setData, docChecked, docTotal }) {
                     <div className="flex-1 min-w-0">
                         <div className="text-sm font-bold uppercase tracking-wide text-[#282728]">Other supporting documents</div>
                         <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                            Anything else worth sharing — reference letters, NZQA assessments, marriage / birth certificates, supplementary payslips, etc. PDFs only, max 10 MB each.
+                            Attach supporting files with no matching designation, such as extra reference letters. PDFs only, up to 10 MB each.
                         </p>
 
                         {otherFiles.length > 0 && (

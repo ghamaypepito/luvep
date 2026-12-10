@@ -14,7 +14,7 @@ try {
 const pathways = [
     {key:'education',label:'Student',active:false,stage:null,stages:['New Lead','For Proposal','Proposal Sent'],default_stage:'New Lead',assignees:[],assignee:null,open_url:null},
     {key:'immigration',label:'Immigration',active:true,stage:'Approved Visa',stages:['For Assessment','Approved Visa'],default_stage:'Approved Visa',assignees:['Hendry','Tarun'],assignee:'Hendry',open_url:'/portal/immigration/cases/4/profile'},
-    {key:'english',label:'English',active:false,stage:null,stages:['PTE Review','DIY Review'],default_stage:'PTE Review',assignees:['Paula','Frank','DIY'],assignee:null,open_url:null},
+    {key:'english',label:'English',active:false,stage:null,stages:['PTE Review','DIY Review'],default_stage:'PTE Review',assignees:['Paula','Frank','DIY','Emma'],assignee:null,open_url:null},
     {key:'accommodation',label:'Accommodation',active:false,stage:null,stages:[],default_stage:null,assignees:[],assignee:null,open_url:null},
 ];
 const bundle = await build({
@@ -74,6 +74,17 @@ test('select Student pathway at Proposal Sent and submit without changing Immigr
     }finally{await browser.close();}
 });
 
+test('English pathway submits Emma as the assigned adviser',async()=>{
+    const {browser,page,calls}=await setup();
+    try{
+        await page.getByRole('button',{name:'Add pathway',exact:true}).click();
+        await page.getByLabel('Pathway',{exact:true}).selectOption('english');
+        await page.getByLabel('Assigned adviser').selectOption('Emma');
+        await page.getByRole('button',{name:'Add English pathway',exact:true}).click();
+        await page.getByRole('dialog').waitFor({state:'hidden'});
+        assert.deepEqual(calls,[{pathway:'english',stage:'PTE Review',assignee:'Emma',note:''}]);
+    }finally{await browser.close();}
+});
 test('active pathway shows existing progress and never offers a reset',async()=>{
     const {browser,page,calls}=await setup();
     try{

@@ -24,6 +24,10 @@
 .accommodation-insights .ai-summary>a:nth-child(n+5) .ai-metric-value{font-size:26px}
 .accommodation-insights .ai-metric-note{margin-top:8px;font-size:11px;color:var(--ai-muted);line-height:1.5}
 .accommodation-insights .ai-panel{min-width:0;background:white;border:1px solid var(--ai-line);border-radius:20px;padding:26px}
+.accommodation-insights .ai-tenancy-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:16px}
+.accommodation-insights .ai-tenancy-cards button{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px 24px;text-align:left;background:white;border:1px solid var(--ai-line);border-radius:20px}
+.accommodation-insights .ai-tenancy-cards button:hover,.accommodation-insights .ai-tenancy-cards button[aria-expanded=true]{background:#f3f7e9}
+.accommodation-insights .ai-tenancy-cards button[aria-expanded=true]{border-color:#789459}
 .accommodation-insights .ai-main-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(300px,1fr);gap:24px;align-items:start}
 .accommodation-insights .ai-bottom-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
 .accommodation-insights .ai-panel-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:22px}

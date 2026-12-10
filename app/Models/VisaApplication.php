@@ -7,8 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 /**
  * One case Lead's place in a client's chain of visa applications (Visa 1, 2, …).
- * A closed row means that application is locked — the client has moved on to the
- * next visa. Procedural case tracking — not immigration advice.
+ * Historical applications may have a recorded closure and outcome.
  */
 class VisaApplication extends Model
 {

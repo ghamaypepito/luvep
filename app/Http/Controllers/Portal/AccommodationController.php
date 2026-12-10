@@ -110,6 +110,7 @@ class AccommodationController extends Controller
     {
         $request->validate(['month' => ['nullable', 'date_format:Y-m']]);
         try {
+            $applications = EoiSubmission::unarchived();
             return inertia('portal/accommodation/Dashboard', [
                 ...\App\Services\Accommodation\AccommodationInsights::forWeek(
                     \App\Services\Reports\ReportWeek::forPreset('this_week'), $request->input('month')),
@@ -119,14 +120,15 @@ class AccommodationController extends Controller
                     'unavailable' => Property::where('status', 'unavailable')->count(),
                 ],
                 'applicationStats' => [
-                    'total' => EoiSubmission::count(),
-                    'new' => EoiSubmission::where('status', 'new')->count(),
-                    'hot' => EoiSubmission::where('form_type', 'hot')->count(),
-                    'cold' => EoiSubmission::where('form_type', 'cold')->count(),
+                    'total' => (clone $applications)->count(),
+                    'new' => (clone $applications)->where('status', 'new')->count(),
+                    'hot' => (clone $applications)->where('form_type', 'hot')->count(),
+                    'cold' => (clone $applications)->where('form_type', 'cold')->count(),
                 ],
                 'viewingTotal' => $this->viewingBookings()->count() + AccommodationViewingSlot::whereHas('attendees')->count(),
+                'pendingRenewals' => \App\Models\AccommodationMoveOut::pendingRenewals()->count(),
                 'recentProperties' => Property::with('images')->latest()->take(5)->get(),
-                'recentApplications' => EoiSubmission::latest()->take(5)->get(),
+                'recentApplications' => $applications->latest()->take(5)->get(),
             ]);
         } catch (\Throwable $e) {
             Log::error('Accommodation dashboard failed', ['error' => $e->getMessage()]);

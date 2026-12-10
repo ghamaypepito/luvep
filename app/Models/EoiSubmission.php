@@ -73,6 +73,7 @@ class EoiSubmission extends Model
         'registration_reviewed_at' => 'datetime',
         'verified_move_in_amount_nzd' => 'decimal:2',
         'welcome_email_sent_at' => 'datetime',
+        'archived_at' => 'datetime',
     ];
 
     protected $appends = ['days_at_current_stage'];
@@ -147,6 +148,11 @@ class EoiSubmission extends Model
     }
 
     // ---- Scopes -----------------------------------------------------------
+
+    public function scopeUnarchived($query)
+    {
+        return $query->whereNull('archived_at');
+    }
 
     public function scopeNew($query)
     {
