@@ -186,6 +186,8 @@ Route::post('/stripe/webhook', [\App\Http\Controllers\PaymentController::class, 
 require __DIR__.'/education-public.php';
 
 Route::get('/education-journey', function () {
+    $featuredPrograms = app(\App\Services\FeaturedEducationPrograms::class)->publicLineup();
+
     // Published programmes (title/slug/image) so the "Best 10 Green List"
     // carousel can match its curated cards to real programme records and
     // link + illustrate them. Matching is done client-side by title.
@@ -200,7 +202,7 @@ Route::get('/education-journey', function () {
 
     return inertia('education-journey/EducationJourneyPage', array_merge(
         UserReviewController::publicPayload(\App\Models\UserReview::DEPT_EDUCATION),
-        ['activePromos' => PromoFeed::active(), 'programs' => $programs]
+        ['activePromos' => PromoFeed::active(), 'programs' => $programs, 'featuredPrograms' => $featuredPrograms]
     ));
 });
 
@@ -767,6 +769,7 @@ Route::middleware(['auth'])->group(function () {
         Route::delete('/admin/events/{id}', [EventController::class, 'destroy']);
 
         Route::get('/admin/programs', [ProgramController::class, 'index'])->name('admin.programs');
+        Route::post('/admin/programs/best-10', \App\Http\Controllers\FeaturedEducationProgramController::class)->name('admin.programs.best-10');
         Route::get('/admin/facebook-live', [App\Http\Controllers\FacebookLiveController::class, 'index'])->name('admin.facebook-live');
         Route::post('/admin/facebook-live', [App\Http\Controllers\FacebookLiveController::class, 'store']);
         Route::post('/admin/facebook-live/{id}', [App\Http\Controllers\FacebookLiveController::class, 'update']);
@@ -1921,6 +1924,7 @@ Route::middleware(['auth'])->group(function () {
 
             // SETUP
             Route::get('/programs', [EducationController::class, 'programs'])->name('programs');
+            Route::post('/programs/best-10', \App\Http\Controllers\FeaturedEducationProgramController::class)->name('programs.best-10');
             // Education staff can add / edit / remove programs from their portal
             // — same ProgramController as admin (each action redirects back),
             // just reachable under the education prefix.
