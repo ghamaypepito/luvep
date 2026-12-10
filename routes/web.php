@@ -1893,6 +1893,8 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/students/english-archive', [\App\Http\Controllers\Portal\EnglishStudentArchiveController::class, 'index'])->name('students.english-archive');
             Route::patch('/students/{lead}/english-archive', [\App\Http\Controllers\Portal\EnglishStudentArchiveController::class, 'update'])
                 ->whereNumber('lead')->name('students.english-archive.update');
+            Route::patch('/students/{id}/english-details', [EducationController::class, 'updateEnglishStudentDetails'])
+                ->whereNumber('id')->name('students.english-details.update');
             Route::post('/students/{id}/dashboard-field', [EducationController::class, 'updateStudentField'])->name('students.dashboard-field');
             // Add / edit / soft-delete student rows from the Students page.
             Route::post('/students', [EducationController::class, 'storeStudent'])->name('students.store');

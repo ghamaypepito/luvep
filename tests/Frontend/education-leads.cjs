@@ -11,12 +11,13 @@ const React = require('react');
 const { act } = React;
 const { createRoot } = require('react-dom/client');
 const posts = [];
+const patches = [];
 const empty = () => null;
 const fragment = ({ children }) => React.createElement(React.Fragment, null, children);
 Object.assign(empty, { PathwayDialog: empty, NotePrograms: empty, AvatarPhoto: empty });
 const inertia = { Head: empty, Link: ({ children, ...props }) => React.createElement('a', props, children),
     usePage: () => ({ props: { flash: {}, auth: { user: { id: 71, role: 'education' }, modules: ['leads'] } } }),
-    router: { post: (...args) => posts.push(args) } };
+    router: { post: (...args) => posts.push(args), patch: (...args) => patches.push(args) } };
 async function load(file, exportName = 'default') {
     const code = (await build({ entryPoints: [file], bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic',
         alias: { '@': path.resolve('resources/js') },
@@ -153,6 +154,28 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
     assert.match(document.body.textContent, /Email sent.*replied/);
     assert.equal(document.querySelector('time'), null);
 
+    const englishStudent = {
+        id: 14, name: 'English Student', english_stage: 'PTE Review', is_student: true,
+        english_sessions: 0, english_tutor: 'Frances', english_payment: 'Review + exam',
+    };
+    const englishDetailsOptions = { tutors: ['Paula', 'Frank', 'Frances', 'Emma'], payments: ['Review only', 'Review + exam'] };
+    await render(Students, { students: [englishStudent], englishDetailsOptions });
+    assert.equal([...document.querySelectorAll('th')].some(header => header.textContent === 'Tutor'), false);
+    await click([...document.querySelectorAll('button')].find(node => /^English\s*1$/.test(node.textContent.trim())));
+    const detailsHeaders = [...document.querySelectorAll('th')].map(header => header.textContent.trim());
+    assert.deepEqual(detailsHeaders.slice(4, 7), ['# of sessions', 'Tutor', 'Payment']);
+    assert.deepEqual([...studentRow('English Student').cells].slice(4, 7).map(cell => cell.textContent), ['0', 'Frances', 'Review + exam']);
+    await click(studentRow('English Student').querySelector('[title="Expand details"]'));
+    const form = document.querySelector('form[aria-label="English details"]');
+    const [tutor, payment] = form.querySelectorAll('select');
+    assert.deepEqual([...tutor.options].map(option => option.value), ['', 'Paula', 'Frank', 'Frances', 'Emma']);
+    assert.deepEqual([...payment.options].map(option => option.value), ['', 'Review only', 'Review + exam']);
+    await act(async () => {
+        tutor.value = 'Emma';
+        tutor.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    });
+    await act(async () => form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })));
+    assert.deepEqual(patches.at(-1).slice(0, 2), ['/portal/education/students/14/english-details', { english_tutor: 'Emma' }]);
     await act(async () => root.unmount());
     dom.window.close();
     console.log('Education leads: profile links, authoritative dates, stage interaction, agreement grouping and non-mutating decline display/filter passed.');
