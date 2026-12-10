@@ -59,7 +59,7 @@ export default function FeaturedProgrammeEditor({ catalog, portalBase }) {
                         placeholder="Search programme or school"
                         className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
                     />
-                    <ul className="mt-2 max-h-80 divide-y overflow-y-auto rounded-lg border border-gray-200">
+                    <ul className="mt-2 max-h-80 divide-y divide-gray-200 overflow-y-auto rounded-lg border border-gray-200">
                         {candidates.map(card => (
                             <li key={card.id}>
                                 <button
@@ -78,7 +78,7 @@ export default function FeaturedProgrammeEditor({ catalog, portalBase }) {
                 </div>
                 <div>
                     <h3 className="mb-2 text-sm font-semibold">Display order</h3>
-                    <ol className="divide-y rounded-lg border border-gray-200">
+                    <ol className="divide-y divide-gray-200 rounded-lg border border-gray-200">
                         {picked.map((card, index) => (
                             <li key={card.id} className="flex items-center gap-3 px-3 py-2 text-sm">
                                 <span className="w-5 shrink-0 text-center font-semibold text-gray-500">{index + 1}</span>
