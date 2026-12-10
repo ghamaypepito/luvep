@@ -40,8 +40,7 @@ try {
     await expect(table.getByRole('columnheader', { name: 'Docs', exact: true })).toHaveCount(0);
 
     step = 'opening and saving the English details';
-    await row.getByTitle('More actions').click();
-    await page.getByRole('menu').getByText('Edit English details', { exact: true }).click();
+    await row.getByRole('button', { name: /^Edit sessions for .* \(not set\)$/ }).click();
     await expect(form).toBeVisible();
     await expect(sessions).toHaveValue('');
     await expect(tutor).toHaveValue('');
@@ -52,14 +51,14 @@ try {
     await tutor.selectOption('Frances');
     await payment.selectOption('Review + exam');
     await save.click();
-    await expect(row.getByRole('cell', { name: '6', exact: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: /^Edit sessions for .* \(6\)$/ })).toBeVisible();
     await expect(row.getByRole('cell', { name: 'Frances', exact: true })).toBeVisible();
     await expect(row.getByRole('cell', { name: 'Review + exam', exact: true })).toBeVisible();
 
     step = 'refreshing and reopening the English details';
     await page.reload();
     await findTestStudent();
-    await expect(row.getByRole('cell', { name: '6', exact: true })).toBeVisible();
+    await expect(row.getByRole('button', { name: /^Edit sessions for .* \(6\)$/ })).toBeVisible();
     await expect(row.getByRole('cell', { name: 'Frances', exact: true })).toBeVisible();
     await expect(row.getByRole('cell', { name: 'Review + exam', exact: true })).toBeVisible();
     await screenshot(table, '01-saved-english-student-row');
