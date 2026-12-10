@@ -15,15 +15,19 @@ const patches = [];
 const empty = () => null;
 const fragment = ({ children }) => React.createElement(React.Fragment, null, children);
 Object.assign(empty, { PathwayDialog: empty, NotePrograms: empty, AvatarPhoto: empty });
+let pageUrl = '/portal/education/leads';
 const inertia = { Head: empty, Link: ({ children, ...props }) => React.createElement('a', props, children),
-    usePage: () => ({ props: { flash: {}, auth: { user: { id: 71, role: 'education' }, modules: ['leads'] } } }),
+    usePage: () => ({ url: pageUrl, props: { flash: {}, auth: { user: { id: 71, role: 'education' }, modules: ['leads'] } } }),
     router: { post: (...args) => posts.push(args), patch: (...args) => patches.push(args) } };
 async function load(file, exportName = 'default') {
     const code = (await build({ entryPoints: [file], bundle: true, write: false, format: 'cjs', platform: 'node', jsx: 'automatic',
         alias: { '@': path.resolve('resources/js') },
         external: ['react', 'react-dom', 'react/jsx-runtime', '@inertiajs/react', 'lucide-react', 'sonner', '@dnd-kit/core', '@dnd-kit/utilities'],
         plugins: [{ name: 'unrelated-leaves', setup(build) {
-            build.onResolve({ filter: /[\\/]resources[\\/]js[\\/]components[\\/]/ }, args => args.kind === 'entry-point' ? undefined : { path: args.path, external: true });
+            build.onResolve({ filter: /^(?:@\/components\/)|[\\/]resources[\\/]js[\\/]components[\\/]/ }, args => {
+                if (args.kind === 'entry-point' || /(?:LeadOverviewStrips|educationDocumentSections)$/.test(args.path)) return;
+                return { path: args.path, external: true };
+            });
             build.onResolve({ filter: /[\\/]resources[\\/]js[\\/]lib[\\/]http/ }, args => ({ path: args.path, external: true }));
         } }],
     })).outputFiles[0].text;
@@ -136,6 +140,29 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
     assert.equal(decline?.getAttribute('aria-selected'), 'false', 'A displayed Immigration outcome is not an assigned Education stage');
     assert.equal(posts.length, beforeRender, 'Rendering/filtering/inspection does not save a stage or trigger a handoff');
     const LeadStatStrip = await load('resources/js/components/leads/LeadOverviewStrips.jsx', 'LeadStatStrip');
+    const shortlist = [
+        { id: 31, title: 'Graduate Diploma in Teaching (Secondary)', school: 'School A' },
+        { id: 32, title: 'Master of Management', school: 'School B' },
+        { id: 33, title: 'Master of Information Technology', school: 'School C' },
+    ];
+    const overview = {
+        programs: { count: 3, titles: shortlist, chosen_id: 31 },
+        last_contact: { label: 'Email sent', at: '2026-12-07T00:00:00Z', replied: false },
+    };
+    await render(LeadStatStrip, { overview, showShortlistNames: true });
+    const list = document.querySelector('ul[aria-label="Shortlisted programs"]');
+    assert.deepEqual([...list.querySelectorAll('li')].map(item => item.textContent), shortlist.map(program => program.title));
+    assert.equal(list.parentElement.nextElementSibling.firstElementChild.textContent, 'Last contact');
+    assert.match(list.parentElement.nextElementSibling.textContent, /Email sent/);
+    assert.doesNotMatch(list.parentElement.textContent, /Chosen|School A|School B|School C/);
+    assert.equal(list.parentElement.querySelector('.line-clamp-2'), null);
+
+    await render(LeadStatStrip, { overview: { ...overview, programs: { count: 0, titles: [] } }, showShortlistNames: true });
+    assert.equal(document.querySelector('ul[aria-label="Shortlisted programs"]'), null);
+    assert.match(document.body.textContent, /None shortlisted yet/);
+    await render(LeadStatStrip, { overview });
+    assert.equal(document.querySelector('ul[aria-label="Shortlisted programs"]'), null);
+    assert.match(document.body.textContent, /Programs shortlisted3Chosen/);
     const at = '2026-10-04T00:30:00+13:00';
     for (const [days, tone] of [
         [0, 'bg-emerald-50'], [6, 'bg-emerald-50'], [7, 'bg-orange-50'], [13, 'bg-orange-50'],
@@ -195,7 +222,43 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
     await render(Students, { students: studentsWithEnglishDetails, englishDetailsOptions, initialStudentView: 'education' });
     await click([...document.querySelectorAll('button')].find(node => /^Education\s*3$/.test(node.textContent.trim())));
     assert.deepEqual([...document.querySelectorAll('th')].slice(-2).map(header => header.textContent.trim()), ['Docs', 'Actions']);
+    const LeadDetails = await load('resources/js/pages/admin/LeadDetails.jsx');
+    const profileProps = {
+        lead: { id: 108, first_name: 'Legacy', last_name: 'Student', created_at: '2026-06-01T00:00:00Z' },
+        currentUser: { id: 71, role: 'education' },
+        overview: { programs: { count: 0, titles: [] } },
+        programOptions: [{ id: 45, title: 'Historic Program', school: 'Example School' }],
+    };
+    window.HTMLElement.prototype.scrollIntoView = () => {};
+    let nextFrame;
+    window.requestAnimationFrame = action => { nextFrame = action; return 1; };
+    for (const query of ['?tab=documents&nav=students', '?tab=documents']) {
+        pageUrl = '/portal/education/leads/108' + query;
+        await render(LeadDetails, { ...profileProps, key: query, portalBase: '/portal/education' });
+        const picker = document.querySelector('input[aria-label="Add a program"]');
+        assert.ok(picker.closest('.hidden'), 'Overview starts hidden on a Documents deep link');
+        const beforeShortlist = posts.length;
+        const edit = [...document.querySelectorAll('button')].find(node => node.textContent.startsWith('Programs shortlisted'));
+        await click(edit);
+        await act(async () => nextFrame());
+        assert.equal(picker.closest('.hidden'), null);
+        assert.equal(document.activeElement, picker);
+        assert.equal(posts.length, beforeShortlist, 'Opening the picker does not save or send anything');
+        const proposed = [...document.querySelectorAll('button')].find(node => node.textContent.startsWith('Historic Program'));
+        await click(proposed);
+        assert.equal(posts.length, beforeShortlist + 1);
+        const [path, data, options] = posts.at(-1);
+        assert.equal(path, '/admin/leads/108/shortlist');
+        assert.deepEqual(data, { program_ids: [45] });
+        assert.equal(options.preserveState, true);
+    }
+
+    pageUrl = '/portal/agent/leads/108';
+    await render(LeadDetails, { ...profileProps, key: 'agent', portalBase: '/portal/agent', writeBase: '/portal/agent' });
+    assert.equal([...document.querySelectorAll('button')].some(node => node.textContent.startsWith('Programs shortlisted')), false);
+    assert.equal(document.querySelector('input[aria-label="Add a program"]'), null);
+
     await act(async () => root.unmount());
     dom.window.close();
-    console.log('Education leads: profile links, authoritative dates, stage interaction, agreement grouping and non-mutating decline display/filter passed.');
+    console.log('Education leads: profile links, authoritative dates, stage interaction, agreement grouping non-mutating decline display/filter, and student profile shortlist passed.');
 })().catch(async error => { console.error(error); await act(async () => root.unmount()); dom.window.close(); process.exitCode = 1; });

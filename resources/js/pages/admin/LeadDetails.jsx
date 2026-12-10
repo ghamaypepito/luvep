@@ -139,6 +139,7 @@ function ProgramAddPicker({ options = [], excludeIds = [], disabled = false, onP
                     disabled={disabled}
                     onChange={(e) => { setQuery(e.target.value); setOpen(true); }}
                     onFocus={() => setOpen(true)}
+                    aria-label="Add a program"
                     placeholder={disabled ? 'Maximum reached' : 'Add a program…'}
                     className="w-full pl-8 pr-3 py-2 rounded-lg border border-gray-200 text-sm bg-white focus:border-gray-400 outline-none disabled:bg-gray-50 disabled:text-gray-400"
                 />
@@ -246,7 +247,7 @@ function EnrolmentProgramsCard({ programText, programSchools = [], unionSchools 
 // Read-only mirror of the tracker's program shortlist for staff: lists the
 // programs offered to this lead and highlights (green) the one the client
 // chose from their tracker. Rendered on the Lead Stats tab under the AI card.
-function ProposedProgramsCard({ proposal, leadId, programOptions = [], onViewProgram }) {
+function ProposedProgramsCard({ proposal, leadId, programOptions = [], onViewProgram, cardRef }) {
     const writeBase = useWriteBase();
     // Which programs go in front of a client is an advice call — staff shortlist
     // them, the client picks one on their tracker. A recruiting agent or
@@ -266,7 +267,7 @@ function ProposedProgramsCard({ proposal, leadId, programOptions = [], onViewPro
     const saveShortlist = (ids) => {
         router.post(`${writeBase}/leads/${leadId}/shortlist`, { program_ids: ids }, {
             preserveScroll: true,
-            preserveState: false,
+            preserveState: Boolean(cardRef),
             onError: (e) => toast.error(Object.values(e)[0] || 'Could not update programs'),
         });
     };
@@ -274,7 +275,7 @@ function ProposedProgramsCard({ proposal, leadId, programOptions = [], onViewPro
     const removeProgram = (pid) => saveShortlist(currentIds.filter((x) => x !== pid));
 
     return (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+        <div ref={cardRef} tabIndex={cardRef ? -1 : undefined} className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
             <div className="px-6 py-5 border-b border-gray-100 flex items-start justify-between gap-4 bg-gradient-to-br from-gray-50 to-white">
                 <div className="flex items-center gap-3 min-w-0">
                     <div className="w-9 h-9 rounded-lg bg-[#436235]/10 text-[#436235] flex items-center justify-center shrink-0">
@@ -582,6 +583,17 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
     })();
 
     const [activeTab, setActiveTab] = useState(initialTab);
+    const shortlistCard = useRef(null);
+    const canEditShortlistFromHeader = portalBase === '/portal/education';
+    const editShortlist = () => {
+        setActiveTab('stats');
+        window.requestAnimationFrame(() => {
+            const card = shortlistCard.current;
+            if (!card) return;
+            card.scrollIntoView({ block: 'center' });
+            (card.querySelector('input[aria-label="Add a program"]:enabled') ?? card).focus({ preventScroll: true });
+        });
+    };
     const notePanelProps = {
         leadId: backendLead.id, notes, currentUser, staffOptions, programOptions,
         educationReport: portalBase === '/portal/education' || (portalBase === '/admin' && currentUser?.role === 'education'),
@@ -1029,7 +1041,9 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                     Its own overflow-hidden clips the bottom corners so the stage
                     dropdown above (in the now overflow-visible card) isn't cut off. */}
                 <div className="rounded-b-2xl overflow-hidden">
-                    <LeadStatStrip overview={overview} />
+                    <LeadStatStrip overview={overview}
+                        showShortlistNames={portalBase === '/portal/education' && backNavHint === 'students'}
+                        onEditShortlist={canEditShortlistFromHeader ? editShortlist : undefined} />
                 </div>
             </div>
 
@@ -1156,7 +1170,8 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                     <TasksPanel leadId={backendLead.id} tasks={tasks} staffOptions={staffOptions} currentUser={currentUser} />
                 </div>}
 
-                <ProposedProgramsCard proposal={proposal} leadId={backendLead.id} programOptions={programOptions} onViewProgram={setViewProgramId} />
+                <ProposedProgramsCard proposal={proposal} leadId={backendLead.id} programOptions={programOptions}
+                    onViewProgram={setViewProgramId} cardRef={canEditShortlistFromHeader ? shortlistCard : undefined} />
                 {immigrationFollowUp && <ImmigrationLeadFollowUpForm key={backendLead.id} leadId={backendLead.id} options={immigrationFollowUp} />}
                 <EnrolmentProgramsCard programText={studyPlan.preferred_course} programSchools={studyPlan.program_schools} unionSchools={backendLead.student_school} programOptions={programOptions} onViewProgram={setViewProgramId} planned={Boolean(studentEnrolmentProfile)} />
                 <AICapabilityHero lead={backendLead} />
