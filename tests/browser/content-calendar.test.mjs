@@ -45,7 +45,7 @@ const article = {
 };
 const articlesPath = '/admin/content-calendar/articles';
 
-async function withCalendar(run, { canPublish = false, topics = [article], ghlPosts = [], socialPosts = [], query = '', openedArticle = article } = {}) {
+async function withCalendar(run, { canPublish = false, canApproveArticles = canPublish, topics = [article], ghlPosts = [], socialPosts = [], query = '', openedArticle = article } = {}) {
     const channel = process.env.PLAYWRIGHT_CHANNEL;
     const browser = await chromium.launch({ headless: true, ...(channel ? { channel } : {}) });
     try {
@@ -67,6 +67,7 @@ async function withCalendar(run, { canPublish = false, topics = [article], ghlPo
             socialPosts,
             undated: [{ id: 2, title: 'Unscheduled article', status: 'draft', planned_date: null }],
             canPublish,
+            canApproveArticles,
         });
         await run(page);
     } finally {
@@ -167,11 +168,19 @@ test('review uses the saved revision and hides approval from a staff editor', as
         await dialog.getByText('In review', { exact: true }).waitFor();
         assert.equal(await dialog.getByRole('button', { name: 'Approve' }).count(), 0);
         assert.equal(await dialog.getByRole('button', { name: 'Publish' }).count(), 0);
-        await dialog.getByText(/A Super Admin needs to approve this revision/).waitFor();
+        await dialog.getByText(/An authorized article reviewer needs to approve this revision/).waitFor();
         assert.equal(await dialog.getByRole('link', { name: 'article review link' }).getAttribute('href'), '/admin/content-calendar?article=1&month=2026-11');
     });
 });
 
+test('an individually authorized reviewer can approve without the ability to publish', async () => {
+    await withCalendar(async page => {
+        const dialog = page.getByRole('dialog', { name: 'Edit article' });
+        await dialog.getByRole('button', { name: 'Approve', exact: true }).waitFor();
+        assert.equal(await dialog.getByRole('button', { name: 'Publish', exact: true }).count(), 0);
+        assert.equal(await dialog.getByText(/An authorized article reviewer needs to approve/).count(), 0);
+    }, { canApproveArticles: true, query: '?article=1', openedArticle: { ...article, status: 'in_review' } });
+});
 test('a shared article review link opens the saved revision for approval and confirmed publication', async () => {
     let publications = 0;
     await withCalendar(async page => {
