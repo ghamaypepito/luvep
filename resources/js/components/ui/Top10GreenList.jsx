@@ -185,8 +185,9 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
                             animate="center"
                             exit="exit"
                             transition={{ duration: 0.4, ease: "easeOut" }}
+                            style={curated ? { gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 200px), 1fr))" } : undefined}
                             className={curated
-                                ? "grid grid-cols-1 gap-4 px-4 pb-6 sm:grid-cols-2 lg:grid-cols-5"
+                                ? "grid gap-4 px-4 pb-6"
                                 : "flex flex-wrap md:flex-nowrap gap-16 justify-center pl-20 pr-4 pt-10 pb-20"}
                         >
                             {shown.map((program, j) => {
