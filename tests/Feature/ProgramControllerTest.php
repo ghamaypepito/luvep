@@ -252,7 +252,7 @@ class ProgramControllerTest extends TestCase
             ->where('program.school_offerings.1.tuition_fee', fn ($fee) => (float) $fee === 22300.50)
             ->where('program.school_offerings.1.intake_months', 'April, October')->etc());
 
-        AppModelsSetting::set(AppServicesFeaturedEducationPrograms::SETTING, [$program->id], 'json');
+        \App\Models\Setting::set(\App\Services\FeaturedEducationPrograms::SETTING, [$program->id], 'json');
         $this->get('/education-journey')->assertInertia(fn ($page) => $page
             ->has('featuredPrograms.0.schools', 3)
             ->where('featuredPrograms.0.schools.1.logo_url', $second->logo_url)
@@ -279,7 +279,7 @@ class ProgramControllerTest extends TestCase
 
     public function test_existing_programmes_still_serve_before_the_additive_migration_runs(): void
     {
-        IlluminateSupportFacadesSchema::drop('program_school_offerings');
+        \Illuminate\Support\Facades\Schema::drop('program_school_offerings');
         $school = School::create(['name' => 'Existing school']);
         $program = Program::create($this->payload(['school_id' => $school->id]));
 
