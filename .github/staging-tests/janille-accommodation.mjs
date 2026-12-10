@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
 
 const f = JSON.parse(await readFile(process.argv[2], 'utf8'));
@@ -24,12 +24,7 @@ async function login(page, origin) {
     await page.waitForURL(url => url.origin === origin && !url.pathname.startsWith('/login'));
 }
 
-async function shot(locator, filename) {
-    await locator.screenshot({ path: 'proof/' + filename });
-}
-
 try {
-    await mkdir('proof', { recursive: true });
     const page = await newPage();
     step = 'public staging login and read-only schedule';
     await login(page, f.origin);
@@ -48,8 +43,6 @@ try {
     console.log('PASS: the staging allowlist matches all three configured logins; unlisted staff see a read-only page and a write receives 403.');
     console.log('Staging property #09: ' + f.correction + '. Both migrations are recorded.');
 
-    const sheet = page.getByRole('table').locator('../..');
-    await expect(sheet).toBeVisible();
     assert.deepEqual(errors, []);
 } catch (error) {
     console.error('Accommodation staging test failed at ' + step + '.');

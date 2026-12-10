@@ -38,25 +38,6 @@ try {
         echo "Synthetic properties, records and files removed. QA login disabled.\n";
         exit;
     }
-    if ($mode === 'serve') {
-        $settings = config()->all();
-        $settings['accommodation']['payment_schedule_editors'] = [$email];
-        $settings['app']['url'] = 'http://127.0.0.1:18657';
-        $settings['session']['domain'] = null;
-        $settings['session']['secure'] = false;
-        $settings['session']['cookie'] = 'accommodation_qa_session';
-        $temp = sys_get_temp_dir().'/accommodation-qa-'.$run;
-        if (!mkdir($temp, 0700)) exit(1);
-        $cache = $temp.'/config.php';
-        file_put_contents($cache, '<?php return '.var_export($settings, true).';');
-        chmod($cache, 0600);
-        $router = escapeshellarg(base_path('vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php'));
-        $command = 'cd public && APP_CONFIG_CACHE='.escapeshellarg($cache).' timeout 420s php -S 127.0.0.1:18657 '.$router;
-        passthru($command, $exit);
-        unlink($cache);
-        rmdir($temp);
-        exit($exit);
-    }
     if ($mode !== 'setup' || $properties()->exists() || User::withTrashed()->where('email', $email)->exists()) exit(1);
     if (config('accommodation.payment_schedule_editors') !== ['exaltinfo@luvep.com', 'alane@ferdzservices.com', 'janille@janilles.me']) exit(1);
     $migrations = DB::table('migrations')->whereIn('migration', [
