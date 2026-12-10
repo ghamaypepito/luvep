@@ -136,6 +136,29 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
     assert.equal(decline?.getAttribute('aria-selected'), 'false', 'A displayed Immigration outcome is not an assigned Education stage');
     assert.equal(posts.length, beforeRender, 'Rendering/filtering/inspection does not save a stage or trigger a handoff');
     const LeadStatStrip = await load('resources/js/components/leads/LeadOverviewStrips.jsx', 'LeadStatStrip');
+    const shortlist = [
+        { id: 31, title: 'Graduate Diploma in Teaching (Secondary)', school: 'School A' },
+        { id: 32, title: 'Master of Management', school: 'School B' },
+        { id: 33, title: 'Master of Information Technology', school: 'School C' },
+    ];
+    const overview = {
+        programs: { count: 3, titles: shortlist, chosen_id: 31 },
+        last_contact: { label: 'Email sent', at: '2026-12-07T00:00:00Z', replied: false },
+    };
+    await render(LeadStatStrip, { overview, showShortlistNames: true });
+    const list = document.querySelector('ul[aria-label="Shortlisted programs"]');
+    assert.deepEqual([...list.querySelectorAll('li')].map(item => item.textContent), shortlist.map(program => program.title));
+    assert.equal(list.parentElement.nextElementSibling.firstElementChild.textContent, 'Last contact');
+    assert.match(list.parentElement.nextElementSibling.textContent, /Email sent/);
+    assert.doesNotMatch(list.parentElement.textContent, /Chosen|School A|School B|School C/);
+    assert.equal(list.parentElement.querySelector('.line-clamp-2'), null);
+
+    await render(LeadStatStrip, { overview: { ...overview, programs: { count: 0, titles: [] } }, showShortlistNames: true });
+    assert.equal(document.querySelector('ul[aria-label="Shortlisted programs"]'), null);
+    assert.match(document.body.textContent, /None shortlisted yet/);
+    await render(LeadStatStrip, { overview });
+    assert.equal(document.querySelector('ul[aria-label="Shortlisted programs"]'), null);
+    assert.match(document.body.textContent, /Programs shortlisted3Chosen/);
     const at = '2026-10-04T00:30:00+13:00';
     for (const [days, tone] of [
         [0, 'bg-emerald-50'], [6, 'bg-emerald-50'], [7, 'bg-orange-50'], [13, 'bg-orange-50'],
@@ -178,5 +201,5 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
     assert.deepEqual(patches.at(-1).slice(0, 2), ['/portal/education/students/14/english-details', { english_tutor: 'Emma' }]);
     await act(async () => root.unmount());
     dom.window.close();
-    console.log('Education leads: profile links, authoritative dates, stage interaction, agreement grouping and non-mutating decline display/filter passed.');
+    console.log('Education leads: profile links, authoritative dates, stage interaction, agreement grouping non-mutating decline display/filter, and student profile shortlist passed.');
 })().catch(async error => { console.error(error); await act(async () => root.unmount()); dom.window.close(); process.exitCode = 1; });
