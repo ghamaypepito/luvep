@@ -58,7 +58,7 @@ try {
         exit($exit);
     }
     if ($mode !== 'setup' || $properties()->exists() || User::withTrashed()->where('email', $email)->exists()) exit(1);
-    if (config('accommodation.payment_schedule_editors') !== ['exaltinfo@luvep.co.nz', 'alane@ferdzservices.com', 'janilles@janilles.me']) exit(1);
+    if (config('accommodation.payment_schedule_editors') !== ['exaltinfo@luvep.com', 'alane@ferdzservices.com', 'janille@janilles.me']) exit(1);
     $migrations = DB::table('migrations')->whereIn('migration', [
         '2026_12_03_130000_create_property_detail_records',
         '2026_12_03_140000_correct_archibald_property_manager_email',

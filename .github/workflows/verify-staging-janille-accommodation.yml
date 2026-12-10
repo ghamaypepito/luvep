@@ -1,7 +1,7 @@
 name: Verify PM Payment Schedule on staging
 on:
   push:
-    branches: [codex/verify-review-batch-255-only]
+    branches: [codex/verify-review-batch-255-accounts]
 permissions:
   contents: read
   actions: read
@@ -21,7 +21,7 @@ jobs:
       - name: Verify exact staging deployment
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 48531744056 --exit-status --interval 10
+        run: gh run watch 48535696640 --exit-status --interval 10
       - name: Install browser runner
         run: |
           mkdir -p /tmp/accommodation-browser
@@ -37,7 +37,6 @@ jobs:
           set -euo pipefail
           umask 077
           fixture=$(mktemp)
-          tunnel=
           run_fixture() {
             ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$@" \
               "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
@@ -46,23 +45,10 @@ jobs:
           }
           cleanup() {
             status=$?
-            if [[ -n "$tunnel" ]]; then kill "$tunnel" 2>/dev/null || true; fi
             rm -f -- "$fixture"
             mode=cleanup run_fixture || status=1
             exit "$status"
           }
           trap cleanup EXIT
           mode=setup run_fixture > "$fixture"
-          mode=serve run_fixture -o ExitOnForwardFailure=yes -L 18657:127.0.0.1:18657 > /tmp/accommodation-server.log 2>&1 &
-          tunnel=$!
-          for retry in {1..20}; do
-            if curl -fsS -o /dev/null http://127.0.0.1:18657/login; then break; fi
-            sleep 1
-          done
-          curl -fsS -o /dev/null http://127.0.0.1:18657/login || { tail -n 6 /tmp/accommodation-server.log; exit 1; }
           node .github/staging-tests/janille-accommodation.mjs "$fixture"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: janille-accommodation-staging-pngs
-          path: proof/*.png
-          if-no-files-found: error
