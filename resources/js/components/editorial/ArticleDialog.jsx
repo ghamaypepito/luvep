@@ -348,10 +348,10 @@ export default function ArticleDialog({ articleId, canApprove, canPublish, onClo
                         </div>
 
                         <footer className="shrink-0 border-t border-gray-200 bg-white px-4 py-3 sm:px-6">
-                            {article && !canPublish && ['in_review', 'approved'].includes(status) && (
+                            {article && ((status === 'in_review' && !canApprove) || (status === 'approved' && !canPublish)) && (
                                 <p className="mb-2 rounded-md bg-gray-50 px-3 py-2 text-sm text-gray-700">
                                     {status === 'in_review'
-                                        ? 'A Super Admin needs to approve this revision before it can be published.'
+                                        ? 'An authorized article reviewer needs to approve this revision before it can be published.'
                                         : 'This revision is approved. A Super Admin can publish it.'}
                                     {' Share this '}
                                     <a href={'/admin/content-calendar?' + new URLSearchParams({
