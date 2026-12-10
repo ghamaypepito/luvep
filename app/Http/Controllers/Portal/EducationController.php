@@ -19,6 +19,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -29,6 +30,12 @@ class EducationController extends Controller
     use CreatesDashboardLead;
 
     private const LEAD_STATUSES = Lead::STAGES;
+
+    private const ENGLISH_TUTORS = ['Paula', 'Frank', 'Frances', 'Emma'];
+
+    private const ENGLISH_PAYMENTS = ['Review only', 'Review + exam'];
+
+    private const ENGLISH_DETAIL_FIELDS = ['english_sessions', 'english_tutor', 'english_payment'];
 
     /**
      * Sales stages hidden from the education Leads picker and the report — these
@@ -290,6 +297,8 @@ class EducationController extends Controller
     {
         [$component, $portal] = $this->studentsComponent();
         $educationView = $portal === 'education';
+        $englishDetails = $educationView && EnglishStudentArchiveController::canManage(request())
+            && Schema::hasColumns('leads', self::ENGLISH_DETAIL_FIELDS);
         try {
             $englishArchiveInstalled = $educationView && EnglishStudentArchiveController::installed();
             // Students are leads explicitly flipped via "Convert to Student"
@@ -337,7 +346,7 @@ class EducationController extends Controller
                 ->orderByDesc('student_converted_at')
                 ->limit(200)
                 ->get()
-                ->map(function ($l) use ($educationView, $englishArchiveInstalled) {
+                ->map(function ($l) use ($educationView, $englishArchiveInstalled, $englishDetails) {
                     $plan = $l->studyPlans->first();
                     // Checklist progress (submitted vs visible items) — same
                     // metric the Immigration Cases + Leads Docs column uses.
@@ -397,6 +406,7 @@ class EducationController extends Controller
                         'portal_invitation_status' => $l->portal_invitation_status ?: 'none',
                         'education_stage' => $l->education_stage,
                         'english_stage' => $l->english_stage,
+                        ...($englishDetails ? Arr::only($l->getAttributes(), self::ENGLISH_DETAIL_FIELDS) : []),
                         ...($educationView ? ['english_archived' => $englishArchiveInstalled && $l->english_students_archived_at !== null] : []),
                         'immigration_stage' => $l->immigration_stage,
                         // Named people handling the English / Immigration stage.
@@ -459,6 +469,7 @@ class EducationController extends Controller
             return inertia($component, [
                 'portal' => $portal,
                 'canManageEnglishArchive' => $englishArchiveInstalled && EnglishStudentArchiveController::canManage(request()),
+                'englishDetailsOptions' => $englishDetails ? ['tutors' => self::ENGLISH_TUTORS, 'payments' => self::ENGLISH_PAYMENTS] : null,
                 'initialStudentView' => $educationView && request()->query('tab') === 'english' ? 'english' : 'education',
                 // Recruiting agents and sub-agents view their own referrals'
                 // progress; every write on this screen belongs to education /
@@ -610,6 +621,29 @@ class EducationController extends Controller
             // group it as unscheduled since we can't place it on a timeline.
             return ['9999-99', 'Unscheduled', $raw];
         }
+    }
+
+    public function updateEnglishStudentDetails(Request $request, int $id)
+    {
+        abort_unless(EnglishStudentArchiveController::canManage($request), 403);
+        abort_unless(Schema::hasColumns('leads', self::ENGLISH_DETAIL_FIELDS), 503);
+
+        $data = $request->validate([
+            'english_sessions' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:2147483647'],
+            'english_tutor' => ['sometimes', 'nullable', Rule::in(self::ENGLISH_TUTORS)],
+            'english_payment' => ['sometimes', 'nullable', Rule::in(self::ENGLISH_PAYMENTS)],
+        ]);
+
+        DB::transaction(function () use ($id, $data) {
+            $lead = Lead::inStudentsRegister()->lockForUpdate()->findOrFail($id);
+            abort_if($lead->english_students_archived_at || (! $lead->english_stage && $lead->stage !== 'English Pro'), 404);
+
+            if ($data) {
+                Lead::whereKey($lead->id)->toBase()->update($data);
+            }
+        });
+
+        return back();
     }
 
     /**

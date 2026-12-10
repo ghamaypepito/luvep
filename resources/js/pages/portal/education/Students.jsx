@@ -481,7 +481,7 @@ function studentMatchesSearch(student, query) {
 }
 
 export default function EducationStudents({ students = [], schoolOptions = [], programOptions = [], agentOptions = [], readOnly = false,
-    canManageEnglishArchive = false, initialStudentView = "education" }) {
+    canManageEnglishArchive = false, englishDetailsOptions = null, initialStudentView = "education" }) {
     // Add / edit student modal — null = closed, {} = new, object = edit.
     const [editingStudent, setEditingStudent] = useState(null);
     const [studentModalOpen, setStudentModalOpen] = useState(false);
@@ -520,6 +520,8 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
     // multiple flags are set, so "moving" a lead to another department
     // hides it from its old tab automatically.
     const [view, setView] = useState(initialStudentView);
+    const showEnglishDetails = view === "english" && englishDetailsOptions;
+    const columnCount = showEnglishDetails ? 13 : 10;
     const [stageFilter, setStageFilter] = useState("All");
 
     const archiveEnglishStudent = (student) => {
@@ -832,6 +834,13 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
                                 <th className="pr-2 py-3 w-6" />
                                 <SortableTh label="Student"   sortKey="name"         current={sortKey} dir={sortDir} onSort={toggleSort} />
                                 <SortableTh label="Status"    sortKey="status"       current={sortKey} dir={sortDir} onSort={toggleSort} />
+                                {showEnglishDetails && (
+                                    <>
+                                        <th scope="col" className="whitespace-nowrap px-3 py-3"># of sessions</th>
+                                        <th scope="col" className="px-3 py-3">Tutor</th>
+                                        <th scope="col" className="px-3 py-3">Payment</th>
+                                    </>
+                                )}
                                 <SortableTh label="Programme & School" sortKey="program" current={sortKey} dir={sortDir} onSort={toggleSort} />
                                 <SortableTh label="Intake"    sortKey="intake"       current={sortKey} dir={sortDir} onSort={toggleSort} />
                                 <SortableTh label="Updated"   sortKey="updated_at"   current={sortKey} dir={sortDir} onSort={toggleSort} />
@@ -843,7 +852,7 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
                         <tbody className="divide-y divide-gray-100">
                             {paged.length === 0 ? (
                                 <tr>
-                                    <td colSpan={10} className="px-6 py-20 text-center">
+                                    <td colSpan={columnCount} className="px-6 py-20 text-center">
                                         <div className="flex flex-col items-center gap-2 text-gray-400">
                                             <Users size={22} />
                                             <p className="text-sm font-medium">
@@ -858,6 +867,7 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
                             ) : paged.map((s) => {
                                 const isSelected = selectedIds.has(s.id);
                                 const isExpanded = expandedId === s.id;
+                                const hasEnglishDetails = showEnglishDetails && departmentsOf(s).has("english");
                                 // Docs progress mirrors Immigration Cases / Leads:
                                 // % of the visible checklist that's been submitted.
                                 const hasDocs  = (s.checklist_total || 0) > 0;
@@ -981,6 +991,13 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
                                                     );
                                                 })()}
                                             </td>
+                                            {showEnglishDetails && (
+                                                <>
+                                                    <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{hasEnglishDetails ? s.english_sessions ?? "—" : "—"}</td>
+                                                    <td className="whitespace-nowrap px-3 py-2.5">{(hasEnglishDetails && s.english_tutor) || "—"}</td>
+                                                    <td className="whitespace-nowrap px-3 py-2.5">{(hasEnglishDetails && s.english_payment) || "—"}</td>
+                                                </>
+                                            )}
 
                                             {/* Programme & School — program name with its school underneath, paired per line */}
                                             <td className="px-3 py-2.5 align-top">
@@ -1102,6 +1119,12 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
                                                             icon: Pencil,
                                                             onClick: () => openEditStudent(s),
                                                         },
+                                                        !readOnly && hasEnglishDetails && {
+                                                            key: 'edit-english-details',
+                                                            label: 'Edit English details',
+                                                            icon: Pencil,
+                                                            onClick: () => setExpandedId(s.id),
+                                                        },
                                                         !readOnly && view === "english" && canManageEnglishArchive && !s.english_archived && departmentsOf(s).has("english") && {
                                                             key: 'archive-english',
                                                             label: 'Archive',
@@ -1123,7 +1146,8 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
                                         {/* Expander — full Students-Dashboard schema */}
                                         {isExpanded && (
                                             <tr className="bg-indigo-50/20 border-t border-indigo-100/60">
-                                                <td colSpan={10} className="px-6 py-4">
+                                                <td colSpan={columnCount} className="px-6 py-4">
+                                                    {!readOnly && hasEnglishDetails && <EnglishStudentDetails student={s} options={englishDetailsOptions} />}
                                                     <StudentDashboardPanel student={s} />
                                                 </td>
                                             </tr>
@@ -1188,6 +1212,75 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
 }
 
 // ─── Expander panel — Students Dashboard mirror ───────────────────────────
+function EnglishStudentDetails({ student, options }) {
+    const fields = [
+        { key: "english_sessions", label: "# of sessions" },
+        { key: "english_tutor", label: "Tutor", choices: options.tutors },
+        { key: "english_payment", label: "Payment", choices: options.payments },
+    ];
+    const [draft, setDraft] = useState({});
+    const [errors, setErrors] = useState({});
+    const [saving, setSaving] = useState(false);
+    const controlClass = "w-full rounded-md border border-gray-300 bg-white px-2.5 py-2 text-sm text-gray-900";
+    const changes = Object.fromEntries(Object.entries(draft)
+        .filter(([field, value]) => value !== String(student[field] ?? ""))
+        .map(([field, value]) => [field, value === "" ? null : value]));
+
+    const save = (event) => {
+        event.preventDefault();
+        if (saving || !Object.keys(changes).length) return;
+        setSaving(true);
+        setErrors({});
+        router.patch(`/portal/education/students/${student.id}/english-details`, changes, {
+            preserveScroll: true,
+            onSuccess: () => {
+                setDraft({});
+                toast.success("English details saved.");
+            },
+            onError: setErrors,
+            onFinish: () => setSaving(false),
+        });
+    };
+
+    return (
+        <form onSubmit={save} aria-label="English details" className="mb-4 space-y-3 rounded-xl border border-gray-200 bg-white p-4">
+            <h3 className="text-sm font-semibold text-gray-900">English details</h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {fields.map(({ key, label, choices }) => {
+                    const value = draft[key] ?? String(student[key] ?? "");
+                    const onChange = (event) => {
+                        const value = event.target.value;
+                        setDraft(current => ({ ...current, [key]: value }));
+                    };
+                    const errorId = `english-detail-${student.id}-${key}-error`;
+                    const controlProps = {
+                        value, onChange, disabled: saving, className: controlClass,
+                        "aria-invalid": Boolean(errors[key]), "aria-describedby": errors[key] ? errorId : undefined,
+                    };
+                    return (
+                        <label key={key} className="space-y-1 text-xs font-medium text-gray-700">
+                            <span>{label}</span>
+                            {choices ? (
+                                <select {...controlProps}>
+                                    <option value="">Not set</option>
+                                    {choices.map(choice => <option key={choice} value={choice}>{choice}</option>)}
+                                </select>
+                            ) : <input {...controlProps} type="number" min={0} max={2147483647} step={1} placeholder="Not set" />}
+                            {errors[key] && <span id={errorId} className="block text-red-700">{errors[key]}</span>}
+                        </label>
+                    );
+                })}
+            </div>
+            <div className="flex justify-end">
+                <button type="submit" disabled={saving || !Object.keys(changes).length}
+                    className="rounded-lg bg-gray-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
+                    {saving ? "Saving…" : "Save English details"}
+                </button>
+            </div>
+        </form>
+    );
+}
+
 function StudentDashboardPanel({ student: s }) {
     const pct       = fmtPct(s.docs_approved, s.docs_total);
     const hasDocs   = (s.docs_total || 0) > 0;
