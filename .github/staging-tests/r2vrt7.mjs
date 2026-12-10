@@ -35,8 +35,9 @@ try {
     step = 'opening the English queue and filtering the test student';
     await page.goto(url);
     await findTestStudent();
-    await expect(table.getByRole('columnheader', { name: '# of sessions', exact: true })).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: 'Session #', exact: true })).toBeVisible();
     await expect(table.getByRole('columnheader', { name: 'Payment', exact: true })).toBeVisible();
+    await expect(table.getByRole('columnheader', { name: 'Docs', exact: true })).toHaveCount(0);
 
     step = 'opening and saving the English details';
     await row.getByTitle('More actions').click();
@@ -62,13 +63,16 @@ try {
     await expect(row.getByRole('cell', { name: 'Frances', exact: true })).toBeVisible();
     await expect(row.getByRole('cell', { name: 'Review + exam', exact: true })).toBeVisible();
     await screenshot(table, '01-saved-english-student-row');
-    await row.getByTitle('Expand details').click();
+    await row.getByRole('button', { name: /^Edit sessions for / }).click();
     await expect(sessions).toHaveValue('6');
     await expect(tutor).toHaveValue('Frances');
     await expect(payment).toHaveValue('Review + exam');
     await expect(save).toBeDisabled();
     await screenshot(form, '02-reopened-english-details');
-    console.log('English student settings saved and reopened successfully after a full refresh.');
+    await page.getByRole('button', { name: /^Educations+d+$/ }).click();
+    await expect(page.getByRole('columnheader', { name: 'Docs', exact: true })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'Session #', exact: true })).toHaveCount(0);
+    console.log('English Session # edits persisted and Education retained Docs.');
 } catch (error) {
     console.error('Staging check failed while ' + step + ': ' + error.name);
     if (step !== 'signing in') console.error(error.message);
