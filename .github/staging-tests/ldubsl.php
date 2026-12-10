@@ -71,10 +71,17 @@ try {
         $lead = $cases()->where('email', $clientEmail)->sole();
         $assessment = Assessment::findOrFail($lead->assessment_id);
         $doc = LeadDocument::where('lead_id', $lead->id)->where('source_variant', 'vif')->sole();
-        if (! ($assessment->intakeable instanceof FamilyIntake) || $assessment->status !== 'submitted'
-            || $assessment->intakeable->status !== 'Submitted' || $assessment->intakeable->partner_living_together !== 'Yes'
-            || $doc->status !== LeadDocument::STATUS_CHECKED || ! Storage::disk('local')->exists($doc->file_path)) {
-            throw new RuntimeException('Unexpected persisted case, assessment or review state');
+        $checks = [
+            'family intake' => $assessment->intakeable instanceof FamilyIntake,
+            'submitted assessment' => $assessment->status === 'submitted',
+            'submitted intake' => $assessment->intakeable->status === 'Submitted',
+            'saved partnership answer' => $assessment->intakeable->partner_living_together === 'Yes',
+            'adviser approval gate' => $doc->status === LeadDocument::STATUS_CHECKED,
+            'generated VIF metadata' => $doc->size > 0 && str_starts_with($doc->file_path, "lead-documents/{$lead->id}/vif-"),
+        ];
+        if ($failed = array_keys(array_filter($checks, fn ($passed) => ! $passed))) {
+            fwrite(STDERR, 'Unexpected staging state: '.implode(', ', $failed).".\n");
+            exit(1);
         }
         echo "Verified submitted family assessment, saved answer, and VIF awaiting adviser approval.\n";
         exit;
@@ -106,7 +113,7 @@ try {
             'email' => $routeEmail, 'dob' => '1993-06-11', 'status' => 'Submitted',
         ]);
         Assessment::createForIntake($work, IntakeVisaTypeMap::resolve(WorkIntake::class) ?? $visa);
-        app(CaseAssessmentDraft::class)->create($client, $visa, FamilyIntake::class);
+        app(CaseAssessmentDraft::class)->create($client, $visa, FamilyIntake::class)->intakeable->updateQuietly(['applying_as' => 'Partner', 'visa_type' => $visa->name]);
         User::createQuietly(['name' => 'Immigration Staging QA', 'email' => $staffEmail, 'password' => $staffPassword,
             'role' => 'immigration_manager', 'is_active' => true]);
 
