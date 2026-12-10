@@ -1,0 +1,61 @@
+name: Verify article review handoff on staging
+on:
+  push:
+    branches: [codex/verify-review-batch-255-260]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 13
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      ARTICLE_QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Verify the PR 260 staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 48531744056 --exit-status --interval 10
+      - name: Install Chromium and browser test runner
+        run: |
+          mkdir -p /tmp/article-qa-browser
+          cd /tmp/article-qa-browser
+          npm install --no-save --package-lock=false @playwright/test@1.59.1
+          npx playwright install --with-deps chromium
+          ln -s /tmp/article-qa-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify Admin handoff and Super Admin publication on staging
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          source_hash=$(sha256sum resources/js/components/editorial/ArticleDialog.jsx | cut -d ' ' -f 1)
+          calendar_hash=$(sha256sum resources/js/pages/admin/editorial/ContentCalendar.jsx | cut -d ' ' -f 1)
+          run_fixture() {
+            ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 \
+              "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+              "cd /var/www/epathways-staging && ARTICLE_QA_MODE=$1 ARTICLE_QA_RUN=$ARTICLE_QA_RUN ARTICLE_QA_SOURCE_HASH=$source_hash ARTICLE_QA_CALENDAR_HASH=$calendar_hash php" \
+              < .github/staging-tests/article-review.php
+          }
+          cleanup() {
+            status=$?
+            rm -f -- "$fixture"
+            run_fixture cleanup || status=1
+            exit "$status"
+          }
+          trap cleanup EXIT
+          run_fixture setup > "$fixture"
+          node .github/staging-tests/article-review.mjs "$fixture"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tqpmho-article-review-staging-proof
+          path: proof/*.png
+          if-no-files-found: error
