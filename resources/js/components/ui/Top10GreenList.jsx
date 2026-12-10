@@ -101,13 +101,15 @@ function SchoolMark({ school }) {
     const [failed, setFailed] = useState(false);
 
     return school.logo_url && !failed ? (
-        <img
-            src={school.logo_url}
-            alt={school.name}
-            title={school.name}
-            onError={() => setFailed(true)}
-            className="h-9 max-w-[78px] rounded object-contain"
-        />
+        <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border border-gray-200 bg-white">
+            <img
+                src={school.logo_url}
+                alt={school.name}
+                title={school.name}
+                onError={() => setFailed(true)}
+                className="h-full w-full object-contain p-1"
+            />
+        </span>
     ) : (
         <span className="rounded bg-gray-100 px-2 py-1 text-[11px] text-gray-700">{school.name}</span>
     );
@@ -235,9 +237,9 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
                                                 </p>
 
                                                 {program.schools?.length > 0 && (
-                                                    <ul aria-label="Offering schools" className="mb-4 flex flex-wrap items-center gap-2">
+                                                    <ul aria-label="Offering schools" className="mb-4 flex items-center gap-1.5 overflow-x-auto">
                                                         {program.schools.map(school => (
-                                                            <li key={school.id}><SchoolMark key={school.logo_url} school={school} /></li>
+                                                            <li key={school.id} className="shrink-0"><SchoolMark key={school.logo_url} school={school} /></li>
                                                         ))}
                                                     </ul>
                                                 )}
