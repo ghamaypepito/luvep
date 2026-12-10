@@ -9,6 +9,24 @@ const credentials = {
 const title = number => 'GXFAZV QA Programme ' + String(number).padStart(2, '0');
 const heading = 'Best 10 New Zealand study programmes';
 
+async function assertRoundRow(list) {
+    const marks = await list.locator('img').evaluateAll(images => images.map(img => {
+        const badge = img.parentElement;
+        const { top, left, width, height } = badge.getBoundingClientRect();
+        const style = getComputedStyle(badge);
+        return { top, left, width, height, radius: style.borderTopLeftRadius, overflow: style.overflow };
+    }));
+    assert.equal(marks.length, 3);
+    for (const [index, mark] of marks.entries()) {
+        assert.equal(mark.width, 48);
+        assert.equal(mark.height, mark.width);
+        assert.ok(mark.radius === '50%' || parseFloat(mark.radius) >= mark.width / 2, mark.radius);
+        assert.equal(mark.overflow, 'hidden');
+        assert.ok(Math.abs(mark.top - marks[0].top) < 1);
+        if (index > 0) assert.ok(mark.left >= marks[index - 1].left + mark.width);
+    }
+}
+
 async function login(page) {
     await page.goto(base + '/login');
     await page.locator('#email').fill(credentials.email);
@@ -68,7 +86,9 @@ async function main() {
         assert.equal(rowTops.length, 5);
         assert.equal(new Set(rowTops).size, 1);
         await publicSection.getByRole('heading', { name: heading }).scrollIntoViewIfNeeded();
+        await assertRoundRow(logos);
         await publicPage.screenshot({ path: 'gxfazv-proof/public-desktop.png' });
+        await logos.screenshot({ path: 'gxfazv-proof/circular-logos.png' });
         await publicSection.getByRole('button', { name: 'Next programmes' }).click();
         await publicSection.getByRole('heading', { name: title(10) }).waitFor();
         
@@ -76,11 +96,13 @@ async function main() {
         await mobile.goto(base + '/education-journey');
         const mobileCard = mobile.getByRole('heading', { name: title(2), exact: true });
         await mobileCard.scrollIntoViewIfNeeded();
-        const mobileLogos = mobile.getByRole('list', { name: 'Offering schools' }).first().locator('img');
+        const mobileList = mobile.getByRole('list', { name: 'Offering schools' }).first();
+        const mobileLogos = mobileList.locator('img');
         assert.equal(await mobileLogos.count(), 3);
         for (const img of await mobileLogos.all()) {
             assert.equal(await img.evaluate(async node => { await node.decode(); return node.naturalWidth > 0; }), true);
         }
+        await assertRoundRow(mobileList);
         await mobile.screenshot({ path: 'gxfazv-proof/public-mobile.png' });
         await editor.getByRole('button', { name: 'Remove ' + title(1), exact: true }).click();
         await editor.getByRole('button', { name: new RegExp(title(11) + '.*Wintec') }).click();
