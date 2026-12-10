@@ -105,7 +105,6 @@ function SchoolMark({ school }) {
             src={school.logo_url}
             alt={school.name}
             title={school.name}
-            loading="lazy"
             onError={() => setFailed(true)}
             className="h-9 max-w-[78px] rounded object-contain"
         />
@@ -187,7 +186,7 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
                             exit="exit"
                             transition={{ duration: 0.4, ease: "easeOut" }}
                             className={curated
-                                ? "grid grid-cols-1 gap-4 px-4 pb-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+                                ? "grid grid-cols-1 gap-4 px-4 pb-6 sm:grid-cols-2 lg:grid-cols-5"
                                 : "flex flex-wrap md:flex-nowrap gap-16 justify-center pl-20 pr-4 pt-10 pb-20"}
                         >
                             {shown.map((program, j) => {
