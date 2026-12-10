@@ -1,0 +1,29 @@
+name: Verify the Finance migrations on shared staging
+on:
+  push:
+    branches: [codex/verify-review-batch-283-shared]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  staging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the exact Finance staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 48539472953 --exit-status --interval 10
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify both migrations and registered Finance routes
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+            'cd /var/www/epathways-staging && php' < .github/staging-tests/finance-shared.php
+      - name: Verify the staging portal responds
+        run: curl -fsS --retry 3 'https://staging.epathways.co.nz/login' -o /dev/null
