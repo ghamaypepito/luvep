@@ -91,13 +91,13 @@ class FeaturedEducationPrograms
 
     public function publicLineup(): ?array
     {
-        $catalog = $this->catalog();
-        $cards = collect($catalog['cards'])->keyBy('id');
-        $selected = collect($catalog['ids'])->map(fn ($id) => $cards->get($id))->filter()->values();
-
-        if (! $catalog['published'] && $selected->count() !== self::COUNT) {
+        $ids = Setting::get(self::SETTING);
+        if (! is_array($ids)) {
             return null;
         }
+
+        $cards = collect($this->catalog()['cards'])->keyBy('id');
+        $selected = collect($ids)->map(fn ($id) => $cards->get($id))->filter()->values();
 
         return $selected->map(fn (array $card) => [
             'title' => $card['title'],
