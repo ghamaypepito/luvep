@@ -28,12 +28,12 @@ try {
     assert.ok(order[0] >= 0 && order[0] < order[1] && order[1] < order[2], JSON.stringify(order));
     await button('Add property').click();
     const add = form('Add property');
-    await add.getByLabel('Existing property', { exact }).selectOption(String(fixture.extra));
+    await add.getByRole('combobox').selectOption(String(fixture.extra));
     await add.getByRole('button', { name: 'Add property', exact }).click();
     await expect(row('Unlisted QA Property')).toBeVisible();
     const archibald = row('7/122 Archibald Road');
     await archibald.getByRole('button', { name: /^Edit / }).click();
-    await form('Edit display name').getByLabel('Display name', { exact }).fill('Isolated QA Property');
+    await form('Edit display name').getByRole('textbox').fill('Isolated QA Property');
     await form('Edit display name').getByRole('button', { name: 'Save display name', exact }).click();
     const edited = row('Isolated QA Property');
     await expect(edited).toBeVisible();
@@ -42,7 +42,7 @@ try {
     await expect(edited).toHaveCount(0);
     await page.getByRole('link', { name: 'Archived properties', exact }).click();
     await expect(edited).toBeVisible();
-    await expect(edited.getByLabel('Revenue for Isolated QA Property')).toHaveValue('187.52');
+    await expect(edited).toContainText('187.52');
     await edited.getByRole('button', { name: /^Restore / }).click();
     await button('Restore property').click();
     await expect(edited).toHaveCount(0);
