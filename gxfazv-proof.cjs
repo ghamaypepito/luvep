@@ -62,6 +62,11 @@ async function main() {
             assert.equal(await img.evaluate(async node => { await node.decode(); return node.naturalWidth > 0; }), true);
         }
         assert.match(await publicSection.getByRole('link', { name: 'Explore Programme' }).first().getAttribute('href'), /-2-wintec$/);
+        const rowTops = await publicSection.getByRole('heading', { level: 3 }).evaluateAll(
+            headings => headings.map(node => Math.round(node.closest('div.relative.flex-1').getBoundingClientRect().top)),
+        );
+        assert.equal(rowTops.length, 5);
+        assert.equal(new Set(rowTops).size, 1);
         await publicSection.getByRole('heading', { name: heading }).scrollIntoViewIfNeeded();
         await publicPage.screenshot({ path: 'gxfazv-proof/public-desktop.png' });
         await publicSection.getByRole('button', { name: 'Next programmes' }).click();
@@ -71,7 +76,11 @@ async function main() {
         await mobile.goto(base + '/education-journey');
         const mobileCard = mobile.getByRole('heading', { name: title(2), exact: true });
         await mobileCard.scrollIntoViewIfNeeded();
-        assert.equal(await mobile.getByRole('list', { name: 'Offering schools' }).first().locator('img').count(), 3);
+        const mobileLogos = mobile.getByRole('list', { name: 'Offering schools' }).first().locator('img');
+        assert.equal(await mobileLogos.count(), 3);
+        for (const img of await mobileLogos.all()) {
+            assert.equal(await img.evaluate(async node => { await node.decode(); return node.naturalWidth > 0; }), true);
+        }
         await mobile.screenshot({ path: 'gxfazv-proof/public-mobile.png' });
         await editor.getByRole('button', { name: 'Remove ' + title(1), exact: true }).click();
         await editor.getByRole('button', { name: new RegExp(title(11) + '.*Wintec') }).click();
