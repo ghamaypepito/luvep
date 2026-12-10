@@ -14,10 +14,9 @@ const FALLBACKS = [fbEducation, fbAgents, fbPathways, fbJob, fbSettlement, fbVis
 
 /**
  * "Best 10 New Zealand study programs for Green List residence" — a paged
- * gallery of numbered programme cards (5 per page), mirroring the reference:
- * each card shows its rank and level over the image, with the residence
- * tier, title, short description
- * and an "EXPLORE PROGRAMME" link. Prev / Next flip between page 1 (ranks 1-5)
+ * gallery of numbered programme cards (5 per page). An outlined rank sits
+ * outside each card’s upper-right corner. Cards show the level, title,
+ * description, and an "EXPLORE PROGRAMME" link. Prev / Next flip between page 1 (ranks 1-5)
  * and page 2 (ranks 6-10) — up to five cards are shown per page.
  */
 // `match` is a lowercase substring looked for inside a published programme's
@@ -165,7 +164,7 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
         <section className={`bg-[#fcfcfc] text-[#282728] font-urbanist @container border-y border-gray-200 overflow-hidden ${preview ? "py-8" : "py-16 md:py-24"}`}>
             <div className="container mx-auto px-6 md:px-10 max-w-[1680px]">
                 {/* Heading */}
-                <div className="mb-16 text-center">
+                <div className="mb-6 text-center">
                     <div className="text-gray-500 text-[10px] md:text-xs font-bold uppercase tracking-[0.4em] mb-5">
                         {curated ? "Education Journey" : "Green List Pathways"}
                     </div>
@@ -185,25 +184,26 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
                             animate="center"
                             exit="exit"
                             transition={{ duration: 0.4, ease: "easeOut" }}
-                            className="mx-3 grid grid-cols-1! gap-x-5 gap-y-8 pb-8 @[40rem]:grid-cols-2! @[48rem]:grid-cols-3! @[64rem]:mx-14 @[64rem]:grid-cols-5! @[80rem]:mx-20 @[80rem]:gap-x-8"
+                            className="mx-3 grid grid-cols-1! gap-x-5 gap-y-[calc(var(--rank-size)*0.82+1rem)] pb-8 pt-[calc(var(--rank-size)*0.82)] [--rank-size:clamp(6.875rem,10vw,10.3125rem)] @[40rem]:grid-cols-2! @[48rem]:grid-cols-3! @[64rem]:mx-14 @[64rem]:grid-cols-5! @[80rem]:mx-20 @[80rem]:gap-x-8"
                         >
                             {shown.map((program, j) => {
                                 const rank = start + j + 1;
                                 return (
                                     <div key={rank} className="relative min-w-0">
+                                        <span
+                                            aria-hidden
+                                            className="pointer-events-none absolute -right-2 bottom-[calc(100%-0.75rem)] select-none text-[length:var(--rank-size)] leading-[0.82] font-black tabular-nums text-transparent [-webkit-text-stroke:2px_rgba(26,26,26,0.21)]"
+                                        >
+                                            {rank}
+                                        </span>
+
                                         {/* Card */}
                                         <div className="relative z-10 bg-white border border-gray-200 shadow-lg h-full flex flex-col">
                                             {/* Image / badge header */}
-                                            <div className="relative @container h-36 bg-gray-100 overflow-hidden">
+                                            <div className="relative h-36 bg-gray-100 overflow-hidden">
                                                 <ProgrammeBanner key={program.image} image={program.image} title={program.title} />
                                                 <span className="absolute top-3 left-3 bg-white/90 backdrop-blur text-[#1a1a1a] text-[9px] font-bold uppercase tracking-[0.2em] px-2.5 py-1.5">
                                                     Level {program.level ?? 9}
-                                                </span>
-                                                <span
-                                                    aria-hidden
-                                                    className="pointer-events-none absolute top-7 right-2 select-none text-[clamp(4rem,42cqw,5.5rem)] leading-none font-black tabular-nums text-white drop-shadow-[0_2px_4px_#000] [-webkit-text-stroke:1px_rgba(0,0,0,0.65)]"
-                                                >
-                                                    {rank}
                                                 </span>
                                             </div>
 
