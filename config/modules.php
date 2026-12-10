@@ -51,7 +51,11 @@ return [
         ],
         'article_approval' => [
             'label' => 'Article Approval',
-            'description' => 'Approve submitted article revisions in the Content Calendar. Requires Social & Marketing access. Publishing is reserved for Super Admins.',
+            'description' => 'Approve submitted article revisions in the Content Calendar. Requires Social & Marketing access and is separate from Article Publishing.',
+        ],
+        'article_publishing' => [
+            'label' => 'Article Publishing',
+            'description' => 'Publish approved article revisions from the Content Calendar. Requires Social & Marketing access.',
         ],
         'client_pathways' => [
             'label' => 'Add client pathways',
@@ -112,6 +116,11 @@ return [
             'label' => 'Portal Invitations',
             'description' => 'Approve/reject/revoke client portal invitations and generate credentials.',
             'admin_default' => true,
+        ],
+        'employer_portal_invitation' => [
+            'label' => 'Employer Portal Invitations',
+            'description' => 'Review employer portal requests and generate employer credentials.',
+            'admin_default' => false,
         ],
         // Read-only Students list inside the Agent / Sub-agent portals, scoped
         // to that portal's own referrals. Deliberately NOT admin_default: it

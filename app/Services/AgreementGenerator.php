@@ -148,7 +148,9 @@ class AgreementGenerator
         $binary = $pdf->output();
 
         $safeName = $this->safeBaseName($clientName ?: 'Client');
-        $filename = ($is1000 ? "EngOffshore1000-{$safeName}.pdf" : "EngOffshore-{$safeName}.pdf");
+        $location = ! empty($overrides['english_onshore']) ? 'Onshore' : 'Offshore';
+        $package = $is1000 ? '1000' : '';
+        $filename = "Eng{$location}{$package}-{$safeName}.pdf";
         $path = "lead-documents/{$lead->id}/".Str::random(12)."-{$filename}";
         Storage::disk(self::DISK)->put($path, $binary);
 
@@ -162,7 +164,7 @@ class AgreementGenerator
             'size' => strlen($binary),
             'status' => LeadDocument::STATUS_SUBMITTED,
             'source' => LeadDocument::SOURCE_GENERATED,
-            'source_variant' => $is1000 ? 'engagement-english-offshore-1000' : 'engagement-english-offshore',
+            'source_variant' => 'engagement-english-'.strtolower($location).($is1000 ? '-1000' : ''),
             'uploaded_by' => Auth::id(),
         ]);
     }

@@ -34,6 +34,8 @@ class User extends Authenticatable
     /** Role for an external Lead who logs in to the Leads Portal. */
     public const ROLE_LEAD = 'lead';
 
+    public const ROLE_EMPLOYER = 'employer';
+
     /** A previously-active Lead account whose portal access was revoked. The
      *  User row is kept (history/linked records) but can no longer log in. */
     public const ROLE_REVOKED_LEAD = 'revoked_lead';
@@ -376,6 +378,11 @@ class User extends Authenticatable
         return $this->canUseSocialMarketing() && $this->canSeeModule('article_approval');
     }
 
+    public function canPublishArticles(): bool
+    {
+        return $this->canUseSocialMarketing() && $this->canSeeModule('article_publishing');
+    }
+
     /**
      * Whether this user is an admin (full access to /admin and every portal).
      * Super-admins implicitly satisfy any admin check.
@@ -548,6 +555,9 @@ class User extends Authenticatable
      */
     public function homeRoute(): string
     {
+        if ($this->role === self::ROLE_EMPLOYER) {
+            return '/portal/employer/dashboard';
+        }
         if ($this->isLead()) {
             return '/portal/lead/dashboard';
         }

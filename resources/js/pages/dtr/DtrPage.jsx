@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import AssignedCreativeWork from "@/components/creative/AssignedCreativeWork";
+import DtrNotes from "./DtrNotes";
 import { Head, Link, router } from "@inertiajs/react";
 import { Clock, LogIn, LogOut, Save, Settings, AlertTriangle, CheckCircle, BarChart3, Download, ChevronDown, ListChecks, ChevronLeft, ChevronRight, Plus, CalendarDays, FileSignature, Eraser, X, Check, ArrowRight, Undo2, CalendarClock, Loader2, CloudOff } from "lucide-react";
 
@@ -742,14 +743,14 @@ const compute = (timeIn, timeOut, s, date = null) => {
     return { net, variance, attendance };
 };
 
-export default function DtrPage({ setting = null, entries = [], carried = [], leaves = [], leaveTypes = [], minLeaveDate = "", holidays = {}, account = {}, today = "", canSummary = false, canManage = false, canReports = false, adminLeaves = [], adminPendingLeaves = [], creativeRequests = [] }) {
+export default function DtrPage({ setting = null, entries = [], carried = [], leaves = [], leaveTypes = [], minLeaveDate = "", holidays = {}, account = {}, today = "", canSummary = false, canManage = false, canReports = false, adminLeaves = [], adminPendingLeaves = [], creativeRequests = [], accommodationNotesEnabled = false }) {
     const ready = setting && setting.is_complete;
     return (
         <div className="space-y-6 max-w-[1400px] mx-auto pb-12">
             <Head title="DTR — Daily Time & Task Record" />
             <AssignedCreativeWork requests={creativeRequests} />
             {ready
-                ? <DailyRecord setting={setting} entries={entries} carried={carried} leaves={leaves} leaveTypes={leaveTypes} minLeaveDate={minLeaveDate} holidays={holidays} account={account} today={today} canSummary={canSummary} canManage={canManage} canReports={canReports} adminLeaves={adminLeaves} adminPendingLeaves={adminPendingLeaves} />
+                ? <DailyRecord setting={setting} entries={entries} carried={carried} leaves={leaves} leaveTypes={leaveTypes} minLeaveDate={minLeaveDate} holidays={holidays} account={account} today={today} canSummary={canSummary} canManage={canManage} canReports={canReports} adminLeaves={adminLeaves} adminPendingLeaves={adminPendingLeaves} accommodationNotesEnabled={accommodationNotesEnabled} />
                 : <NotSetUp account={account} canManage={canManage} />}
         </div>
     );
@@ -804,7 +805,7 @@ function exportCsv(entries, setting) {
 // Editor for a single day — reused for Today (clock-driven, read-only times)
 // and for editing/backfilling a past day (editable times). Keyed by date so
 // each instance mounts fresh from its own entry.
-function DayEditor({ setting, entry, date, isToday = false, carried = [], openShift = null, openShiftClosable = false }) {
+function DayEditor({ setting, entry, date, isToday = false, carried = [], openShift = null, openShiftClosable = false, notes = null, onNoteSaved }) {
     const [timeIn, setTimeIn] = useState(entry?.time_in || "");
     const [timeOut, setTimeOut] = useState(entry?.time_out || "");
     const [remarks, setRemarks] = useState(entry?.remarks || "");
@@ -1170,6 +1171,8 @@ function DayEditor({ setting, entry, date, isToday = false, carried = [], openSh
                 </p>
             </div>
 
+            {notes !== null && <DtrNotes date={date} notes={notes} remarks={remarks} canAdd={!readOnly} onSaved={onNoteSaved} />}
+
             <div>
                 <span className="block text-[11px] font-bold uppercase tracking-wider text-gray-500 mb-1">Remarks</span>
                 {readOnly
@@ -1191,12 +1194,22 @@ function DayEditor({ setting, entry, date, isToday = false, carried = [], openSh
     );
 }
 
-function DailyRecord({ setting, entries, carried = [], leaves = [], leaveTypes = [], minLeaveDate = "", holidays = {}, account, today, canSummary = false, canManage = false, canReports = false, adminLeaves = [], adminPendingLeaves = [] }) {
+function DailyRecord({ setting, entries, carried = [], leaves = [], leaveTypes = [], minLeaveDate = "", holidays = {}, account, today, canSummary = false, canManage = false, canReports = false, adminLeaves = [], adminPendingLeaves = [], accommodationNotesEnabled = false }) {
     const [expanded, setExpanded] = useState(null);
     const [view, setView] = useState("dtr");
     const pendingLeaveCount = adminPendingLeaves.length;
 
     const todayEntry = entries.find((e) => e.work_date === today);
+    const [savedNotesByDate, setSavedNotesByDate] = useState({});
+    const notesFor = (date, entry) => {
+        if (!accommodationNotesEnabled) return null;
+        const saved = [...(entry?.notes ?? []), ...(savedNotesByDate[date] ?? [])];
+        return [...new Map(saved.map(note => [note.id, note])).values()];
+    };
+    const onNoteSaved = note => setSavedNotesByDate(current => ({
+        ...current,
+        [today]: [...(current[today] ?? []), note],
+    }));
     const past = entries.filter((e) => e.work_date !== today);
 
     // An overnight shift left open: clocked in on an earlier day, never clocked
@@ -1263,7 +1276,8 @@ function DailyRecord({ setting, entries, carried = [], leaves = [], leaveTypes =
                     <Clock size={16} className="text-[#436235]" />
                     <h2 className="text-base font-bold text-gray-900">Today — {today}</h2>
                 </div>
-                <DayEditor key={today} setting={setting} entry={todayEntry} date={today} isToday carried={carried} openShift={openShift} openShiftClosable={openShiftClosable} />
+                <DayEditor key={today} setting={setting} entry={todayEntry} date={today} isToday carried={carried} openShift={openShift} openShiftClosable={openShiftClosable}
+                    notes={notesFor(today, todayEntry)} onNoteSaved={onNoteSaved} />
             </div>
 
             {/* Recent entries */}
@@ -1317,7 +1331,7 @@ function DailyRecord({ setting, entries, carried = [], leaves = [], leaveTypes =
                                     {expanded === e.work_date && (
                                         <tr>
                                             <td colSpan="10" className="p-0 bg-gray-50/40 border-t border-gray-100">
-                                                <DayEditor key={e.work_date} setting={setting} entry={e} date={e.work_date} />
+                                                <DayEditor key={e.work_date} setting={setting} entry={e} date={e.work_date} notes={notesFor(e.work_date, e)} />
                                             </td>
                                         </tr>
                                     )}
@@ -1343,7 +1357,8 @@ function DailyRecord({ setting, entries, carried = [], leaves = [], leaveTypes =
                                     </div>
                                     {!dayEntry && <span className="text-[11px] text-gray-400">{expanded === today ? "No record yet — add one below" : "No record for this day"}</span>}
                                 </div>
-                                <DayEditor key={expanded} setting={setting} entry={dayEntry} date={expanded} isToday={expanded === today} carried={expanded === today ? carried : []} />
+                                <DayEditor key={expanded} setting={setting} entry={dayEntry} date={expanded} isToday={expanded === today} carried={expanded === today ? carried : []}
+                                    notes={notesFor(expanded, dayEntry)} onNoteSaved={onNoteSaved} />
                             </div>
                         );
                     })()}

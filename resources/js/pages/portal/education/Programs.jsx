@@ -5,7 +5,7 @@
 import AdminPrograms from "@/pages/admin/Programs";
 import { Link } from '@inertiajs/react';
 
-export default function EducationPrograms({ programs = [], schools = [] }) {
+export default function EducationPrograms({ programs = [], schools = [], featuredCatalog }) {
     return (
         <>
         <details className="m-4 rounded-xl border bg-white p-4"><summary>School programme intakes and deadlines</summary>
@@ -15,6 +15,7 @@ export default function EducationPrograms({ programs = [], schools = [] }) {
             programs={programs}
             schools={schools}
             portalBase="/portal/education"
+            featuredCatalog={featuredCatalog}
         />
         </>
     );

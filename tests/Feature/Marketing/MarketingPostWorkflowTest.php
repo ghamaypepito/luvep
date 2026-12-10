@@ -122,6 +122,7 @@ class MarketingPostWorkflowTest extends TestCase
         $this->postJson("/social/marketing/posts/{$approved['id']}/schedule", ['version' => $approved['version'], 'caption' => 'Override'])->assertUnprocessable();
         Http::assertNothingSent();
         $this->postJson("/social/marketing/posts/{$approved['id']}/schedule", ['version' => $approved['version']])->assertOk()->assertJsonPath('post.status', 'scheduled');
+        Http::assertSent(fn ($request) => $request->method() === 'POST' && ($request->data()['media'] ?? null) === []);
         $this->assertSame(1, $this->writes);
         $this->postJson("/social/marketing/posts/{$approved['id']}/schedule", ['version' => $approved['version']])->assertConflict();
         $this->assertSame(1, $this->writes);

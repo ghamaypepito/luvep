@@ -61,6 +61,7 @@ const LABEL = "block text-xs font-semibold uppercase tracking-wider text-gray-50
 export default function TenantDetail({ tenant, historical = [], properties = [], documents = [], signedAgreements = [], preTenancySources = [], canActivate = false, onboardingUrl = null }) {
     const [tab, setTab] = useState("overview");
     const [modal, setModal] = useState(null); // notice | vacate | renew | move
+    const isArchived = Boolean(tenant.deleted_at);
     const isVacated = tenant.current_status === "vacated";
 
     const tabs = [
@@ -106,7 +107,7 @@ export default function TenantDetail({ tenant, historical = [], properties = [],
                         </Link>
                     )}
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                {!isArchived && <div className="flex flex-wrap items-center gap-2">
                     <Link href={`/portal/accommodation/purchase-invoices?tenant=${tenant.id}`} className="inline-flex items-center gap-2 rounded-full border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"><FileText size={15} /> Invoices &amp; Receipts</Link>
                     <Link href={`/portal/accommodation/tenants/${tenant.id}/edit`} className="inline-flex items-center gap-2 rounded-full bg-[#1F5A8B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#184A73]"><Pencil size={15} /> Edit</Link>
                     {canActivate && <button onClick={() => setModal('activate')} className="inline-flex items-center gap-2 rounded-full bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">Complete payment review</button>}
@@ -116,10 +117,10 @@ export default function TenantDetail({ tenant, historical = [], properties = [],
                         <button onClick={() => setModal("move")} className="inline-flex items-center gap-2 rounded-full border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"><MoveRight size={15} /> Move</button>
                         <button onClick={() => setModal("vacate")} className="inline-flex items-center gap-2 rounded-full border border-rose-200 px-4 py-2 text-sm font-semibold text-rose-600 hover:bg-rose-50"><LogOut size={15} /> Vacate</button>
                     </>}
-                </div>
+                </div>}
             </div>
 
-            {tenant.current_status === 'pending_payment' && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+            {!isArchived && tenant.current_status === 'pending_payment' && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
                 This signed tenant is awaiting payment and move-in review.
                 {onboardingUrl && <> <Link href={onboardingUrl} className="font-semibold underline">Complete move-in in Onboarding</Link>.</>}
             </p>}
@@ -168,7 +169,7 @@ export default function TenantDetail({ tenant, historical = [], properties = [],
                         ].map(([field, label]) => (
                             <label key={field} className="flex items-center justify-between gap-4 py-2 border-b border-gray-50 last:border-0">
                                 <span className="text-sm text-gray-600">{label}</span>
-                                <input type="checkbox" checked={tenant[field]} onChange={(e) => toggleDoc(field, e.target.checked)} className="h-4 w-4 rounded border-gray-300 text-[#1F5A8B] focus:ring-[#1F5A8B]" />
+                                <input type="checkbox" checked={tenant[field]} disabled={isArchived} onChange={(e) => toggleDoc(field, e.target.checked)} className="h-4 w-4 rounded border-gray-300 text-[#1F5A8B] focus:ring-[#1F5A8B]" />
                             </label>
                         ))}
                     </Card>
@@ -205,9 +206,9 @@ export default function TenantDetail({ tenant, historical = [], properties = [],
                     {signedAgreements.map(a => <a key={a.id} className="block py-2 text-sm font-semibold text-blue-700 underline" href={`/portal/accommodation/forms/agreements/${a.id}/download`}>Signed agreement #{a.id} · {fmtDate(a.signed_at)}</a>)}
                 </Card>}
                 {preTenancySources.length > 0 && <Card title="Pre-tenancy forms and uploads" icon={<FileText size={18} />}>
-                    {preTenancySources.map(source => <a key={source.key} href={source.url} className="block py-2 text-sm font-semibold text-blue-700 underline">{source.label} � view responses and uploaded documents</a>)}
+                    {preTenancySources.map(source => <a key={source.key} href={source.url} className="block py-2 text-sm font-semibold text-blue-700 underline">{source.label} � view responses and uploaded documents</a>)}
                 </Card>}
-                <TenantDocuments tenant={tenant} documents={documents} />
+                <TenantDocuments tenant={tenant} documents={documents} readOnly={isArchived} />
             </>}
             {tab === "activity" && <Placeholder icon={<Activity size={40} />} title="Activity log coming soon" text="Status changes, contract updates and notes will be shown here once the audit presentation layer is built." />}
 
@@ -368,7 +369,7 @@ function ModalActions({ processing, onClose, label, danger = false }) {
 }
 
 
-function TenantDocuments({ tenant, documents }) {
+function TenantDocuments({ tenant, documents, readOnly }) {
     const form = useForm({ category: "passport", file: null });
     const [fileKey, setFileKey] = useState(0);
     const categories = {
@@ -388,7 +389,7 @@ function TenantDocuments({ tenant, documents }) {
     };
     return (
         <Card title="Tenant documents" icon={<ClipboardCheck size={18} />}>
-            <p className="mb-4 text-sm text-gray-500">Upload files for this tenancy. Existing Google Drive status toggles remain separate from these uploads.</p>
+            {!readOnly && <><p className="mb-4 text-sm text-gray-500">Upload files for this tenancy. Existing Google Drive status toggles remain separate from these uploads.</p>
             <div className="mb-4"><MediaAttachButton clientType="tenant" clientId={tenant.id} category={form.data.category} /></div>
             <form onSubmit={upload} className="mb-6 space-y-3">
                 <label className={LABEL} htmlFor="tenant-doc-category">Document type</label>
@@ -401,7 +402,7 @@ function TenantDocuments({ tenant, documents }) {
                 {form.errors.file && <p role="alert" className="text-sm text-red-600">{form.errors.file}</p>}
                 {form.progress && <p className="text-sm text-gray-500">Uploading {form.progress.percentage}%</p>}
                 <button type="submit" disabled={form.processing || !form.data.file} className="rounded-xl bg-[#1F5A8B] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{form.processing ? "Uploading…" : "Upload document"}</button>
-            </form>
+            </form></>}
             {documents.length === 0 ? <p className="text-sm text-gray-500">No documents uploaded for this tenancy yet.</p> : (
                 <ul className="divide-y divide-gray-100">
                     {documents.map((document) => (

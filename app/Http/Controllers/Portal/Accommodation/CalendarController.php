@@ -15,6 +15,7 @@ use App\Support\OnboardingPipeline;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class CalendarController extends Controller
@@ -75,7 +76,7 @@ class CalendarController extends Controller
         if (app()->environment('testing')) {
             $events = $aggregator->getEvents($start, $end, $filters);
         } else {
-            $key = 'accommodation_calendar:'.$this->cacheVersion().':'.md5(json_encode([$data['start'], $data['end'], $filters]));
+            $key = 'accommodation_calendar:v2:'.$this->cacheVersion().':'.md5(json_encode([$data['start'], $data['end'], $filters]));
             $events = Cache::remember($key, 60, fn () => $aggregator->getEvents($start, $end, $filters));
         }
 
@@ -92,29 +93,52 @@ class CalendarController extends Controller
 
     public function storeCustomEvent(StoreCalendarEventRequest $request, CalendarEventAggregator $aggregator)
     {
-        $event = CalendarEvent::create(array_merge($request->validated(), [
-            'is_all_day' => $request->boolean('is_all_day'),
+        $event = new CalendarEvent([
+            'is_all_day' => false,
             'created_by_user_id' => $request->user()->id,
-        ]));
+        ]);
+        DB::transaction(fn () => $this->saveEvent($event, $request));
 
         $this->bumpCache();
 
-        return response()->json($aggregator->mapCustomEvent($event->load(['property', 'creator'])), 201);
+        return response()->json($aggregator->mapCustomEvent($event->load(['properties', 'property', 'creator'])), 201);
     }
 
     public function updateCustomEvent(UpdateCalendarEventRequest $request, CalendarEvent $event, CalendarEventAggregator $aggregator)
     {
         $this->authorizeOwner($request, $event);
 
-        $data = $request->validated();
-        if ($request->has('is_all_day')) {
-            $data['is_all_day'] = $request->boolean('is_all_day');
-        }
-        $event->update($data);
+        $event = DB::transaction(function () use ($event, $request) {
+            $current = CalendarEvent::query()->lockForUpdate()->findOrFail($event->id);
+            $this->saveEvent($current, $request);
+
+            return $current;
+        });
 
         $this->bumpCache();
 
-        return response()->json($aggregator->mapCustomEvent($event->load(['property', 'creator'])));
+        return response()->json($aggregator->mapCustomEvent($event->load(['properties', 'property', 'creator'])));
+    }
+
+    private function saveEvent(CalendarEvent $event, StoreCalendarEventRequest $request): void
+    {
+        $data = $request->eventData();
+        $ids = $request->validated('property_ids');
+        if ($ids !== null) {
+            $data['property_id'] = $ids[0] ?? null;
+        } elseif (array_key_exists('property_id', $data)) {
+            // Older callers can still replace or clear the single property.
+            $ids = $data['property_id'] === null ? [] : [$data['property_id']];
+        }
+
+        $event->fill($data);
+        if ($event->ends_at?->lt($event->starts_at)) {
+            throw ValidationException::withMessages(['ends_at' => 'The end must be on or after the start.']);
+        }
+        $event->save();
+        if ($ids !== null) {
+            $event->properties()->sync($ids);
+        }
     }
 
     public function destroyCustomEvent(Request $request, CalendarEvent $event)

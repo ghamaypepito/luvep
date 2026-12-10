@@ -5,10 +5,10 @@ namespace App\Http\Controllers\Immigration;
 use App\Http\Controllers\Controller;
 use App\Mail\CaseAssessmentInvitation;
 use App\Models\{Assessment, FamilyIntake, Lead, ResidentIntake, StudentIntake, User, VisaType, VisitorIntake, WorkIntake};
+use App\Services\Immigration\CaseAssessmentDraft;
 use App\Support\AssessmentFormSchema;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{DB, Mail};
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class CaseAssessmentInvitationController extends Controller
@@ -36,36 +36,19 @@ class CaseAssessmentInvitationController extends Controller
                 $this->require(! Lead::withTrashed()->where('assessment_id', $assessment->id)->whereKeyNot($lead->id)->exists(), 'This assessment is linked to another case. Review the case link first.');
             } else {
                 $visa = VisaType::where('name', $lead->inz_visa_type)->first();
-                $class = match (strtolower($visa?->category ?? '')) {
-                    'resident' => ResidentIntake::class,
-                    'work' => WorkIntake::class,
-                    'student' => StudentIntake::class,
-                    'visitor' => VisitorIntake::class,
-                    'family', 'partnership' => FamilyIntake::class,
-                    default => null,
+                $class = match (true) {
+                    CaseAssessmentDraft::isPartnerWorker($visa) => FamilyIntake::class,
+                    default => match (strtolower($visa?->category ?? '')) {
+                        'resident' => ResidentIntake::class,
+                        'work' => WorkIntake::class,
+                        'student' => StudentIntake::class,
+                        'visitor' => VisitorIntake::class,
+                        'family', 'partnership' => FamilyIntake::class,
+                        default => null,
+                    },
                 };
                 $this->require($class !== null, 'Choose a visa type with a supported assessment category before sending the form.');
-                $intake = $class::create([
-                    'intake_id' => 'CASE-'.Str::uuid(),
-                    'status' => 'Draft',
-                    'first_name' => $lead->first_name,
-                    $class === ResidentIntake::class ? 'last_name' : 'family_name' => $lead->last_name,
-                    'email' => $lead->email,
-                    'phone' => $lead->phone,
-                    'dob' => $lead->dob,
-                ]);
-                $assessment = Assessment::create([
-                    'visa_type_id' => $visa->id,
-                    'intakeable_type' => $class,
-                    'intakeable_id' => $intake->id,
-                    'applicant_first_name' => $lead->first_name,
-                    'applicant_last_name' => $lead->last_name,
-                    'applicant_email' => $lead->email,
-                    'applicant_phone' => $lead->phone,
-                    'status' => 'draft',
-                    'payment_status' => 'pending',
-                ]);
-                $lead->forceFill(['assessment_id' => $assessment->id])->save();
+                $assessment = app(CaseAssessmentDraft::class)->create($lead, $visa, $class);
             }
 
             if ($status === 'accepted') {

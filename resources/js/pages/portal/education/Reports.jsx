@@ -177,12 +177,17 @@ function EducationReportContent({ range = {}, pipeline = [], summary = {}, summa
                 </Section>
             )}
 
+            {hasTrustedData && (
+                <>
+                    <EducationPersonalReport data={personalReport} />
+                    <div id="education-note-activity"><EducationNoteActivityReport data={summary.note_activity} /></div>
+                </>
+            )}
+
             {!customOpen && <WeeklyReport report={weeklyReport} saveUrl="/portal/education/reports/note" />}
 
             {hasTrustedData && (
                 <>
-                    <EducationPersonalReport data={personalReport} />
-
                     {/* Section 02 — ePortal Programs */}
                     <Section n="02" title="ePortal Programs">
                         <p className="text-[11px] text-gray-500 mb-3">Current catalogue totals apply across all report periods.</p>
@@ -197,8 +202,6 @@ function EducationReportContent({ range = {}, pipeline = [], summary = {}, summa
                     <Section n="03" title="Conclusion">
                         <ConclusionCard conclusion={conclusion} />
                     </Section>
-
-                    <div id="education-note-activity"><EducationNoteActivityReport data={summary.note_activity} /></div>
 
                     {departmentKey && <EducationReportInsights insights={departments[departmentKey].insights} department={DEPT_META[departmentKey].label} range={range} />}
 
