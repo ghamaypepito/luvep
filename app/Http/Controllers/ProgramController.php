@@ -6,7 +6,6 @@ use App\Models\Program;
 use App\Models\School;
 use App\Models\SchoolWorkspaceRecord;
 use App\Services\ProgramSchoolBranding;
-use App\Services\ProgramSchoolBranding;
 use App\Services\PromoFeed;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
