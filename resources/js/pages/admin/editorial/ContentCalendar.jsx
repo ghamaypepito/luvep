@@ -32,7 +32,10 @@ function SocialButton({ post, onClick, onDragStart, onDragEnd }) {
 }
 export default function ContentCalendar({ month, topics = [], undated = [], canApproveArticles = false, canPublish, canApproveSocialPosts = false, canPublishSocialPosts = false, socialPosts = [], undatedSocialPosts = [] }) {
     const [selection, setSelection] = useState(() => {
-        const id = new URLSearchParams(window.location.search).get('social_post');
+        const params = new URLSearchParams(window.location.search);
+        const articleId = params.get('article');
+        if (articleId && /^[1-9]\d*$/.test(articleId)) return { kind: 'article', id: articleId };
+        const id = params.get('social_post');
         return id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? { kind: 'social', id } : null;
     }), [choosingDate, setChoosingDate] = useState(null);
     const [dragging, setDragging] = useState(null), [dropDate, setDropDate] = useState(null), [moveMessage, setMoveMessage] = useState('');
