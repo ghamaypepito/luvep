@@ -9,13 +9,16 @@ Object.defineProperty(global,'navigator',{value:dom.window.navigator,configurabl
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const React = require('react'); const {act} = React; const {createRoot} = require('react-dom/client');
 const root = createRoot(document.getElementById('root'));
-const output = buildSync({entryPoints:['resources/js/components/accommodation/Insights.jsx'],bundle:true,write:false,
+const output = buildSync({stdin:{resolveDir:process.cwd(),contents:`
+    export * from './resources/js/components/accommodation/Insights.jsx';
+    export { default as WeeklyTenancyActivity } from './resources/js/components/accommodation/WeeklyTenancyActivity.jsx';
+`},bundle:true,write:false,
     format:'cjs',platform:'node',jsx:'automatic',external:['react','react/jsx-runtime','@inertiajs/react','lucide-react']}).outputFiles[0].text;
 const loaded = new Module(path.resolve('insights-test.cjs'),module);loaded.filename=path.resolve('insights-test.cjs');loaded.paths=module.paths;
 loaded.require = name => name==='@inertiajs/react' ? {Link:({children,...props})=>React.createElement('a',props,children)}
     : name==='lucide-react' ? new Proxy({}, {get:()=>()=>null}) : module.require(name);
 loaded._compile(output,loaded.filename);
-const {PortfolioSummary,OccupancyPanel,ViewingCalendar,TaskActivity} = loaded.exports;
+const {PortfolioSummary,OccupancyPanel,ViewingCalendar,TaskActivity,WeeklyTenancyActivity} = loaded.exports;
 const render=(C,props)=>act(async()=>root.render(React.createElement(C,props)));
 (async()=>{
     const incomplete={properties:1,rooms:4,households:2,active_agreements:3,unverified_properties:1,unverified_rooms:4,missing_capacity:0,
@@ -25,6 +28,12 @@ const render=(C,props)=>act(async()=>root.render(React.createElement(C,props)));
     assert.equal(document.querySelector('[role="meter"]'),null,'Unknown occupancy has no misleading percentage');
     await render(PortfolioSummary,{stats:{...incomplete,properties:0,rooms:0,households:0,active_agreements:0,unverified_properties:0,rows:[]}});
     assert.match(document.querySelector('[aria-label="Property and room totals"]').textContent,/Active properties0/);
+    assert.doesNotMatch(document.body.textContent, /Tenant Renewals/, 'The Reports summary does not get the Dashboard-only card');
+    await render(PortfolioSummary, { stats: incomplete, dashboardCounts: { leads: 1, viewings: 0, renewals: 2 } });
+    const dashboardCards = [...document.querySelectorAll('.ai-summary > a')];
+    assert.match(dashboardCards[3].textContent, /Total Occupied Rooms/);
+    assert.match(dashboardCards[7].textContent, /Tenant Renewals2/);
+    assert.equal(dashboardCards[7].getAttribute('href'), '/portal/accommodation/move-out?renewals=pending');
     await render(TaskActivity,{insights:{period:{from:'2026-11-02',to:'2026-11-03'},daily_tasks:[{date:'2026-11-02',created:0,completed:1},{date:'2026-11-03',created:2,completed:0}]}});
     assert.equal(document.querySelector('[data-total="created"]').textContent,'2');
     assert.equal(document.querySelector('[data-total="completed"]').textContent,'1');
@@ -39,5 +48,22 @@ const render=(C,props)=>act(async()=>root.render(React.createElement(C,props)));
     assert.match(document.body.textContent,/No viewings booked for this day/);assert.doesNotMatch(document.body.textContent,/Synthetic visitor/);
     await act(async()=>document.querySelector('[aria-label="27 November 2026, 1 viewing"]').click());assert.match(document.body.textContent,/Synthetic visitor/);
     await render(TaskActivity,{insights:null});assert.match(document.body.textContent,/unavailable/i);
+    const row = {id: 1, tenant: 'Jamie Example', property: '29 Vazey Way', date: '2026-12-07',
+        status: 'Completed', tenant_url: '/portal/accommodation/tenants/1'};
+    const activity = {move_ins: [], move_outs: [], renewals: [row]};
+    await render(WeeklyTenancyActivity, {activity, preset: 'this_week'});
+    const cards = document.querySelectorAll('.ai-tenancy-cards button');
+    assert.equal(cards.length, 3);
+    assert.match(cards[2].textContent, /Tenant Renewals1/);
+    await act(async () => cards[2].click());
+    assert.equal(cards[2].getAttribute('aria-expanded'), 'true');
+    const details = document.getElementById('weekly-tenancy-details');
+    assert.match(details.textContent, /Tenant Renewals · This week/);
+    assert.match(details.textContent, /Jamie Example.*29 Vazey Way.*7 Dec 2026.*Completed/);
+    assert.equal(details.querySelector('a').getAttribute('href'), row.tenant_url);
+    await render(WeeklyTenancyActivity, {activity: {...activity, renewals: []}, preset: 'last_week'});
+    assert.match(details.textContent, /Tenant Renewals · Last week.*No completed records/);
+    await act(async () => cards[0].click());
+    assert.match(details.textContent, /Move-Ins · Last week/);
     await act(async()=>root.unmount());dom.window.close();console.log('Accommodation insight React checks passed.');
 })().catch(e=>{console.error(e);process.exitCode=1;});

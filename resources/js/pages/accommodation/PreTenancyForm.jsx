@@ -64,7 +64,7 @@ function RadioGroup({ options, value, onChange, name, error }) {
     );
 }
 
-export default function PreTenancyForm({ token, completed = false, prefill = {}, options = {}, general = false, citizenshipOption }) {
+export default function PreTenancyForm({ token, completed = false, prefill = {}, options = {}, general = false, renewal = false, submitUrl, citizenshipOption }) {
     const { data, setData, post, processing, errors, clearErrors } = useForm({
         full_legal_name: prefill.full_legal_name || "",
         id_number: prefill.id_number || "",
@@ -122,11 +122,11 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
         // redirects back to a blank form, so keep component state (preserveState)
         // and flip to the thank-you ourselves — otherwise Inertia remounts the
         // page and the thank-you never shows.
-        post(general ? "/apply/pre-tenancy" : `/pre-tenancy/${token}`, {
+        post(submitUrl ?? (general ? "/apply/pre-tenancy" : `/pre-tenancy/${token}`), {
             forceFormData: true,
             preserveScroll: false,
             preserveState: general ? true : undefined,
-            onSuccess: () => { if (general) { setPreviewDone(true); window.scrollTo({ top: 0, behavior: "smooth" }); } },
+            onSuccess: () => { if (general && !renewal) { setPreviewDone(true); window.scrollTo({ top: 0, behavior: "smooth" }); } },
         });
     };
 
@@ -138,10 +138,9 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
                     <div className="rounded-3xl border border-gray-100 bg-white p-10 text-center shadow-sm">
                         <CheckCircle2 size={48} className="mx-auto text-emerald-500" />
                         <h1 className="mt-4 text-2xl font-bold text-gray-900">Thank you!</h1>
-                        <p className="mt-3 text-sm leading-relaxed text-gray-600">
-                            We&rsquo;ve received your Pre-Tenancy form. Our team will now prepare your tenancy
-                            agreement and send it through for signing within 24 hours.
-                        </p>
+                        <p className="mt-3 text-sm leading-relaxed text-gray-600">{renewal
+                            ? 'We’ve received your renewal form. Our team will contact you about your renewal agreement.'
+                            : 'We’ve received your Pre-Tenancy form. Our team will now prepare your tenancy agreement and send it through for signing within 24 hours.'}</p>
                         <p className="mt-4 text-sm text-gray-500">We&rsquo;re looking forward to having you with us 😊</p>
                     </div>
                 </div>
@@ -176,7 +175,7 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
             {/* Header */}
             <header className="px-4 pt-8 pb-6 text-center">
                 <div className="mx-auto max-w-3xl">
-                    <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">Pre-Tenancy Form</h1>
+                    <h1 className="text-2xl font-bold text-gray-900 sm:text-3xl">{renewal ? 'Pre-Tenancy Form for Renewal' : 'Pre-Tenancy Form'}</h1>
                     <p className="mt-2 text-sm text-gray-600">Please complete this form so we can prepare your tenancy documents. Fields marked <span className="text-rose-500">*</span> are required.</p>
                     <img src="/images/pretenacybanner.png" alt="Pre-Tenancy" className="mx-auto mt-6 w-full max-w-2xl rounded-2xl shadow-sm" />
                 </div>

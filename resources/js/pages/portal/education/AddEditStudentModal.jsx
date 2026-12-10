@@ -46,7 +46,7 @@ const STAGES_BY_DEPARTMENT = {
 // Free-text labels (mirrors Lead::ENGLISH_STAGE_ASSIGNEES /
 // IMMIGRATION_STAGE_ASSIGNEES) — "DIY" is a handling mode, not a person.
 const STAGE_ASSIGNEES = {
-    english:     ["Paula", "Frank", "DIY"],
+    english:     ["Paula", "Frank", "DIY", "Emma"],
     immigration: ["Hendry", "Tarun", "Dev"],
 };
 

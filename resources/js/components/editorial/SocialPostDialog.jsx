@@ -149,7 +149,7 @@ export default function SocialPostDialog({ postId, initialDate = '', canApprove 
                     <button type="button" className="calendar-button secondary" disabled={!!pending || (!!post && !dirty)} onClick={() => write('save')}>Save draft</button>
                     {(!post || dirty) && mode !== 'draft' ? <button type="button" className="calendar-button" disabled={!!pending} onClick={() => write('submit-save')}>{pending ? 'Saving…' : 'Save & submit for review'}</button> : post && ['draft', 'changes_requested'].includes(post.status) && !dirty && <button type="button" className="calendar-button" disabled={!!pending} onClick={() => write('submit')}>Submit for review</button>}
                     {canApprove && post?.status === 'in_review' && !dirty && <><button type="button" className="calendar-button secondary" disabled={!!pending || !reviewNote.trim()} onClick={() => write('changes')}>Request changes</button><button type="button" className="calendar-button" disabled={!!pending} onClick={() => write('approve')}>Approve this version</button></>}
-                    {canPublish && post?.status === 'approved' && !dirty && <button type="button" className="calendar-button" disabled={!!pending || !ready || confirmDelivery} onClick={() => setConfirmDelivery(true)}>{form.publish_now ? 'Post now through GHL' : 'Schedule through GHL'}</button>}
+                    {canPublish && post?.status === 'approved' && !dirty && <button type="button" className="calendar-button" disabled={!!pending || !ready || confirmDelivery} onClick={() => setConfirmDelivery(true)}>{form.publish_now ? 'Post Now' : 'Schedule through GHL'}</button>}
                 </>)}
             </div></footer>
         </div>

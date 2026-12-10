@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class DtrEntry extends Model
 {
@@ -20,5 +21,10 @@ class DtrEntry extends Model
     public function user()
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function notes(): HasMany
+    {
+        return $this->hasMany(DtrEntryNote::class)->orderBy('id');
     }
 }

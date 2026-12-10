@@ -92,6 +92,32 @@ class EditorialCalendarTest extends TestCase
         $this->actingAs($reviewer)->postJson($url.'/approve', ['revision' => $approved['revision']])->assertForbidden();
     }
 
+    public function test_granted_publisher_can_publish_only_the_current_approved_article_revision(): void
+    {
+        config(['services.ghl.article_facebook_enabled' => false]);
+        $publisher = User::factory()->create(['role' => 'admin', 'module_permissions' => ['article_publishing']]);
+        $this->withoutVite()->actingAs($publisher);
+        $this->get('/admin/content-calendar')->assertInertia(fn (Assert $page) => $page
+            ->component('admin/editorial/ContentCalendar')
+            ->where('canApproveArticles', false)
+            ->where('canPublish', true)
+            ->where('canPublishSocialPosts', false));
+
+        $draft = $this->postJson(self::BASE, $this->article())->assertCreated()->json();
+        $url = self::BASE.'/'.$draft['id'];
+        $this->postJson($url.'/publish', ['revision' => $draft['revision']])->assertConflict();
+        $submitted = $this->stage($draft, 'submit');
+        $this->postJson($url.'/approve', ['revision' => $submitted['revision']])->assertForbidden();
+
+        $this->actingAs(User::factory()->create(['role' => 'admin', 'module_permissions' => ['article_approval']]));
+        $approved = $this->stage($submitted, 'approve');
+
+        $this->actingAs($publisher)->postJson($url.'/publish', ['revision' => $approved['revision'] + 1])->assertConflict();
+        $published = $this->stage($approved, 'publish');
+        $this->assertSame('published', $published['status']);
+        $this->get('/articles/'.$published['published_slug'])->assertOk();
+    }
+
     public function test_saved_edits_restart_review_and_keep_the_public_snapshot_and_slug(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'super_admin']));

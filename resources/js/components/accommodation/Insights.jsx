@@ -31,6 +31,7 @@ export function PortfolioSummary({ stats, dashboardCounts = null, onFilter = () 
         ['Total Vacant Rooms', complete ? stats.vacant : null, complete ? 'Verified empty rooms and units' : roomReview, inventoryLink, 'vacant'],
         ['Total Leads', dashboardCounts.leads, 'Website registrations', '/portal/accommodation/onboarding'],
         ['Total Viewings', dashboardCounts.viewings, 'Recorded in Viewings', '/portal/accommodation/viewings'],
+        ['Tenant Renewals', dashboardCounts.renewals, 'View pending renewals', '/portal/accommodation/move-out?renewals=pending'],
     ] : [
         ['Active properties', stats?.properties, 'Managed portfolio', '/portal/accommodation/properties'],
         ['Total rooms', stats && !stats.missing_capacity ? stats.rooms : null, 'Recorded room capacity', '#room-inventory'],

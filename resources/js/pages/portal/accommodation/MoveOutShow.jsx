@@ -8,8 +8,9 @@ const primary = 'rounded-lg bg-[#1C5685] px-4 py-2 text-sm font-semibold text-wh
 const actionLabels = {
     check_in: 'Send renewal or move-out check-in',
     renew: 'Record renewal request and email tenancy form',
+    resend_renewal: 'Email a replacement renewal form link',
     confirm_move: 'Confirm move-out and send handover checklist',
-    complete_renewal: 'Close renewed tenancy record',
+    complete_renewal: 'Save signed agreement and complete renewal',
     remind: 'Send one-week reminder',
     inspect: 'Record final room inspection',
     feedback: 'Send inspection feedback',
@@ -22,11 +23,12 @@ const actionLabels = {
 const eventLabels = {
     started: 'Record started', assignment: 'Assignment changed', agreement_linked: 'Agreement linked', automation: 'Scheduled email setting changed',
     check_in: 'Check-in email sent', renew: 'Renewal requested and form sent', confirm_move: 'Move-out confirmed and checklist sent',
+    resend_renewal: 'Replacement renewal form link sent', renewal_form_submitted: 'Pre-Tenancy Form submitted',
     complete_renewal: 'Renewal completed', remind: 'Move-out reminder sent', inspect: 'Final inspection recorded',
     feedback: 'Inspection feedback sent', resolve: 'Inspection items resolved', statement: 'Bond refund statement sent',
     accept: 'Tenant confirmed statement', refund: 'Bond refund recorded', close_move: 'Final email sent and record closed',
 };
-const sendsEmail = ['check_in', 'renew', 'confirm_move', 'remind', 'feedback', 'statement', 'close_move'];
+const sendsEmail = ['check_in', 'renew', 'resend_renewal', 'confirm_move', 'remind', 'feedback', 'statement', 'close_move'];
 const nzd = (cents) => new Intl.NumberFormat('en-NZ', { style: 'currency', currency: 'NZD', currencyDisplay: 'code' }).format(cents / 100);
 
 function Field({ label, children }) {
@@ -57,7 +59,7 @@ function ActionForm({ action, record, events, onDone }) {
             fields = <>{text('move_out_on', 'Confirmed move-out date', true, 'date')}{notes('notes', 'How the decision was received', needsDecisionNote)}</>;
             break;
         case 'complete_renewal':
-            fields = <><p>Save the new term using <Link className="text-[#1C5685] underline" href={portal + '/tenants/' + record.tenantId}>Renew on the tenant record</Link>, then attach the fully signed renewal.</p>
+            fields = <><p>Save the new term using <Link className="text-[#1C5685] underline" href={portal + '/tenants/' + record.tenantId}>Renew on the tenant record</Link>, then upload the fully signed PDF. It will be filed under the tenant’s Tenancy Agreement documents.</p>
                 {text('reference', 'Renewal agreement reference')}{files('Fully signed renewal agreement (PDF)', '.pdf', true)}</>;
             break;
         case 'inspect':
@@ -120,6 +122,7 @@ function History({ events }) {
             <p className="font-semibold">{eventLabels[action]} <span className="font-normal text-gray-600">· {actor} · {at} NZ time</span></p>
             {action === 'assignment' && <p>{details.from_owner || 'Unassigned'} → {details.to_owner || 'Unassigned'}</p>}
             {details.agreement_id && <p>Agreement #{details.agreement_id}</p>}
+            {details.renewal_form_id && <Link className="text-[#1C5685] underline" href={portal + '/forms/pre-tenancy/' + details.renewal_form_id}>View submitted renewal form</Link>}
             {action === 'automation' && <p>Scheduled emails {details.enabled ? 'enabled' : 'paused'} for this record.</p>}
             {details.previous_move_out_on && <p>Previous move-out date {details.previous_move_out_on}</p>}
             {details.move_out_on && <p>Confirmed move-out on {details.move_out_on}</p>}

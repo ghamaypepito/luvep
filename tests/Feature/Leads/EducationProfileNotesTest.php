@@ -74,6 +74,53 @@ class EducationProfileNotesTest extends TestCase
         $this->assertFalse($lead->notes()->exists());
     }
 
+    public function test_student_last_contact_uses_contact_events_and_auckland_dates(): void
+    {
+        $this->withoutVite();
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-10-03 11:30:00', 'UTC'));
+        $this->actingAs(User::factory()->create(['role' => 'education']));
+        $lead = Lead::create(['first_name' => 'Test', 'last_name' => 'Student', 'is_student' => true]);
+        $path = "/portal/education/leads/{$lead->id}";
+        $overview = fn () => $this->get($path.'?nav=students')->assertOk()->inertiaProps()['overview'];
+
+        $log = [
+            'recipient_id' => $lead->id, 'recipient_address' => 'test@example.test',
+            'channel' => 'email', 'body' => 'Test message',
+        ];
+        foreach (['queued', 'failed', 'bounced'] as $status) {
+            MessageLog::create($log + ['recipient_type' => 'lead', 'status' => $status]);
+        }
+        $lead->notes()->create(['kind' => 'general', 'body' => 'Internal progress update']);
+        $this->assertNull($overview()['student_last_contact']);
+
+        MessageLog::create($log + [
+            'recipient_type' => Lead::class, 'status' => 'sent', 'sent_at' => '2026-09-19 06:00:00',
+        ]);
+        MessageLog::create($log + [
+            'recipient_type' => 'lead', 'status' => 'sent', 'sent_at' => '2026-09-26 11:00:00',
+        ]);
+        $this->assertSame([
+            'at' => '2026-09-26T23:00:00+12:00', 'days' => 8,
+        ], $overview()['student_last_contact']);
+
+        \App\Models\EmailReply::create([
+            'lead_id' => $lead->id, 'direction' => 'inbound', 'from_email' => 'test@example.test',
+            'to_email' => 'staff@example.test', 'received_at' => '2026-10-03 10:00:00',
+        ]);
+        $this->assertSame([
+            'at' => '2026-10-03T23:00:00+13:00', 'days' => 1,
+        ], $overview()['student_last_contact']);
+
+        $lead->notes()->create(['kind' => 'client_contact', 'body' => 'Logged a call']);
+        $this->assertSame([
+            'at' => '2026-10-04T00:30:00+13:00', 'days' => 0,
+        ], $overview()['student_last_contact']);
+
+        $shared = $this->get($path)->assertOk()->inertiaProps()['overview'];
+        $this->assertArrayNotHasKey('student_last_contact', $shared);
+        $this->assertNotNull($shared['last_contact']);
+    }
+
     public function test_shared_recent_activity_loads_existing_notes_across_staff_portals(): void
     {
         $this->withoutVite();

@@ -26,6 +26,7 @@ return Application::configure(basePath: dirname(__DIR__))
             \App\Http\Middleware\ApplyUserView::class,
             \App\Http\Middleware\BlockHrPreviewWrites::class,
             \App\Http\Middleware\ProtectHrLegacyDtr::class,
+            \App\Http\Middleware\RestrictEmployerPortal::class,
             HandleInertiaRequests::class,
             \App\Http\Middleware\EnsureAccountActive::class,
             \App\Http\Middleware\EnsureNotInMaintenance::class,

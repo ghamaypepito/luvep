@@ -15,10 +15,10 @@ const FALLBACKS = [fbEducation, fbAgents, fbPathways, fbJob, fbSettlement, fbVis
 /**
  * "Best 10 New Zealand study programs for Green List residence" — a paged
  * gallery of numbered programme cards (5 per page), mirroring the reference:
- * each card sits beside a giant outlined ghost numeral peeking bottom-left,
- * with a LEVEL badge over the image, residence tier, title, short description
+ * each card shows its rank and level over the image, with the residence
+ * tier, title, short description
  * and an "EXPLORE PROGRAMME" link. Prev / Next flip between page 1 (ranks 1-5)
- * and page 2 (ranks 6-10) — exactly five cards are ever on screen.
+ * and page 2 (ranks 6-10) — up to five cards are shown per page.
  */
 // `match` is a lowercase substring looked for inside a published programme's
 // title to pull that programme's real image + detail link.
@@ -97,24 +97,55 @@ const PROGRAMS = [
 
 const PER_PAGE = 5;
 
-export default function Top10GreenList({ programs = [] }) {
+function SchoolMark({ school }) {
+    const [failed, setFailed] = useState(false);
+
+    return school.logo_url && !failed ? (
+        <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border border-gray-200 bg-white">
+            <img
+                src={school.logo_url}
+                alt={school.name}
+                title={school.name}
+                onError={() => setFailed(true)}
+                className="h-full w-full object-contain p-1"
+            />
+        </span>
+    ) : (
+        <span className="rounded bg-gray-100 px-2 py-1 text-[11px] text-gray-700">{school.name}</span>
+    );
+}
+
+function ProgrammeBanner({ image, title }) {
+    const [failed, setFailed] = useState(false);
+
+    return image && !failed ? (
+        <img src={image} alt={title} loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+    ) : (
+        <div className="flex h-full items-center justify-center text-xs text-gray-500">Programme photo unavailable</div>
+    );
+}
+
+export default function Top10GreenList({ programs = [], featuredPrograms = null, preview = false }) {
     const [page, setPage] = useState(0);
     const [direction, setDirection] = useState(1);
 
     // Attach each curated card to a real published programme (by title match)
     // for its image + detail link, falling back to a Services asset.
-    const cards = PROGRAMS.map((p, i) => {
+    const curated = featuredPrograms !== null;
+    const cards = featuredPrograms ?? PROGRAMS.map((p, i) => {
         const hit = programs.find(
             (prog) => prog.title && prog.title.toLowerCase().includes(p.match),
         );
         return {
             ...p,
             image: hit?.image_url || FALLBACKS[i % FALLBACKS.length],
+            schools: hit?.schools,
             href: hit?.slug ? `/program-details/${hit.slug}` : "/programs-levels",
         };
     });
-    const pages = Math.ceil(PROGRAMS.length / PER_PAGE);
-    const start = page * PER_PAGE;
+    const pages = Math.ceil(cards.length / PER_PAGE);
+    const currentPage = Math.min(page, Math.max(0, pages - 1));
+    const start = currentPage * PER_PAGE;
     const shown = cards.slice(start, start + PER_PAGE);
 
     const go = (next) => {
@@ -129,82 +160,76 @@ export default function Top10GreenList({ programs = [] }) {
         exit: (dir) => ({ opacity: 0, x: dir > 0 ? -80 : 80 }),
     };
 
+    if (cards.length === 0) return null;
+
     return (
-        <section className="bg-[#fcfcfc] text-[#282728] py-32 font-urbanist border-y border-gray-200 overflow-hidden">
+        <section className={`bg-[#fcfcfc] text-[#282728] font-urbanist @container border-y border-gray-200 overflow-hidden ${preview ? "py-8" : "py-16 md:py-24"}`}>
             <div className="container mx-auto px-6 md:px-10 max-w-[1680px]">
                 {/* Heading */}
                 <div className="mb-16 text-center">
                     <div className="text-gray-500 text-[10px] md:text-xs font-bold uppercase tracking-[0.4em] mb-5">
-                        Green List Pathways
+                        {curated ? "Education Journey" : "Green List Pathways"}
                     </div>
                     <h2 className="text-3xl md:text-5xl leading-[1.05] tracking-tight text-[#1a1a1a]">
                         <span className="font-black">Best 10</span>{" "}
-                        <span className="font-light">New Zealand study programs for Green List residence</span>
+                        <span className="font-light">{curated ? "New Zealand study programmes" : "New Zealand study programs for Green List residence"}</span>
                     </h2>
                 </div>
 
-                {/* Card row (one page of 5) — arrows sit in the outer margins */}
                 <div className="relative">
-                    <div className="relative">
                     <AnimatePresence mode="wait" custom={direction}>
                         <motion.div
-                            key={page}
+                            key={currentPage}
                             custom={direction}
                             variants={variants}
                             initial="enter"
                             animate="center"
                             exit="exit"
                             transition={{ duration: 0.4, ease: "easeOut" }}
-                            className="flex flex-wrap md:flex-nowrap gap-16 justify-center pl-20 pr-4 pt-10 pb-20"
+                            className="mx-3 grid grid-cols-1! gap-x-5 gap-y-8 pb-8 @[40rem]:grid-cols-2! @[48rem]:grid-cols-3! @[64rem]:mx-14 @[64rem]:grid-cols-5! @[80rem]:mx-20 @[80rem]:gap-x-8"
                         >
                             {shown.map((program, j) => {
                                 const rank = start + j + 1;
                                 return (
-                                    <div key={rank} className="relative flex-1 min-w-[200px] md:min-w-0">
-                                        {/* Giant ghost numeral — bottom-left, behind the
-                                            cards so neighbours cover its sides and it peeks
-                                            in the gap. */}
-                                        <span
-                                            aria-hidden
-                                            className="pointer-events-none select-none absolute z-0 leading-none font-black text-transparent"
-                                            style={{
-                                                fontSize: "clamp(110px, 10vw, 165px)",
-                                                WebkitTextStroke: "2px rgba(26,26,26,0.12)",
-                                                left: "-58px",
-                                                bottom: "-44px",
-                                            }}
-                                        >
-                                            {rank}
-                                        </span>
-
+                                    <div key={rank} className="relative min-w-0">
                                         {/* Card */}
                                         <div className="relative z-10 bg-white border border-gray-200 shadow-lg h-full flex flex-col">
                                             {/* Image / badge header */}
-                                            <div className="relative h-36 bg-gray-100 overflow-hidden">
-                                                <img
-                                                    src={program.image}
-                                                    alt={program.title}
-                                                    loading="lazy"
-                                                    className="w-full h-full object-cover"
-                                                />
+                                            <div className="relative @container h-36 bg-gray-100 overflow-hidden">
+                                                <ProgrammeBanner key={program.image} image={program.image} title={program.title} />
                                                 <span className="absolute top-3 left-3 bg-white/90 backdrop-blur text-[#1a1a1a] text-[9px] font-bold uppercase tracking-[0.2em] px-2.5 py-1.5">
-                                                    Level 9
+                                                    Level {program.level ?? 9}
+                                                </span>
+                                                <span
+                                                    aria-hidden
+                                                    className="pointer-events-none absolute top-7 right-2 select-none text-[clamp(4rem,42cqw,5.5rem)] leading-none font-black tabular-nums text-white drop-shadow-[0_2px_4px_#000] [-webkit-text-stroke:1px_rgba(0,0,0,0.65)]"
+                                                >
+                                                    {rank}
                                                 </span>
                                             </div>
 
                                             {/* Body */}
                                             <div className="p-6 flex flex-col flex-1">
-                                                <div className="text-gray-500 text-[9px] font-bold uppercase tracking-[0.18em] mb-3">
-                                                    {program.residence}
-                                                </div>
+                                                {program.residence && (
+                                                    <div className="text-gray-500 text-[9px] font-bold uppercase tracking-[0.18em] mb-3">{program.residence}</div>
+                                                )}
 
                                                 <h3 className="text-base font-black text-[#1a1a1a] leading-snug mb-3">
+                                                    <span className="sr-only">Rank {rank}. </span>
                                                     {program.title}
                                                 </h3>
 
                                                 <p className="text-gray-500 text-xs leading-relaxed font-light mb-6 flex-1">
                                                     {program.condition}
                                                 </p>
+
+                                                {program.schools?.length > 0 && (
+                                                    <ul aria-label="Offering schools" className="mb-4 flex flex-wrap items-center gap-1.5">
+                                                        {program.schools.map(school => (
+                                                            <li key={school.id} className="shrink-0"><SchoolMark key={school.logo_url} school={school} /></li>
+                                                        ))}
+                                                    </ul>
+                                                )}
 
                                                 <a
                                                     href={program.href}
@@ -220,31 +245,28 @@ export default function Top10GreenList({ programs = [] }) {
                             })}
                         </motion.div>
                     </AnimatePresence>
-                    </div>
 
-                    {/* Prev — pushed into the left margin */}
                     <button
-                        onClick={() => go(page - 1)}
-                        disabled={page === 0}
+                        type="button"
+                        onClick={() => go(currentPage - 1)}
+                        disabled={currentPage === 0}
                         aria-label="Previous programmes"
-                        className="absolute top-1/2 -translate-y-1/2 left-[-16px] lg:left-[-104px] z-20 w-12 h-12 flex items-center justify-center bg-white border border-[#1a1a1a] text-[#1a1a1a] hover:bg-[#1a1a1a] hover:text-white transition-all duration-300 disabled:opacity-30 disabled:pointer-events-none"
+                        className="absolute bottom-0 left-0 @[64rem]:top-1/2 @[64rem]:bottom-auto @[64rem]:-translate-y-1/2 z-20 w-12 h-12 flex items-center justify-center bg-white border border-[#1a1a1a] text-[#1a1a1a] hover:bg-[#1a1a1a] hover:text-white transition-all duration-300 disabled:opacity-30 disabled:pointer-events-none"
                     >
                         <ArrowLeft size={18} />
                     </button>
-                    {/* Next — pushed into the right margin */}
                     <button
-                        onClick={() => go(page + 1)}
-                        disabled={page === pages - 1}
+                        type="button"
+                        onClick={() => go(currentPage + 1)}
+                        disabled={currentPage === pages - 1}
                         aria-label="Next programmes"
-                        className="absolute top-1/2 -translate-y-1/2 right-[-16px] lg:right-[-104px] z-20 w-12 h-12 flex items-center justify-center bg-[#1a1a1a] text-white hover:bg-black transition-all duration-300 disabled:opacity-30 disabled:pointer-events-none"
+                        className="absolute right-0 bottom-0 @[64rem]:top-1/2 @[64rem]:bottom-auto @[64rem]:-translate-y-1/2 z-20 w-12 h-12 flex items-center justify-center bg-[#1a1a1a] text-white hover:bg-black transition-all duration-300 disabled:opacity-30 disabled:pointer-events-none"
                     >
                         <ArrowRight size={18} />
                     </button>
-                </div>
-
-                {/* Progress readout */}
-                <div className="mt-8 text-center text-xs font-bold tracking-[0.2em] text-gray-500">
-                    {String(start + 1).padStart(2, "0")}–{String(start + shown.length).padStart(2, "0")} / {PROGRAMS.length}
+                    <div className="flex h-12 items-center justify-center px-14 text-xs font-bold tracking-[0.2em] text-gray-500 @[64rem]:mt-4 @[64rem]:h-auto" aria-live="polite">
+                        {String(start + 1).padStart(2, "0")}–{String(start + shown.length).padStart(2, "0")} / {cards.length}
+                    </div>
                 </div>
             </div>
         </section>
