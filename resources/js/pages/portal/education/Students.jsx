@@ -521,7 +521,7 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
     // hides it from its old tab automatically.
     const [view, setView] = useState(initialStudentView);
     const showEnglishDetails = view === "english" && englishDetailsOptions;
-    const columnCount = showEnglishDetails ? 13 : 10;
+    const columnCount = showEnglishDetails ? 12 : 10;
     const [stageFilter, setStageFilter] = useState("All");
 
     const archiveEnglishStudent = (student) => {
@@ -836,7 +836,6 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
                                 <SortableTh label="Status"    sortKey="status"       current={sortKey} dir={sortDir} onSort={toggleSort} />
                                 {showEnglishDetails && (
                                     <>
-                                        <th scope="col" className="whitespace-nowrap px-3 py-3"># of sessions</th>
                                         <th scope="col" className="px-3 py-3">Tutor</th>
                                         <th scope="col" className="px-3 py-3">Payment</th>
                                     </>
@@ -845,7 +844,7 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
                                 <SortableTh label="Intake"    sortKey="intake"       current={sortKey} dir={sortDir} onSort={toggleSort} />
                                 <SortableTh label="Updated"   sortKey="updated_at"   current={sortKey} dir={sortDir} onSort={toggleSort} />
                                 <SortableTh label="Engaged"   sortKey="date_engaged" current={sortKey} dir={sortDir} onSort={toggleSort} />
-                                <th className="px-3 py-3">Docs</th>
+                                <th scope="col" className="whitespace-nowrap px-3 py-3">{showEnglishDetails ? "Session #" : "Docs"}</th>
                                 <th className="px-3 py-3 text-right pr-4">Actions</th>
                             </tr>
                         </thead>
@@ -868,6 +867,7 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
                                 const isSelected = selectedIds.has(s.id);
                                 const isExpanded = expandedId === s.id;
                                 const hasEnglishDetails = showEnglishDetails && departmentsOf(s).has("english");
+                                const sessionCount = hasEnglishDetails ? s.english_sessions ?? "—" : "—";
                                 // Docs progress mirrors Immigration Cases / Leads:
                                 // % of the visible checklist that's been submitted.
                                 const hasDocs  = (s.checklist_total || 0) > 0;
@@ -993,7 +993,6 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
                                             </td>
                                             {showEnglishDetails && (
                                                 <>
-                                                    <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">{hasEnglishDetails ? s.english_sessions ?? "—" : "—"}</td>
                                                     <td className="whitespace-nowrap px-3 py-2.5">{(hasEnglishDetails && s.english_tutor) || "—"}</td>
                                                     <td className="whitespace-nowrap px-3 py-2.5">{(hasEnglishDetails && s.english_payment) || "—"}</td>
                                                 </>
@@ -1063,10 +1062,17 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
                                                 )}
                                             </td>
 
-                                            {/* Docs — % of the visible checklist submitted,
-                                                same as the Immigration Cases / Leads column. */}
                                             <td className="px-3 py-2.5">
-                                                {hasDocs ? (
+                                                {showEnglishDetails ? (
+                                                    hasEnglishDetails && !readOnly ? (
+                                                        <button type="button" onClick={() => toggleExpand(s.id)}
+                                                            aria-expanded={isExpanded}
+                                                            aria-label={`Edit sessions for ${s.name} (${sessionCount === "—" ? "not set" : sessionCount})`}
+                                                            className="rounded px-1.5 py-1 font-semibold tabular-nums text-indigo-700 hover:bg-indigo-50">
+                                                            {sessionCount}
+                                                        </button>
+                                                    ) : <span className="tabular-nums">{sessionCount}</span>
+                                                ) : hasDocs ? (
                                                     <div className="flex items-center gap-2 min-w-[100px]" title={`${s.checklist_submitted} of ${s.checklist_total} checklist items submitted`}>
                                                         <div className="h-1.5 flex-1 rounded-full bg-gray-100 overflow-hidden">
                                                             <div className="h-full rounded-full bg-emerald-500" style={{ width: `${pct}%` }} />
