@@ -97,13 +97,41 @@ const PROGRAMS = [
 
 const PER_PAGE = 5;
 
-export default function Top10GreenList({ programs = [] }) {
+function SchoolMark({ school }) {
+    const [failed, setFailed] = useState(false);
+
+    return school.logo_url && !failed ? (
+        <img
+            src={school.logo_url}
+            alt={school.name}
+            title={school.name}
+            loading="lazy"
+            onError={() => setFailed(true)}
+            className="h-9 max-w-[78px] rounded object-contain"
+        />
+    ) : (
+        <span className="rounded bg-gray-100 px-2 py-1 text-[11px] text-gray-700">{school.name}</span>
+    );
+}
+
+function ProgrammeBanner({ image, title }) {
+    const [failed, setFailed] = useState(false);
+
+    return image && !failed ? (
+        <img src={image} alt={title} loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
+    ) : (
+        <div className="flex h-full items-center justify-center text-xs text-gray-500">Programme photo unavailable</div>
+    );
+}
+
+export default function Top10GreenList({ programs = [], featuredPrograms = null, preview = false }) {
     const [page, setPage] = useState(0);
     const [direction, setDirection] = useState(1);
 
     // Attach each curated card to a real published programme (by title match)
     // for its image + detail link, falling back to a Services asset.
-    const cards = PROGRAMS.map((p, i) => {
+    const curated = featuredPrograms !== null;
+    const cards = featuredPrograms ?? PROGRAMS.map((p, i) => {
         const hit = programs.find(
             (prog) => prog.title && prog.title.toLowerCase().includes(p.match),
         );
@@ -113,8 +141,9 @@ export default function Top10GreenList({ programs = [] }) {
             href: hit?.slug ? `/program-details/${hit.slug}` : "/programs-levels",
         };
     });
-    const pages = Math.ceil(PROGRAMS.length / PER_PAGE);
-    const start = page * PER_PAGE;
+    const pages = Math.ceil(cards.length / PER_PAGE);
+    const currentPage = Math.min(page, Math.max(0, pages - 1));
+    const start = currentPage * PER_PAGE;
     const shown = cards.slice(start, start + PER_PAGE);
 
     const go = (next) => {
@@ -129,17 +158,19 @@ export default function Top10GreenList({ programs = [] }) {
         exit: (dir) => ({ opacity: 0, x: dir > 0 ? -80 : 80 }),
     };
 
+    if (cards.length === 0) return null;
+
     return (
-        <section className="bg-[#fcfcfc] text-[#282728] py-32 font-urbanist border-y border-gray-200 overflow-hidden">
+        <section className={`bg-[#fcfcfc] text-[#282728] font-urbanist border-y border-gray-200 overflow-hidden ${preview ? "py-8" : "py-16 md:py-24"}`}>
             <div className="container mx-auto px-6 md:px-10 max-w-[1680px]">
                 {/* Heading */}
                 <div className="mb-16 text-center">
                     <div className="text-gray-500 text-[10px] md:text-xs font-bold uppercase tracking-[0.4em] mb-5">
-                        Green List Pathways
+                        {curated ? "Education Journey" : "Green List Pathways"}
                     </div>
                     <h2 className="text-3xl md:text-5xl leading-[1.05] tracking-tight text-[#1a1a1a]">
                         <span className="font-black">Best 10</span>{" "}
-                        <span className="font-light">New Zealand study programs for Green List residence</span>
+                        <span className="font-light">{curated ? "New Zealand study programmes" : "New Zealand study programs for Green List residence"}</span>
                     </h2>
                 </div>
 
@@ -148,14 +179,16 @@ export default function Top10GreenList({ programs = [] }) {
                     <div className="relative">
                     <AnimatePresence mode="wait" custom={direction}>
                         <motion.div
-                            key={page}
+                            key={currentPage}
                             custom={direction}
                             variants={variants}
                             initial="enter"
                             animate="center"
                             exit="exit"
                             transition={{ duration: 0.4, ease: "easeOut" }}
-                            className="flex flex-wrap md:flex-nowrap gap-16 justify-center pl-20 pr-4 pt-10 pb-20"
+                            className={curated
+                                ? "grid grid-cols-1 gap-4 px-4 pb-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+                                : "flex flex-wrap md:flex-nowrap gap-16 justify-center pl-20 pr-4 pt-10 pb-20"}
                         >
                             {shown.map((program, j) => {
                                 const rank = start + j + 1;
@@ -166,7 +199,7 @@ export default function Top10GreenList({ programs = [] }) {
                                             in the gap. */}
                                         <span
                                             aria-hidden
-                                            className="pointer-events-none select-none absolute z-0 leading-none font-black text-transparent"
+                                            className={`pointer-events-none select-none absolute z-0 leading-none font-black text-transparent ${curated ? "hidden" : ""}`}
                                             style={{
                                                 fontSize: "clamp(110px, 10vw, 165px)",
                                                 WebkitTextStroke: "2px rgba(26,26,26,0.12)",
@@ -181,22 +214,17 @@ export default function Top10GreenList({ programs = [] }) {
                                         <div className="relative z-10 bg-white border border-gray-200 shadow-lg h-full flex flex-col">
                                             {/* Image / badge header */}
                                             <div className="relative h-36 bg-gray-100 overflow-hidden">
-                                                <img
-                                                    src={program.image}
-                                                    alt={program.title}
-                                                    loading="lazy"
-                                                    className="w-full h-full object-cover"
-                                                />
+                                                <ProgrammeBanner key={program.image} image={program.image} title={program.title} />
                                                 <span className="absolute top-3 left-3 bg-white/90 backdrop-blur text-[#1a1a1a] text-[9px] font-bold uppercase tracking-[0.2em] px-2.5 py-1.5">
-                                                    Level 9
+                                                    Level {program.level ?? 9}
                                                 </span>
                                             </div>
 
                                             {/* Body */}
                                             <div className="p-6 flex flex-col flex-1">
-                                                <div className="text-gray-500 text-[9px] font-bold uppercase tracking-[0.18em] mb-3">
-                                                    {program.residence}
-                                                </div>
+                                                {program.residence && (
+                                                    <div className="text-gray-500 text-[9px] font-bold uppercase tracking-[0.18em] mb-3">{program.residence}</div>
+                                                )}
 
                                                 <h3 className="text-base font-black text-[#1a1a1a] leading-snug mb-3">
                                                     {program.title}
@@ -205,6 +233,14 @@ export default function Top10GreenList({ programs = [] }) {
                                                 <p className="text-gray-500 text-xs leading-relaxed font-light mb-6 flex-1">
                                                     {program.condition}
                                                 </p>
+
+                                                {program.schools?.length > 0 && (
+                                                    <ul aria-label="Offering schools" className="mb-4 flex flex-wrap items-center gap-2">
+                                                        {program.schools.map(school => (
+                                                            <li key={school.id}><SchoolMark key={school.logo_url} school={school} /></li>
+                                                        ))}
+                                                    </ul>
+                                                )}
 
                                                 <a
                                                     href={program.href}
@@ -224,8 +260,8 @@ export default function Top10GreenList({ programs = [] }) {
 
                     {/* Prev — pushed into the left margin */}
                     <button
-                        onClick={() => go(page - 1)}
-                        disabled={page === 0}
+                        onClick={() => go(currentPage - 1)}
+                        disabled={currentPage === 0}
                         aria-label="Previous programmes"
                         className="absolute top-1/2 -translate-y-1/2 left-[-16px] lg:left-[-104px] z-20 w-12 h-12 flex items-center justify-center bg-white border border-[#1a1a1a] text-[#1a1a1a] hover:bg-[#1a1a1a] hover:text-white transition-all duration-300 disabled:opacity-30 disabled:pointer-events-none"
                     >
@@ -233,8 +269,8 @@ export default function Top10GreenList({ programs = [] }) {
                     </button>
                     {/* Next — pushed into the right margin */}
                     <button
-                        onClick={() => go(page + 1)}
-                        disabled={page === pages - 1}
+                        onClick={() => go(currentPage + 1)}
+                        disabled={currentPage === pages - 1}
                         aria-label="Next programmes"
                         className="absolute top-1/2 -translate-y-1/2 right-[-16px] lg:right-[-104px] z-20 w-12 h-12 flex items-center justify-center bg-[#1a1a1a] text-white hover:bg-black transition-all duration-300 disabled:opacity-30 disabled:pointer-events-none"
                     >
@@ -244,7 +280,7 @@ export default function Top10GreenList({ programs = [] }) {
 
                 {/* Progress readout */}
                 <div className="mt-8 text-center text-xs font-bold tracking-[0.2em] text-gray-500">
-                    {String(start + 1).padStart(2, "0")}–{String(start + shown.length).padStart(2, "0")} / {PROGRAMS.length}
+                    {String(start + 1).padStart(2, "0")}–{String(start + shown.length).padStart(2, "0")} / {cards.length}
                 </div>
             </div>
         </section>

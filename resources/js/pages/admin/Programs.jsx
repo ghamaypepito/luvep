@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Head, router, useForm } from '@inertiajs/react';
+import FeaturedProgrammeEditor from '@/components/programs/FeaturedProgrammeEditor';
 import {
     Search, Plus, Edit2, Trash2, ChevronDown, GraduationCap,
     BookOpen, FileText, Archive, ArrowUpRight, X, ChevronRight, ChevronLeft,
@@ -780,7 +781,8 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
     );
 }
 
-export default function Programs({ programs = [], schools = [], portalBase = '/admin' }) {
+export default function Programs({ programs = [], schools = [], portalBase = '/admin', featuredCatalog = null }) {
+    const [showFeaturedEditor, setShowFeaturedEditor] = useState(false);
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('All');
     const [categoryFilter, setCategoryFilter] = useState('all');
@@ -870,6 +872,15 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
     return (
         <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
             <Head title="Programs Management" />
+
+            {featuredCatalog && (
+                <div className="space-y-3">
+                    <button type="button" onClick={() => setShowFeaturedEditor(!showFeaturedEditor)} aria-expanded={showFeaturedEditor} className="rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50">
+                        Best 10
+                    </button>
+                    {showFeaturedEditor && <FeaturedProgrammeEditor catalog={featuredCatalog} portalBase={portalBase} />}
+                </div>
+            )}
 
             <div className="hidden lg:flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                 <div>

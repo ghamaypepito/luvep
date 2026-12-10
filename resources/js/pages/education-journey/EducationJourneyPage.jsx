@@ -43,7 +43,7 @@ import logoTawera from "@assets/Partners/tawera.png";
 import logoWhiteCliffe from "@assets/Partners/whitecligge.png";
 import logoWintec from "@assets/Partners/wintec.png";
 
-export default function EducationJourney({ activePromos = [], reviews = [], stats = { count: 0, average: 0 }, programs = [] }) {
+export default function EducationJourney({ activePromos = [], reviews = [], stats = { count: 0, average: 0 }, programs = [], featuredPrograms = null }) {
     const [activeProgram, setActiveProgram] = useState(0);
 
     const demandPrograms = [
@@ -190,7 +190,7 @@ export default function EducationJourney({ activePromos = [], reviews = [], stat
             </section>
 
             {/* Best 10 Green List programmes — numbered card carousel */}
-            <Top10GreenList programs={programs} />
+            <Top10GreenList programs={programs} featuredPrograms={featuredPrograms} />
 
             {/* Services Section */}
             <section id="services" className="bg-white text-[#282728] py-32 font-urbanist overflow-hidden">
