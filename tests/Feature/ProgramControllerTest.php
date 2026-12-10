@@ -277,6 +277,19 @@ class ProgramControllerTest extends TestCase
         $this->assertSame('February, July', $program->fresh()->intake_months);
     }
 
+    public function test_existing_programmes_still_serve_before_the_additive_migration_runs(): void
+    {
+        IlluminateSupportFacadesSchema::drop('program_school_offerings');
+        $school = School::create(['name' => 'Existing school']);
+        $program = Program::create($this->payload(['school_id' => $school->id]));
+
+        $this->get('/programs-levels')->assertInertia(fn ($page) => $page
+            ->where('programs.0.school_offerings.0.name', $school->name)->etc());
+        $this->get('/program-details/'.$program->slug)->assertOk();
+        $this->get('/education-journey')->assertOk();
+        $this->actingAs($this->admin())->get('/admin/programs')->assertOk();
+    }
+
     public function test_additional_school_validation_rejects_duplicates_and_invalid_amounts(): void
     {
         $first = School::create(['name' => 'First school']);

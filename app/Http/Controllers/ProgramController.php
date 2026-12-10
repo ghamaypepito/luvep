@@ -84,6 +84,12 @@ class ProgramController extends Controller
         $validated = $request->validate($this->rules());
         $offerings = $validated['school_offerings'] ?? null;
         unset($validated['school_offerings']);
+        if ($offerings !== null && ! Program::schoolOfferingsInstalled()) {
+            if ($offerings) {
+                throw ValidationException::withMessages(['school_offerings' => 'Additional schools are temporarily unavailable. Try again after the deployment finishes.']);
+            }
+            $offerings = null;
+        }
 
         return [$validated, $offerings];
     }
@@ -131,7 +137,7 @@ class ProgramController extends Controller
     {
         // Eager-load the school so the table can show its name without an
         // N+1, and expose the picker options for the modal dropdown.
-        $programs = Program::with(['school:id,name', 'additionalSchools:id,name'])->latest()->get();
+        $programs = Program::with('school:id,name')->withAdditionalSchools()->latest()->get();
         $programs->each(fn ($p) => $this->appendImageUrl($p));
 
         $schools = School::orderBy('name')->get(['id', 'name']);
@@ -204,7 +210,7 @@ class ProgramController extends Controller
                     }
                 };
                 $guardHistory();
-                if ($movingSchool && $pivot === null && $locked->additionalSchools()->when($primary, fn ($schools) => $schools->whereKey($primary))->exists()) {
+                if ($movingSchool && $pivot === null && Program::schoolOfferingsInstalled() && $locked->additionalSchools()->when($primary, fn ($schools) => $schools->whereKey($primary))->exists()) {
                     throw ValidationException::withMessages(['school_id' => 'This school is already an additional provider. Edit the school list together.']);
                 }
                 $previousImage = $locked->image;
