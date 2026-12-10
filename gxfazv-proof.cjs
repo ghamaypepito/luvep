@@ -27,6 +27,22 @@ async function assertRoundRow(list) {
     }
 }
 
+async function captureCarousel(section, filename) {
+    const lists = section.getByRole('list', { name: 'Offering schools' });
+    assert.equal(await lists.count(), 5);
+    for (const list of await lists.all()) {
+        const logos = await list.locator('img').all();
+        assert.ok(logos.length >= 1);
+        for (const logo of logos) {
+            await logo.evaluate(async image => {
+                await image.decode();
+                if (!image.naturalWidth) throw new Error('School logo did not load');
+            });
+        }
+    }
+    await section.screenshot({ path: 'gxfazv-proof/' + filename, animations: 'disabled' });
+}
+
 async function login(page) {
     await page.goto(base + '/login');
     await page.locator('#email').fill(credentials.email);
@@ -89,8 +105,10 @@ async function main() {
         await assertRoundRow(logos);
         await publicPage.screenshot({ path: 'gxfazv-proof/public-desktop.png' });
         await logos.screenshot({ path: 'gxfazv-proof/circular-logos.png' });
+        await captureCarousel(publicSection, 'best-10-cards-01-05.png');
         await publicSection.getByRole('button', { name: 'Next programmes' }).click();
         await publicSection.getByRole('heading', { name: title(10) }).waitFor();
+        await captureCarousel(publicSection, 'best-10-cards-06-10.png');
         
         const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
         await mobile.goto(base + '/education-journey');
