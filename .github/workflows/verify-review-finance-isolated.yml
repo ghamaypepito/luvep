@@ -1,0 +1,55 @@
+name: Verify Finance on an isolated database
+on:
+  push:
+    branches: [codex/verify-review-batch-283-isolated]
+permissions:
+  contents: read
+jobs:
+  finance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 13
+    env:
+      APP_ENV: local
+      APP_URL: http://127.0.0.1:19083
+      DB_CONNECTION: sqlite
+      DB_DATABASE: /tmp/isolated-finance.sqlite
+      MAIL_MAILER: array
+      SESSION_DRIVER: database
+      QUEUE_CONNECTION: sync
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Migrate an existing synthetic portfolio and exercise Finance
+        run: |
+          set -euo pipefail
+          umask 077
+          cp .env.example .env
+          php artisan key:generate
+          touch "$DB_DATABASE"
+          mkdir /tmp/finance-pr-migrations
+          mv database/migrations/2026_12_07_130* /tmp/finance-pr-migrations/
+          php artisan migrate --force
+          fixture=$(mktemp)
+          trap 'rm -f -- "$fixture"' EXIT
+          php .github/staging-tests/finance-isolated.php > "$fixture"
+          node -e 'console.log("::add-mask::" + JSON.parse(require("fs").readFileSync(process.argv[1])).password)' "$fixture"
+          mv /tmp/finance-pr-migrations/* database/migrations/
+          php artisan migrate --force
+          php artisan serve --host=127.0.0.1 --port=19083 > /tmp/finance-test-server.log 2>&1 &
+          for attempt in $(seq 1 20); do
+            if curl -fsS 'http://127.0.0.1:19083/login' -o /dev/null; then break; fi
+            sleep 1
+          done
+          node .github/staging-tests/finance-isolated.mjs "$fixture"
