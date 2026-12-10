@@ -15,8 +15,8 @@ const FALLBACKS = [fbEducation, fbAgents, fbPathways, fbJob, fbSettlement, fbVis
 /**
  * "Best 10 New Zealand study programs for Green List residence" — a paged
  * gallery of numbered programme cards (5 per page), mirroring the reference:
- * each card sits beside a giant outlined ghost numeral peeking bottom-left,
- * with a LEVEL badge over the image, residence tier, title, short description
+ * each card shows its rank and level over the image, with the residence
+ * tier, title, short description
  * and an "EXPLORE PROGRAMME" link. Prev / Next flip between page 1 (ranks 1-5)
  * and page 2 (ranks 6-10) — up to five cards are shown per page.
  */
@@ -185,30 +185,25 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
                             animate="center"
                             exit="exit"
                             transition={{ duration: 0.4, ease: "easeOut" }}
-                            className="mx-3 grid grid-cols-1! gap-x-5 gap-y-20 pb-16 @[40rem]:grid-cols-2! @[48rem]:grid-cols-3! @[64rem]:mx-14 @[64rem]:grid-cols-5! @[80rem]:mx-20 @[80rem]:gap-x-8"
+                            className="mx-3 grid grid-cols-1! gap-x-5 gap-y-8 pb-8 @[40rem]:grid-cols-2! @[48rem]:grid-cols-3! @[64rem]:mx-14 @[64rem]:grid-cols-5! @[80rem]:mx-20 @[80rem]:gap-x-8"
                         >
                             {shown.map((program, j) => {
                                 const rank = start + j + 1;
                                 return (
                                     <div key={rank} className="relative min-w-0">
-                                        {/* Outlined rank behind the lower edge of the card. */}
-                                        <span
-                                            aria-hidden
-                                            className="pointer-events-none absolute -bottom-14 -left-3 z-0 select-none text-[4.5rem] leading-none font-black text-transparent"
-                                            style={{
-                                                WebkitTextStroke: "2px rgba(26,26,26,0.28)",
-                                            }}
-                                        >
-                                            {rank}
-                                        </span>
-
                                         {/* Card */}
                                         <div className="relative z-10 bg-white border border-gray-200 shadow-lg h-full flex flex-col">
                                             {/* Image / badge header */}
-                                            <div className="relative h-36 bg-gray-100 overflow-hidden">
+                                            <div className="relative @container h-36 bg-gray-100 overflow-hidden">
                                                 <ProgrammeBanner key={program.image} image={program.image} title={program.title} />
                                                 <span className="absolute top-3 left-3 bg-white/90 backdrop-blur text-[#1a1a1a] text-[9px] font-bold uppercase tracking-[0.2em] px-2.5 py-1.5">
                                                     Level {program.level ?? 9}
+                                                </span>
+                                                <span
+                                                    aria-hidden
+                                                    className="pointer-events-none absolute top-7 right-2 select-none text-[clamp(4rem,42cqw,5.5rem)] leading-none font-black tabular-nums text-white drop-shadow-[0_2px_4px_#000] [-webkit-text-stroke:1px_rgba(0,0,0,0.65)]"
+                                                >
+                                                    {rank}
                                                 </span>
                                             </div>
 
