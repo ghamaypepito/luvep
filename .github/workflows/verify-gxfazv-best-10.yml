@@ -1,0 +1,70 @@
+name: TKT-GXFAZV staging proof
+on:
+  push:
+    branches: [codex/verify-gxfazv-weekly-best-10]
+concurrency:
+  group: gxfazv-staging-proof
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Wait for staging assets
+        run: |
+          for i in $(seq 1 45); do
+            if curl -fsS 'https://staging.epathways.co.nz/images/featured-school-logos/wintec.webp' -o /tmp/gx-wintec.webp &&
+              cmp -s /tmp/gx-wintec.webp public/images/featured-school-logos/wintec.webp &&
+              curl -fsS 'https://staging.epathways.co.nz/education-journey' | grep 'featuredPrograms' >/dev/null; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Install isolated test fixtures
+        id: fixtures
+        run: |
+          set -eu
+          GX_RUN="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          GX_PASSWORD=$(openssl rand -hex 26)
+          echo "::add-mask::$GX_PASSWORD"
+          echo "GX_RUN=$GX_RUN" >> "$GITHUB_ENV"
+          echo "GX_PASSWORD=$GX_PASSWORD" >> "$GITHUB_ENV"
+          SSH="${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}"
+          ssh -o StrictHostKeyChecking=accept-new "$SSH" 'bash -s' <<'REMOTE'
+          set -eu
+          database_name() {
+            (
+              cd "$1"
+              php -r 'require "vendor/autoload.php"; $app = require "bootstrap/app.php"; $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); echo $app->make("db")->connection()->getDatabaseName();'
+            )
+          }
+          staging_db=$(database_name /var/www/epathways-staging)
+          production_db=$(database_name /var/www/epathways-production)
+          test -n "$staging_db"
+          test -n "$production_db"
+          test "$staging_db" != "$production_db"
+          REMOTE
+          ssh -o StrictHostKeyChecking=accept-new "$SSH" "cd /var/www/epathways-staging && GX_RUN=$GX_RUN GX_PASSWORD=$GX_PASSWORD php" < gxfazv-fixtures.php
+      - run: node gxfazv-proof.cjs
+      - name: Remove isolated test fixtures
+        if: always() && steps.fixtures.outcome == 'success'
+        run: |
+          SSH="${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}"
+          ssh -o StrictHostKeyChecking=accept-new "$SSH" "cd /var/www/epathways-staging && GX_RUN=$GX_RUN php -f /dev/stdin -- cleanup" < gxfazv-fixtures.php
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gxfazv-staging-screenshots
+          path: gxfazv-proof/
+          if-no-files-found: ignore
