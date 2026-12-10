@@ -68,7 +68,7 @@ try {
     await expect(payment).toHaveValue('Review + exam');
     await expect(save).toBeDisabled();
     await screenshot(form, '02-reopened-english-details');
-    await page.getByRole('button', { name: /^Educations+d+$/ }).click();
+    await page.getByRole('button', { name: /^Education / }).click();
     await expect(page.getByRole('columnheader', { name: 'Docs', exact: true })).toBeVisible();
     await expect(page.getByRole('columnheader', { name: 'Session #', exact: true })).toHaveCount(0);
     console.log('English Session # edits persisted and Education retained Docs.');
