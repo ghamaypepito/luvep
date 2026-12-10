@@ -1366,7 +1366,7 @@ class EducationController extends Controller
             // school relation + appended image_url), so the education portal
             // renders the identical Programs module. The full attributes also
             // seed the edit modal so a save can't blank untouched columns.
-            $programs = Program::with('school:id,name')->latest()->get();
+            $programs = Program::with(['school:id,name', 'additionalSchools:id,name'])->latest()->get();
             $programs->each(function (Program $p) {
                 $p->image_url = $p->image
                     ? \Illuminate\Support\Facades\Storage::disk('public')->url($p->image)

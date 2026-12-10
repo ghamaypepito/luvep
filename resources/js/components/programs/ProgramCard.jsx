@@ -2,11 +2,11 @@ import React, { useState } from 'react';
 import { Link } from '@inertiajs/react';
 import { ArrowRight } from 'react-feather';
 
-function SchoolBrand({ name, logoUrl }) {
+function SchoolBrand({ name, logoUrl, compact }) {
     const [failed, setFailed] = useState(false);
 
     return (
-        <div className="absolute inset-x-5 top-10 bottom-5 flex flex-col items-center justify-center gap-3 text-center">
+        <div className="flex min-w-0 flex-col items-center gap-2 text-center">
             {logoUrl && !failed && (
                 <img
                     src={logoUrl}
@@ -14,22 +14,31 @@ function SchoolBrand({ name, logoUrl }) {
                     loading="lazy"
                     decoding="async"
                     onError={() => setFailed(true)}
-                    className="max-h-24 max-w-full object-contain"
+                    className={compact ? "h-12 w-12 rounded-full border border-gray-200 bg-white p-1 object-contain" : "max-h-24 max-w-full object-contain"}
                 />
             )}
-            <span className="text-sm font-semibold text-gray-700">{name || 'Provider not listed'}</span>
+            <span className="break-words text-sm font-semibold text-gray-700">{name || 'Provider not listed'}</span>
         </div>
     );
 }
 
 export default function ProgramCard({ program }) {
+    const schools = program.school_offerings?.length ? program.school_offerings : [{
+        id: null, name: program.school_name, logo_url: program.school_logo_url,
+    }];
     return (
         <Link
             href={`/program-details/${program.slug}`}
             className="group flex h-full flex-col border border-gray-200 bg-white transition-all duration-500 hover:border-gray-400 hover:shadow-[0_30px_60px_-15px_rgba(0,0,0,0.15)]"
         >
-            <div className="relative h-56 w-full shrink-0 overflow-hidden bg-gray-50">
-                <SchoolBrand key={program.school_logo_url} name={program.school_name} logoUrl={program.school_logo_url} />
+            <div className="relative flex min-h-56 w-full shrink-0 items-center justify-center bg-gray-50 px-5 pb-5 pt-10">
+                <ul aria-label="Offering schools" className="flex flex-wrap justify-center gap-4">
+                    {schools.map(({ id, name, logo_url }) => (
+                        <li key={id ?? name ?? 'unknown'} className="max-w-full">
+                            <SchoolBrand key={logo_url} name={name} logoUrl={logo_url} compact={schools.length > 1} />
+                        </li>
+                    ))}
+                </ul>
                 <span className="absolute left-3 top-3 bg-white px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.18em] text-[#282728] shadow-sm">
                     Level {program.level}
                 </span>
