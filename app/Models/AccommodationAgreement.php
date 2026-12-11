@@ -46,10 +46,78 @@ class AccommodationAgreement extends Model
         'archived_at' => 'datetime',
     ];
 
-    /** Public signing URL (bearer token), once a link has been generated. */
-    public function signingUrl(): ?string
+    public function hasIndividualSigners(): bool
     {
-        return $this->signing_token ? url("/agreement/{$this->signing_token}/sign") : null;
+        return isset($this->data['signer_indexes']);
+    }
+
+    public function signerProgress(): array
+    {
+        if (($this->data['workflow_version'] ?? null) !== 2) {
+            return [];
+        }
+
+        return array_map(function (int $index) {
+            $person = $this->data['subtenants'][$index];
+
+            return [
+                'index' => $index,
+                'name' => trim($person['first_name'].' '.($person['last_name'] ?? '')),
+                'signed' => isset($this->data['tenant_signatures'][$index]),
+            ];
+        }, $this->data['signer_indexes'] ?? array_keys($this->data['subtenants'] ?? []));
+    }
+
+    public function signingCredential(?int $index = null): ?string
+    {
+        if (! $this->signing_token || ! $this->hasIndividualSigners()) {
+            return $this->signing_token;
+        }
+
+        $index ??= $this->data['signer_indexes'][0];
+        if (! in_array($index, $this->data['signer_indexes'], true)) {
+            return null;
+        }
+
+        // Bind each link to one signer and revision without exposing the agreement secret.
+        $prefix = $this->id.'.'.$index;
+
+        return $prefix.'.'.hash_hmac('sha256', $prefix, $this->signing_token);
+    }
+
+    public function signingUrl(?int $index = null): ?string
+    {
+        $credential = $this->signingCredential($index);
+
+        return $credential ? route('agreement.sign.show', $credential) : null;
+    }
+
+    public static function resolveSigningCredential(string $token, bool $lock = false): array
+    {
+        $query = static::query();
+        if ($lock) {
+            $query->lockForUpdate();
+        }
+        if (preg_match('/^([1-9][0-9]{0,18})\.([0-9])\.[a-f0-9]{64}$/D', $token, $match)) {
+            $agreement = $query->findOrFail($match[1]);
+            $index = (int) $match[2];
+            $expected = $agreement->hasIndividualSigners() ? $agreement->signingCredential($index) : null;
+            abort_unless($expected && hash_equals($expected, $token), 404);
+
+            return [$agreement, $index];
+        }
+
+        $agreement = $query->where('signing_token', $token)->firstOrFail();
+        abort_if($agreement->hasIndividualSigners(), 404);
+
+        return [$agreement, null];
+    }
+
+    public function canRevise(): bool
+    {
+        return ! $this->archived_at && ! $this->signed_at && ! $this->tenant_id
+            && ($this->pre_tenancy_form_id || $this->eoi_submission_id)
+            && in_array($this->status, [self::STATUS_SENT, self::STATUS_VIEWED], true);
     }
 
     public function emails(): HasMany
@@ -85,6 +153,7 @@ class AccommodationAgreement extends Model
             && $this->signed_at === null
             && empty($this->signed_pdf_path)
             && empty($this->signature_data)
-            && empty($this->data['tenant_signatures']);
+            && empty($this->data['tenant_signatures'])
+            && empty($this->data['revisions']);
     }
 }

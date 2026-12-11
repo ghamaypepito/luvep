@@ -14,7 +14,7 @@ const dateTime = new Intl.DateTimeFormat("en-NZ", {
 });
 const format = (timestamp) => dateTime.format(new Date(timestamp));
 
-export default function AgreementHistory({ agreement, emails, originalUrl, countersignedUrl, reviewHash, needsExaltSignature, canEmailExalt, exaltMailboxConfigured }) {
+export default function AgreementHistory({ agreement, emails, signers = [], revisions = [], originalUrl, countersignedUrl, reviewHash, needsExaltSignature, canEmailExalt, exaltMailboxConfigured }) {
     const signature = useForm({ original_hash: reviewHash, confirmed: false });
     const exaltEmail = useForm({});
     const base = root + "/" + agreement.id;
@@ -46,7 +46,20 @@ export default function AgreementHistory({ agreement, emails, originalUrl, count
                 </div>)}
                 {agreement.countersign?.name && <div className="flex justify-between"><dt>Exalt signatory</dt><dd>{agreement.countersign.name}</dd></div>}
             </dl>
+            {signers.length > 0 && <ul className="space-y-1 text-sm text-gray-700">
+                {signers.map(person => <li key={person.index}>{person.name} · {person.signed ? "Signed" : "Pending"}</li>)}
+            </ul>}
         </section>
+        {revisions.length > 0 && <section className="space-y-3 rounded-xl border bg-white p-5">
+            <h2 className="text-lg font-semibold">Previous versions</h2>
+            <ul className="divide-y">
+                {revisions.map(revision => <li key={revision.version} className="space-y-1 py-2 text-sm">
+                    <p className="font-semibold">Version {revision.version} · Replaced {format(revision.superseded_at)} NZ time</p>
+                    {revision.pdfUrl && <a className={link} href={revision.pdfUrl}>Download issued PDF</a>}
+                    {revision.signers?.map(person => <p key={person.index}>{person.name} · {person.signed ? "Signed" : "Pending when replaced"}</p>)}
+                </li>)}
+            </ul>
+        </section>}
         <section className="space-y-3 rounded-xl border bg-white p-5">
             <h2 className="text-lg font-semibold">Email history</h2>
             {emails.length === 0 ? <p className="text-sm text-gray-600">There are no tracked email attempts on this record.</p> :

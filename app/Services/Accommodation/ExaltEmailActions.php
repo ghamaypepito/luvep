@@ -88,7 +88,7 @@ class ExaltEmailActions
                 : route('pre-tenancy.show', $this->submissions($email)->findOrFail($id)->ensurePublicToken()))],
             'agreement' => ['Review and Sign Agreement' => $preview ? '#' : $this->agreements($action, $email)->findOrFail($id)->signingUrl()],
             'signed_agreement' => ['Download Signed Agreement' => $preview ? '#' : route('agreement.sign.signed-pdf',
-                $this->agreements($action, $email)->findOrFail($id)->signing_token)],
+                $this->agreements($action, $email)->findOrFail($id)->signingCredential())],
             'invoice' => ['View or Download Invoice' => $preview ? '#' : URL::temporarySignedRoute(
                 'accommodation.email.invoice', now()->addDays(30), ['invoice' => $id, 'recipient' => $this->recipientHash($email)])],
             default => [],
