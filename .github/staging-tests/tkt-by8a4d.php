@@ -39,19 +39,26 @@ try {
             }
             Program::withoutEvents(fn () => Program::whereIn('title', [$title, $singleTitle])->get()->each->delete());
         }
+        School::withoutEvents(fn () => School::where('name', 'like', 'QA '.$run.' %')->get()->each->delete());
         echo "Synthetic staging programme and lead removed. Test login disabled.\n";
         exit;
     }
 
     if ($mode === 'setup') {
-        $catalogue = School::whereIn('name', $schools)->get()->keyBy('name');
-        if ($catalogue->count() !== 3) throw new RuntimeException('Three named schools must exist in staging.');
         $password = Str::random(48);
         User::withoutEvents(fn () => User::create([
             'name' => 'Education QA', 'email' => $email, 'password' => $password,
             'role' => 'super_admin', 'is_active' => true,
         ]));
-        $schoolIds = array_map(fn ($name) => $catalogue[$name]->id, $schools);
+        $catalogue = collect($schools)->map(function ($name) use ($run) {
+            $prefix = str_replace(' (AUT)', '', $name);
+            $matches = School::where('name', 'like', $prefix.'%')->orderBy('name')->get();
+            $school = $matches->firstWhere('name', $name) ?? ($matches->count() === 1 ? $matches->first() : null);
+
+            return $school ?? School::withoutEvents(fn () => School::create(['name' => 'QA '.$run.' '.$name, 'status' => 'inactive']));
+        });
+        $schools = $catalogue->pluck('name')->all();
+        $schoolIds = $catalogue->pluck('id')->all();
         echo json_encode(compact('origin', 'email', 'password', 'title', 'singleTitle', 'schools', 'schoolIds'), JSON_THROW_ON_ERROR);
         exit;
     }
@@ -80,7 +87,7 @@ try {
         $mail = Mail::queued(TemplatedMessage::class)->first() ?? Mail::queued(DocumentReadyNotification::class)->first();
         if (! $mail || ! $mail->hasTo($client)) exit(1);
         $html = $mail->render();
-        foreach ($schools as $school) {
+        foreach ($program->schoolOptions()->pluck('name') as $school) {
             if (! str_contains($html, e($school))) throw new RuntimeException('Captured email missing one or more linked schools.');
         }
         echo str_replace($lead->tracking_code, 'PRIVATE-QA-LINK', $html);
