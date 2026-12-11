@@ -27,7 +27,7 @@ class DocumentReadyNotification extends Mailable implements ShouldQueue
     public string $nounTitle; // "Proposal"  | "Agreement"
     public bool $documentOnly = false;
 
-    public function __construct(public Lead $lead, string $kind = 'agreement', ?string $documentUrl = null, public array $agreementFiles = [], public array $proposalOptions = [])
+    public function __construct(public Lead $lead, string $kind = 'agreement', ?string $documentUrl = null, public array $agreementFiles = [])
     {
         $kind             = in_array($kind, ['proposal', 'agreement'], true) ? $kind : 'agreement';
         $this->trackUrl   = $documentUrl ?? rtrim(config('app.url'), '/') . '/track/' . $lead->tracking_code;
@@ -59,7 +59,6 @@ class DocumentReadyNotification extends Mailable implements ShouldQueue
                 'noun'      => $this->noun,
                 'nounTitle' => $this->nounTitle,
                 'documentOnly' => $this->documentOnly,
-                'proposalOptions' => $this->proposalOptions,
             ],
         );
     }

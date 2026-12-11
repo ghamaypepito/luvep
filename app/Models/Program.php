@@ -129,30 +129,6 @@ class Program extends Model
         return $options->values();
     }
 
-    public function proposalSchoolOptions(array $overrides = []): Collection
-    {
-        $options = $this->schoolOptions();
-        if ($options->count() > 1) {
-            return $options;
-        }
-
-        $name = $overrides['school'] ?? $options->first()['name'] ?? null;
-        if (blank($name)) {
-            return $options;
-        }
-
-        $school = $options->first() ?? ['id' => null, 'location' => $this->location, 'specialization' => $this->specialization];
-        $school['name'] = $name;
-        $school['tuition_fee'] = $overrides['fee'] ?? $school['tuition_fee'] ?? $this->tuition_fee;
-        $school['intake_months'] = $overrides['intake'] ?? $school['intake_months'] ?? $this->intake_months;
-        if (isset($overrides['fee'])) {
-            $school['tuition_fees'] = [];
-            $school['tuition_fee_notes'] = null;
-        }
-
-        return collect([$school]);
-    }
-
     /**
      * The full program payload the ProgramDetailsModal renders (tracker + staff
      * lead profile share this so the modal shows identical info everywhere).
@@ -162,7 +138,6 @@ class Program extends Model
         return [
             'id' => $this->id,
             'title' => $this->title,
-            'school_offerings' => $this->schoolOptions()->all(),
             'institution' => $this->institution ?: optional($this->school)->name,
             'location' => $this->location,
             'level' => $this->level,

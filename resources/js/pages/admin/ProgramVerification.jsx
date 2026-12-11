@@ -1,10 +1,9 @@
 import { useMemo, useState, useEffect, useRef } from "react";
 import { Head, Link, router } from "@inertiajs/react";
-import SchoolOfferings from "../../components/programs/SchoolOfferings";
 import {
     BadgeCheck, CheckCircle2, ShieldCheck, GraduationCap, Mail, Clock, Loader2,
     ExternalLink, Search, X, Check, Plus, School, CalendarDays, Send,
-    Trash2, ArrowLeftRight, DollarSign, AlertCircle, ChevronRight, Flag,
+    Trash2, ArrowLeftRight, AlertCircle, ChevronRight, Flag,
 } from "lucide-react";
 
 // ── Program Verification ────────────────────────────────────────────────────
@@ -12,11 +11,6 @@ import {
 // pick a proposal on the left, confirm each program's fee / school / intake and
 // verify it, run the pre-approval checks, then approve — with or without the
 // client email. Only on approval does the shortlist reach the client's tracker.
-
-const money = (n) => {
-    const v = Number(n);
-    return Number.isFinite(v) && v > 0 ? v.toLocaleString("en-NZ", { maximumFractionDigits: 0 }) : "—";
-};
 
 const timeAgo = (iso) => {
     if (!iso) return "";
@@ -394,7 +388,16 @@ function ProgramRow({ row, leadId, flaggedForChange, onStatus, onSchool, onNote,
                     )}
                 </div>
                 <div className="mt-1 text-[12px] text-gray-500">
-                    {row.schools?.length > 1 ? <SchoolOfferings schools={row.schools} /> : editingSchool ? (
+                    {row.schools?.length > 1 ? (
+                        <ul className="space-y-1">
+                            {row.schools.map(school => (
+                                <li key={school.id ?? school.name} className="flex items-start gap-1">
+                                    <School size={11} className="mt-0.5 shrink-0 text-gray-400" />
+                                    {school.name}
+                                </li>
+                            ))}
+                        </ul>
+                    ) : editingSchool ? (
                         <select autoFocus defaultValue={row.school || ""} onChange={(e) => { onSchool(e.target.value); setEditingSchool(false); }} onBlur={() => setEditingSchool(false)}
                             className="px-2 py-1 border border-gray-200 rounded-md text-[12px] bg-white focus:outline-none focus:border-gray-900">
                             <option value="">—</option>
@@ -488,12 +491,16 @@ function PreviewTab({ p }) {
                             <GraduationCap size={13} className="text-gray-400" />
                             <span className="text-[14px] font-semibold text-gray-900">{row.title}</span>
                         </div>
-                        {row.schools?.length ? <div className="mt-2 text-xs text-gray-800"><SchoolOfferings schools={row.schools} /></div> : (
-                        <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-gray-600">
-                            {row.school && <span className="inline-flex items-center gap-1"><School size={11} className="text-gray-400" /> {row.school}</span>}
-                            {row.intake && <span className="inline-flex items-center gap-1"><CalendarDays size={11} className="text-gray-400" /> {row.intake}</span>}
-                            {row.fee > 0 && <span className="inline-flex items-center gap-1"><DollarSign size={11} className="text-gray-400" /> NZD {money(row.fee)}</span>}
-                        </div>)}
+                        <ul className="mt-1.5 space-y-1 text-[11px] text-gray-600">
+                            {(row.schools?.length > 1 ? row.schools : [{ name: row.school, intake_months: row.intake }])
+                                .filter(school => school.name || school.intake_months)
+                                .map(school => (
+                                    <li key={school.id ?? school.name ?? school.intake_months} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                        {school.name && <span className="inline-flex items-center gap-1"><School size={11} className="text-gray-400" />{school.name}</span>}
+                                        {school.intake_months && <span className="inline-flex items-center gap-1"><CalendarDays size={11} className="text-gray-400" />{school.intake_months}</span>}
+                                    </li>
+                                ))}
+                        </ul>
                         {row.reason && <p className="mt-2 text-[12px] text-emerald-900 bg-emerald-50/70 border border-emerald-100 rounded-lg px-3 py-2">{row.reason}</p>}
                     </div>
                 ))}

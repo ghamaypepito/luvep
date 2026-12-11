@@ -1244,6 +1244,22 @@ function DocumentRowActions({ doc, lead, onNotify, onEdit, pending = false }) {
 // ── Program picker — replaces the PDF preview on the left of the New
 //    modal when Proposal type is selected. Cap is enforced in the parent
 //    (togglePicked drops the oldest pick to make room for a fourth). ───
+function PickerSchoolLocations({ program, className }) {
+    if (!program.schools?.length) {
+        return program.location && <p className={'mt-1 text-[11px] ' + className}>{program.location}</p>;
+    }
+
+    return (
+        <ul className={'mt-1 space-y-0.5 text-[11px] ' + className}>
+            {program.schools.map((school) => (
+                <li key={school.id ?? school.name}>
+                    {school.name}{school.location && <> – {school.location}</>}
+                </li>
+            ))}
+        </ul>
+    );
+}
+
 function ProgramPicker({ allPrograms = [], programs, search, setSearch, pickedIds, togglePicked, max, reasons = {}, setReason }) {
     const pickedSet = new Set(pickedIds);
     // Look up picked-program details from the FULL catalogue so the
@@ -1298,6 +1314,7 @@ function ProgramPicker({ allPrograms = [], programs, search, setSearch, pickedId
                                                 <X size={12} />
                                             </button>
                                         </div>
+                                        {p && <PickerSchoolLocations program={p} className="text-gray-600" />}
                                         <textarea
                                             rows={2}
                                             value={reasons[id] ?? ''}
@@ -1354,15 +1371,7 @@ function ProgramPicker({ allPrograms = [], programs, search, setSearch, pickedId
                                         )}
                                     </div>
                                     <p className="text-sm font-semibold truncate">{p.title}</p>
-                                    {p.school && (
-                                        <p className={`text-[11px] font-medium truncate ${picked ? 'text-gray-200' : 'text-gray-600'}`} title={p.school}>
-                                            {p.school}
-                                        </p>
-                                    )}
-                                    <div className={`flex items-center gap-2 mt-1 text-[11px] ${picked ? 'text-gray-300' : 'text-gray-500'}`}>
-                                        {p.location && <span>{p.location}</span>}
-                                        {p.price_text && <span>· {p.price_text}</span>}
-                                    </div>
+                                    <PickerSchoolLocations program={p} className={picked ? 'text-gray-200' : 'text-gray-600'} />
                                 </div>
                                 {picked && (
                                     <Check size={14} className="text-white mt-1 shrink-0" />
@@ -2052,8 +2061,8 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
         if (! q) return programs;
         return programs.filter((p) =>
             (p.title || '').toLowerCase().includes(q)
-            || (p.school || '').toLowerCase().includes(q)
             || (p.location || '').toLowerCase().includes(q)
+            || p.schools?.some((school) => [school.name, school.location].some((value) => value?.toLowerCase().includes(q)))
             || String(p.level ?? '').includes(q)
         );
     }, [programs, programSearch]);
