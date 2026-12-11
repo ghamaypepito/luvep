@@ -864,7 +864,7 @@ class SalesController extends Controller
             // Tab: Proposals — leads with a program shortlist saved. Each
             // row exposes the picked programs (id + title) so the frontend
             // can render badges without a second lookup.
-            $programCatalog = Program::with('school:id,name')->orderBy('title')
+            $programCatalog = Program::with('school:id,name')->withAdditionalSchools()->orderBy('title')
                 ->get(['id', 'title', 'level', 'category', 'price_text', 'location', 'industry', 'school_id', 'institution']);
             $programMap = $programCatalog->keyBy('id');
 
@@ -1122,6 +1122,11 @@ class SalesController extends Controller
                     'location' => $p->location,
                     'industry' => $p->industry,
                     'school' => $p->school?->name ?: ($p->institution ?: null),
+                    'schools' => $p->schoolOptions()->map(fn (array $school) => [
+                        'id' => $school['id'],
+                        'name' => $school['name'],
+                        'location' => $school['location'],
+                    ])->all(),
                 ])->values(),
             ]);
         } catch (\Throwable $e) {

@@ -21,10 +21,12 @@ class ProgramController extends Controller
             'institution' => 'nullable|string|max:255',
             'school_id' => 'nullable|integer|exists:schools,id',
             'school_offerings' => 'sometimes|array|list|max:50',
-            'school_offerings.*' => 'required|array:school_id,tuition_fee,intake_months',
+            'school_offerings.*' => 'required|array:school_id,tuition_fee,intake_months,location,specialization',
             'school_offerings.*.school_id' => 'required|integer|distinct|exists:schools,id',
             'school_offerings.*.tuition_fee' => 'nullable|numeric|min:0|max:9999999999.99|decimal:0,2',
             'school_offerings.*.intake_months' => 'nullable|string|max:255',
+            'school_offerings.*.location' => 'nullable|string|max:255',
+            'school_offerings.*.specialization' => 'nullable|string|max:3000',
             'location' => 'nullable|string|max:255',
             'level' => 'required|integer|min:1|max:10',
             'category' => 'required|in:certificate,diplomas,bachelors,masters',
@@ -97,10 +99,11 @@ class ProgramController extends Controller
     private function offeringPivot(int|string|null $primarySchool, array $offerings): array
     {
         if ($offerings && ! $primarySchool) {
-            throw ValidationException::withMessages(['school_id' => 'Choose a primary school before adding other schools.']);
+            throw ValidationException::withMessages(['school_id' => 'Choose a school for the first offering.']);
         }
 
         $pivot = [];
+        $hasDetails = Program::schoolOfferingDetailsInstalled();
         foreach ($offerings as $position => $offering) {
             $id = (int) $offering['school_id'];
             if ($id === (int) $primarySchool || isset($pivot[$id])) {
@@ -111,6 +114,16 @@ class ProgramController extends Controller
                 'intake_months' => $offering['intake_months'] ?? null,
                 'position' => $position,
             ];
+            foreach (['location', 'specialization'] as $field) {
+                if (! array_key_exists($field, $offering)) {
+                    continue;
+                }
+                if ($hasDetails) {
+                    $pivot[$id][$field] = $offering[$field];
+                } elseif (filled($offering[$field])) {
+                    throw ValidationException::withMessages(['school_offerings' => 'School details are temporarily unavailable. Retry after deployment.']);
+                }
+            }
         }
 
         return $pivot;
@@ -167,7 +180,9 @@ class ProgramController extends Controller
                 $this->lockSchools($ids, $ids);
                 $program = Program::create($validated);
                 if ($pivot) {
-                    $program->additionalSchools()->attach($pivot);
+                    foreach ($pivot as $schoolId => $fields) {
+                        $program->additionalSchools()->attach($schoolId, $fields);
+                    }
                 }
             });
         } catch (\Throwable $error) {
@@ -211,7 +226,7 @@ class ProgramController extends Controller
                 };
                 $guardHistory();
                 if ($movingSchool && $pivot === null && Program::schoolOfferingsInstalled() && $locked->additionalSchools()->when($primary, fn ($schools) => $schools->whereKey($primary))->exists()) {
-                    throw ValidationException::withMessages(['school_id' => 'This school is already an additional provider. Edit the school list together.']);
+                    throw ValidationException::withMessages(['school_id' => 'This school already offers the programme. Edit the school list together.']);
                 }
                 $previousImage = $locked->image;
                 // Only supplied fields are patched; omitted fields remain intact.

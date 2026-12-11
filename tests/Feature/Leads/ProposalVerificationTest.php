@@ -62,6 +62,57 @@ class ProposalVerificationTest extends TestCase
             ->assertInertia(fn ($pg) => $pg->where('proposal.programs.0.id', $p->id));
     }
 
+    public function test_proposal_picker_and_verification_show_each_school_and_keep_existing_email(): void
+    {
+        Mail::fake();
+        $admin = User::factory()->create(['role' => 'super_admin']);
+        $schools = collect(['Otago QA', 'Future Skills QA', 'AUT QA'])->map(fn ($name) => \App\Models\School::create(['name' => $name]));
+        $program = $this->program('Bachelor of Construction QA');
+        $program->update([
+            'school_id' => $schools[0]->id, 'tuition_fee' => 26900, 'location' => 'Dunedin QA',
+            'intake_months' => 'February', 'specialization' => 'Blueprinting QA',
+        ]);
+        $program->additionalSchools()->attach([
+            $schools[1]->id => ['position' => 0, 'tuition_fee' => 24890, 'location' => 'South QA',
+                'intake_months' => 'April', 'specialization' => 'Building QA'],
+            $schools[2]->id => ['position' => 1, 'tuition_fee' => 49860, 'location' => 'City QA',
+                'intake_months' => 'July', 'specialization' => null],
+        ]);
+        $single = $this->program('Single provider QA');
+        $single->update(['school_id' => $schools[0]->id, 'intake_months' => 'February']);
+        $lead = Lead::create([
+            'first_name' => 'Synthetic', 'last_name' => 'Applicant', 'email' => 'school-qa@example.test',
+            'tracking_code' => 'BY8A4D-QA', 'proposed_program_ids' => [$program->id, $single->id],
+            'proposal_review' => ['status' => 'pending'],
+            'proposed_program_meta' => [$program->id => ['school' => 'Old proposal override', 'intake' => 'June', 'fee' => 10]],
+        ]);
+
+        $this->actingAs($admin)->get('/admin/leads/proposals-agreements')->assertOk()
+            ->assertInertia(fn ($page) => $page->where('programs.0.title', $program->title)
+                ->has('programs.0.schools', 3)
+                ->where('programs.0.schools.0.location', 'Dunedin QA')
+                ->where('programs.0.schools.1.location', 'South QA')
+                ->where('programs.0.schools.2.location', 'City QA')
+                ->missing('programs.0.schools.0.tuition_fee')
+                ->has('programs.1.schools', 1));
+        $this->get('/program-verification?lead_id='.$lead->id)->assertOk()
+            ->assertInertia(fn ($page) => $page->has('proposals.0.programs.0.schools', 3)
+                ->where('proposals.0.programs.0.schools.0.name', 'Otago QA')
+                ->where('proposals.0.programs.0.schools.0.intake_months', 'February')
+                ->where('proposals.0.programs.0.schools.1.intake_months', 'April')
+                ->where('proposals.0.programs.0.schools.2.intake_months', 'July')
+                ->missing('proposals.0.programs.0.schools.0.tuition_fee')
+                ->has('proposals.0.programs.1.schools', 1));
+        $this->get('/track/BY8A4D-QA')->assertInertia(fn ($page) => $page->where('proposal', null));
+        $this->post('/program-verification/'.$lead->id.'/approve', ['verify_all' => true, 'send_email' => true])->assertRedirect();
+        $this->assertSame('approved', $lead->refresh()->proposalStatus());
+
+        Mail::assertQueued(\App\Mail\DocumentReadyNotification::class, function ($mail) {
+            return $mail->hasTo('school-qa@example.test')
+                && ! str_contains($mail->render(), 'Future Skills QA');
+        });
+    }
+
     public function test_dinah_can_edit_the_shortlist(): void
     {
         $dinah = User::factory()->create(['role' => 'education', 'module_permissions' => ['program_verification']]);

@@ -42,8 +42,23 @@ const click = async (el) => { assert.ok(el, 'Expected button to exist'); await a
 const dialog = () => document.querySelector('dialog[open], [role="dialog"]');
 
 (async () => {
+    await render({ ...proposal, programs_count: 3, programs: [
+        { id: 1, title: "Bachelor of Construction", schools: [
+            { id: 1, name: "Otago Polytechnic", intake_months: "Feb, July" },
+            { id: 2, name: "Future Skills Academy", intake_months: "April / October; JUL." },
+            { id: 3, name: "AUT", intake_months: "September\nNovember 5, 2027; 12/03/2028" },
+        ] },
+        { id: 2, title: "Single-school programme", intake: "March", schools: [{ id: 1, name: "Otago Polytechnic" }] },
+        { id: 3, title: "Awaiting intake dates", schools: [{ id: 1, name: "Otago Polytechnic" }, { id: 3, name: "AUT", intake_months: "" }] },
+    ] });
+    const intakeRows = [...document.querySelectorAll("tbody tr")];
+    assert.equal(intakeRows[0].cells[1].textContent, "February, April, July, September, October, November 5, 2027, 12/03/2028");
+    assert.match(intakeRows[0].cells[0].textContent, /Otago Polytechnic.*Future Skills Academy.*AUT/);
+    assert.equal(intakeRows[1].cells[1].textContent, "March");
+    assert.equal(intakeRows[2].cells[1].textContent, "—");
+
     await render();
-    await click(button('Verify & approve all'));
+    await click(button("Verify & approve all"));
     assert.equal(requests.length, 0, 'Opening confirmation must not approve or email the proposal');
     assert.ok(dialog(), 'Confirmation is visible before approval');
     assert.match(dialog().textContent, /student@example\.test/);

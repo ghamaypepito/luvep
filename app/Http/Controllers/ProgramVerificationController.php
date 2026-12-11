@@ -46,8 +46,7 @@ class ProgramVerificationController extends Controller
         // Resolve every program + staff name referenced, in two queries.
         $allIds = $leads->flatMap(fn ($l) => is_array($l->proposed_program_ids) ? $l->proposed_program_ids : [])
             ->map(fn ($x) => (int) $x)->unique()->values();
-        $programs = Program::whereIn('id', $allIds)
-            ->with('school:id,name')
+        $programs = Program::with('school:id,name')->withAdditionalSchools()->whereIn('id', $allIds)
             ->get([
                 'id', 'school_id', 'title', 'level', 'category', 'location', 'institution',
                 'price_text', 'tuition_fee', 'tuition_fees', 'intake_months',
@@ -83,6 +82,11 @@ class ProgramVerificationController extends Controller
                         'title' => $p->title,
                         'level' => $p->level,
                         'category' => $p->category,
+                        'schools' => $p->schoolOptions()->map(fn (array $school) => [
+                            'id' => $school['id'],
+                            'name' => $school['name'],
+                            'intake_months' => $school['intake_months'],
+                        ])->all(),
                         'school' => $m['school'] ?? (optional($p->school)->name ?: $p->institution),
                         'intake' => $m['intake'] ?? $p->intake_months,
                         'fee' => $fee,

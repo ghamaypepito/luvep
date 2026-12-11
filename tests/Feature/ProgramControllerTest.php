@@ -224,8 +224,8 @@ class ProgramControllerTest extends TestCase
             'school_id' => $main->id,
             'tuition_fees' => [['label' => 'Year 1', 'amount' => 18900, 'notes' => 'Full-time']],
             'school_offerings' => json_encode([
-                ['school_id' => $second->id, 'tuition_fee' => '22300.50', 'intake_months' => 'April, October'],
-                ['school_id' => $third->id, 'tuition_fee' => null, 'intake_months' => null],
+                ['school_id' => $second->id, 'tuition_fee' => '22300.50', 'intake_months' => 'April, October', 'location' => 'South Campus', 'specialization' => 'Building methods'],
+                ['school_id' => $third->id, 'tuition_fee' => null, 'intake_months' => null, 'location' => 'City Campus', 'specialization' => null],
             ], JSON_THROW_ON_ERROR),
         ]);
         $this->post('/admin/programs', $payload)->assertRedirect()->assertSessionHasNoErrors();
@@ -235,6 +235,8 @@ class ProgramControllerTest extends TestCase
             ->where('programs.0.school_id', $main->id)
             ->where('programs.0.additional_schools.0.id', $second->id)
             ->where('programs.0.additional_schools.0.pivot.intake_months', 'April, October')
+            ->where('programs.0.additional_schools.0.pivot.location', 'South Campus')
+            ->where('programs.0.additional_schools.0.pivot.specialization', 'Building methods')
             ->where('programs.0.additional_schools.1.id', $third->id)->etc());
 
         $this->get('/programs-levels')->assertInertia(fn ($page) => $page
@@ -250,7 +252,12 @@ class ProgramControllerTest extends TestCase
             ->where('program.school_offerings.0.intake_months', 'February, July')
             ->where('program.school_offerings.1.name', $second->name)
             ->where('program.school_offerings.1.tuition_fee', fn ($fee) => (float) $fee === 22300.50)
-            ->where('program.school_offerings.1.intake_months', 'April, October')->etc());
+            ->where('program.school_offerings.1.intake_months', 'April, October')
+            ->where('program.school_offerings.1.location', 'South Campus')
+            ->where('program.school_offerings.1.specialization', 'Building methods')
+            ->where('program.school_offerings.2.location', 'City Campus')
+            ->where('program.school_offerings.2.specialization', null)
+            ->missing('program.school_offerings.0.primary')->etc());
 
         \App\Models\Setting::set(\App\Services\FeaturedEducationPrograms::SETTING, [$program->id], 'json');
         $this->get('/education-journey')->assertInertia(fn ($page) => $page
