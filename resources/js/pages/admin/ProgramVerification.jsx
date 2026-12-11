@@ -368,6 +368,32 @@ function Tab({ active, onClick, children }) {
     );
 }
 
+const intakeMonths = [
+    "January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December",
+];
+
+function combinedIntake(schools) {
+    const months = new Set();
+    const otherIntakes = new Map();
+
+    for (const { intake_months } of schools) {
+        // Keep dates like "September 12, 2027" and numeric dates intact.
+        for (const value of (intake_months ?? "").split(/,(?!\s*\d{4}\b)|[;\n]|(?<=[a-z])\s*\/\s*(?=[a-z])/i)) {
+            const intake = value.trim();
+            if (!intake) continue;
+
+            const key = intake.toLowerCase();
+            const name = key.replace(/\.$/, "");
+            const month = intakeMonths.find((item) => item.toLowerCase() === name || item.slice(0, 3).toLowerCase() === name);
+            if (month) months.add(month);
+            else if (!otherIntakes.has(key)) otherIntakes.set(key, intake);
+        }
+    }
+
+    return [...intakeMonths.filter((month) => months.has(month)), ...otherIntakes.values()].join(", ");
+}
+
 function ProgramRow({ row, leadId, flaggedForChange, onStatus, onSchool, onNote, onRemove, removable, schools, busy }) {
     const [editingSchool, setEditingSchool] = useState(false);
     const verified = row.p_status === "verified";
@@ -412,11 +438,7 @@ function ProgramRow({ row, leadId, flaggedForChange, onStatus, onSchool, onNote,
                 </div>
             </td>
             <td className="py-3 px-3 text-[12px] text-gray-700">
-                {row.schools?.length > 1 ? (
-                    <ul className="space-y-1">
-                        {row.schools.map(school => <li key={school.id ?? school.name}>{school.name} · {school.intake_months || 'To be confirmed'}</li>)}
-                    </ul>
-                ) : row.intake || <span className="text-gray-300">—</span>}
+                {(row.schools?.length > 1 ? combinedIntake(row.schools) : row.intake) || <span className="text-gray-300">—</span>}
             </td>
             <td className="py-3 px-3 max-w-[300px]">
                 <ProgramNoteThread leadId={leadId} program={row} />
