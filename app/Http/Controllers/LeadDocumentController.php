@@ -1999,13 +1999,16 @@ class LeadDocumentController extends Controller
             // suggested programs. Falls back to the plain Mailable if the
             // template is missing/inactive or has no email channel.
             $templateKey = $kind === 'proposal' ? 'program_proposal' : 'consultancy_agreement';
-            $vars = $kind === 'proposal' ? $this->proposalProgramVars($lead) : $agreementContext;
+            $options = $kind === 'proposal' ? \App\Services\ProgramProposalOptions::forLead($lead) : null;
+            $vars = $options === null ? $agreementContext : $this->proposalProgramVars($options);
 
             $res = app(\App\Services\CommunicationService::class)
                 ->sendTemplated($templateKey, $lead, $vars);
 
             if (! $res['email']) {
-                Mail::to($lead->email)->send(new \App\Mail\DocumentReadyNotification($lead, $kind, $agreementContext['agreement_url'] ?? null));
+                Mail::to($lead->email)->send(new \App\Mail\DocumentReadyNotification(
+                    $lead, $kind, $agreementContext['agreement_url'] ?? null, proposalOptions: $options?->all() ?? [],
+                ));
             }
 
             // Start the post-proposal feedback drip (day 1/2/5) on an actual

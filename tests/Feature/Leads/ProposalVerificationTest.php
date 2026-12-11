@@ -76,7 +76,7 @@ class ProposalVerificationTest extends TestCase
             $schools[1]->id => ['position' => 0, 'tuition_fee' => 24890, 'location' => 'South QA',
                 'intake_months' => 'April', 'specialization' => 'Building QA'],
             $schools[2]->id => ['position' => 1, 'tuition_fee' => 49860, 'location' => 'City QA',
-                'intake_months' => 'July'],
+                'intake_months' => 'July', 'specialization' => null],
         ]);
         $single = $this->program('Single provider QA');
         $single->update(['school_id' => $schools[0]->id, 'intake_months' => 'February']);

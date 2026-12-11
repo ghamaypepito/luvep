@@ -180,7 +180,9 @@ class ProgramController extends Controller
                 $this->lockSchools($ids, $ids);
                 $program = Program::create($validated);
                 if ($pivot) {
-                    $program->additionalSchools()->attach($pivot);
+                    foreach ($pivot as $schoolId => $fields) {
+                        $program->additionalSchools()->attach($schoolId, $fields);
+                    }
                 }
             });
         } catch (\Throwable $error) {
