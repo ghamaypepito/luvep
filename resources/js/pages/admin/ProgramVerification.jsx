@@ -1,5 +1,6 @@
 import { useMemo, useState, useEffect, useRef } from "react";
 import { Head, Link, router } from "@inertiajs/react";
+import SchoolOfferings from "../../components/programs/SchoolOfferings";
 import {
     BadgeCheck, CheckCircle2, ShieldCheck, GraduationCap, Mail, Clock, Loader2,
     ExternalLink, Search, X, Check, Plus, School, CalendarDays, Send,
@@ -392,9 +393,8 @@ function ProgramRow({ row, leadId, flaggedForChange, onStatus, onSchool, onNote,
                         <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-rose-50 text-rose-600 border border-rose-200">Revise</span>
                     )}
                 </div>
-                {/* School — editable, shown under the programme name (merged column). */}
                 <div className="mt-1 text-[12px] text-gray-500">
-                    {editingSchool ? (
+                    {row.schools?.length > 1 ? <SchoolOfferings schools={row.schools} /> : editingSchool ? (
                         <select autoFocus defaultValue={row.school || ""} onChange={(e) => { onSchool(e.target.value); setEditingSchool(false); }} onBlur={() => setEditingSchool(false)}
                             className="px-2 py-1 border border-gray-200 rounded-md text-[12px] bg-white focus:outline-none focus:border-gray-900">
                             <option value="">—</option>
@@ -408,7 +408,13 @@ function ProgramRow({ row, leadId, flaggedForChange, onStatus, onSchool, onNote,
                     )}
                 </div>
             </td>
-            <td className="py-3 px-3 text-[12px] text-gray-700">{row.intake || <span className="text-gray-300">—</span>}</td>
+            <td className="py-3 px-3 text-[12px] text-gray-700">
+                {row.schools?.length > 1 ? (
+                    <ul className="space-y-1">
+                        {row.schools.map(school => <li key={school.id ?? school.name}>{school.name} · {school.intake_months || 'To be confirmed'}</li>)}
+                    </ul>
+                ) : row.intake || <span className="text-gray-300">—</span>}
+            </td>
             <td className="py-3 px-3 max-w-[300px]">
                 <ProgramNoteThread leadId={leadId} program={row} />
             </td>
@@ -482,11 +488,12 @@ function PreviewTab({ p }) {
                             <GraduationCap size={13} className="text-gray-400" />
                             <span className="text-[14px] font-semibold text-gray-900">{row.title}</span>
                         </div>
+                        {row.schools?.length ? <div className="mt-2 text-xs text-gray-800"><SchoolOfferings schools={row.schools} /></div> : (
                         <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-gray-600">
                             {row.school && <span className="inline-flex items-center gap-1"><School size={11} className="text-gray-400" /> {row.school}</span>}
                             {row.intake && <span className="inline-flex items-center gap-1"><CalendarDays size={11} className="text-gray-400" /> {row.intake}</span>}
                             {row.fee > 0 && <span className="inline-flex items-center gap-1"><DollarSign size={11} className="text-gray-400" /> NZD {money(row.fee)}</span>}
-                        </div>
+                        </div>)}
                         {row.reason && <p className="mt-2 text-[12px] text-emerald-900 bg-emerald-50/70 border border-emerald-100 rounded-lg px-3 py-2">{row.reason}</p>}
                     </div>
                 ))}

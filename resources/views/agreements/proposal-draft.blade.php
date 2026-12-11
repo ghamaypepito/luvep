@@ -30,13 +30,18 @@
     @foreach ($programs as $program)
         <section class="program">
             <h2>{{ $loop->iteration }}. {{ $program->title }}</h2>
-            <p>{{ $program->school?->name ?: ($program->institution ?: 'School to be confirmed') }}</p>
+            @php($offerings = $program->schoolOptions())
+            @forelse ($offerings as $school)
+                <p>{{ \App\Services\ProgramProposalOptions::describeSchool($school) }}</p>
+            @empty
+                <p>School to be confirmed</p>
+            @endforelse
             @if ($program->level)<p>Level {{ $program->level }}</p>@endif
-            @if ($program->intake_months)<p><strong>Intake:</strong> {{ $program->intake_months }}</p>@endif
+            @if ($offerings->isEmpty() && $program->intake_months)<p><strong>Intake:</strong> {{ $program->intake_months }}</p>@endif
             @if ($program->duration_months)<p><strong>Duration:</strong> {{ $program->duration_months }} months</p>@endif
-            @if ($program->price_text)
+            @if ($offerings->count() < 2 && $program->price_text)
                 <p><strong>Tuition:</strong> {{ $program->price_text }}</p>
-            @elseif ((float) $program->tuition_fee > 0)
+            @elseif ($offerings->isEmpty() && (float) $program->tuition_fee > 0)
                 <p><strong>Tuition:</strong> NZD {{ number_format((float) $program->tuition_fee, 2) }}</p>
             @endif
             @if (!empty($reasons[$program->id]))

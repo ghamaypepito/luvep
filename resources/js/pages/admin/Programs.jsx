@@ -293,11 +293,22 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
             ...blankProgram(),
             ...editing,
             school_id: editing.school_id ?? editing.school?.id ?? '',
-            school_offerings: (editing.additional_schools ?? []).map(school => ({
-                school_id: school.id,
-                tuition_fee: school.pivot.tuition_fee ?? '',
-                intake_months: school.pivot.intake_months ?? '',
-            })),
+            school_offerings: [
+                ...(editing.school_id ? [{
+                    school_id: editing.school_id,
+                    tuition_fee: editing.tuition_fee ?? (editing.tuition_fees?.length === 1 ? editing.tuition_fees[0]?.amount ?? '' : ''),
+                    intake_months: editing.intake_months ?? '',
+                    location: editing.location ?? '',
+                    specialization: editing.specialization ?? '',
+                }] : []),
+                ...(editing.additional_schools ?? []).map(school => ({
+                    school_id: school.id,
+                    tuition_fee: school.pivot.tuition_fee ?? '',
+                    intake_months: school.pivot.intake_months ?? '',
+                    location: school.pivot.location ?? '',
+                    specialization: school.pivot.specialization ?? '',
+                })),
+            ],
             image: null,
             fee_guide: editing.fee_guide && editing.fee_guide.length > 0
                 ? editing.fee_guide
@@ -310,13 +321,13 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
                     amount: r?.amount ?? '',
                     notes: r?.notes ?? '',
                 }))
-                : editing.tuition_fee
+                : !editing.school_id && editing.tuition_fee != null
                     ? [{ label: '', amount: editing.tuition_fee, notes: editing.tuition_fee_notes ?? '' }]
                     : [{ label: '', amount: '', notes: '' }],
         };
     };
 
-    const { data, setData, post, processing, errors, reset, clearErrors, transform } = useForm(buildInitial());
+    const { data, setData, post, processing, errors, reset, clearErrors, setError, transform } = useForm(buildInitial());
 
     useEffect(() => {
         if (open) {
@@ -330,13 +341,28 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
     transform((d) => {
         const out = { ...d };
         if (out.image === null && isEdit) delete out.image;
-        // Blank school picker → null so the `nullable|exists` rule passes.
-        out.school_id = out.school_id === '' || out.school_id === undefined ? null : out.school_id;
+        const [first, ...others] = d.school_offerings;
+        out.school_id = first?.school_id || null;
+        if (first) {
+            for (const field of ['tuition_fee', 'intake_months', 'location', 'specialization']) {
+                out[field] = first[field];
+            }
+        }
+        if (editing?.school_id && String(editing.school_id) !== String(out.school_id ?? '')) {
+            // Keep a previous school's fee schedule and legacy summary from
+            // being attributed to a different school.
+            out.tuition_fees = [];
+            out.tuition_fee_notes = null;
+            out.price_text = null;
+            out.institution = null;
+        }
         delete out.additional_schools;
-        out.school_offerings = JSON.stringify(d.school_offerings.map(row => ({
+        out.school_offerings = JSON.stringify(others.map(row => ({
             school_id: row.school_id || null,
             tuition_fee: row.tuition_fee === '' ? null : row.tuition_fee,
             intake_months: row.intake_months.trim() || null,
+            location: row.location.trim() || null,
+            specialization: row.specialization.trim() || null,
         })));
         out.fee_guide = (out.fee_guide || []).filter(r => r.region || r.fee);
         out.tuition_fees = (out.tuition_fees || [])
@@ -383,21 +409,28 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
     const removeTuitionRow = (idx) => setData('tuition_fees', (data.tuition_fees || []).filter((_, i) => i !== idx));
 
     const changeOffering = (index, field, value) => {
-        setData('school_offerings', data.school_offerings.map((row, i) => i === index ? { ...row, [field]: value } : row));
+        setData('school_offerings', data.school_offerings.map((row, i) => {
+            if (i !== index) return row;
+            if (field === 'school_id' && row.school_id && value !== String(row.school_id)) {
+                return { school_id: value, tuition_fee: '', intake_months: '', location: '', specialization: '' };
+            }
+            return { ...row, [field]: value };
+        }));
     };
-    const removePrimarySchool = () => {
-        const [next, ...remaining] = data.school_offerings;
-        setData({
-            ...data,
-            school_id: next.school_id,
-            intake_months: next.intake_months,
-            tuition_fee: next.tuition_fee,
-            tuition_fee_notes: '',
-            tuition_fees: [{ label: 'Tuition', amount: next.tuition_fee, notes: '' }],
-            school_offerings: remaining,
-        });
+    const addSchool = () => {
+        const useProgrammeDetails = !data.school_offerings.length && !editing?.school_id;
+        setData('school_offerings', [...data.school_offerings, {
+            school_id: '',
+            tuition_fee: useProgrammeDetails ? data.tuition_fee ?? '' : '',
+            intake_months: useProgrammeDetails ? data.intake_months ?? '' : '',
+            location: useProgrammeDetails ? data.location ?? '' : '',
+            specialization: useProgrammeDetails ? data.specialization ?? '' : '',
+        }]);
     };
-    const selectedSchools = new Set([data.school_id, ...data.school_offerings.map(row => row.school_id)].map(String));
+    const selectedSchools = new Set(data.school_offerings.map(row => String(row.school_id)));
+    const feeSchool = schools.find(school => String(school.id) === String(data.school_offerings[0]?.school_id));
+    const showFeeSchedule = !data.school_offerings.length || !editing?.school_id
+        || String(editing.school_id) === String(feeSchool?.id);
     const schoolOptions = selected => schools.map(school => (
         <option key={school.id} value={school.id} disabled={String(school.id) !== String(selected) && selectedSchools.has(String(school.id))}>
             {school.name}
@@ -405,6 +438,11 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
     ));
 
     const submit = () => {
+        if (data.school_offerings.some(row => !row.school_id)) {
+            setError('school_id', 'Choose a school for each row or remove the empty row.');
+            setStep(1);
+            return;
+        }
         const url = isEdit ? `${portalBase}/programs/${editing.id}` : `${portalBase}/programs`;
         post(url, {
             forceFormData: true,
@@ -492,67 +530,52 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
                             </div>
                             <fieldset className="space-y-3 rounded-xl border border-gray-200 p-4">
                                 <legend className="px-1 text-xs font-semibold text-gray-600">Schools</legend>
-                                <div className="space-y-3">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <label htmlFor="program-primary-school" className="text-xs font-semibold text-gray-600">Primary school</label>
-                                        {data.school_id && data.school_offerings[0]?.school_id && (
-                                            <button type="button" onClick={removePrimarySchool} className="text-xs font-semibold text-red-700">
-                                                Remove primary school
-                                            </button>
-                                        )}
-                                    </div>
-                                    <Select id="program-primary-school" value={data.school_id ?? ''} onChange={e => setField('school_id', e.target.value)}>
-                                        <option value="">— No school —</option>
-                                        {schoolOptions(data.school_id)}
-                                    </Select>
-                                    <div>
-                                        <label htmlFor="program-primary-intake" className="mb-1 block text-xs font-semibold text-gray-600">Primary intake</label>
-                                        <Input id="program-primary-intake" maxLength={255} value={data.intake_months ?? ''} onChange={e => setField('intake_months', e.target.value)} placeholder="February, July" />
-                                    </div>
-                                    <p className="text-xs text-gray-500">Set primary school tuition in Details &amp; Fees.</p>
-                                </div>
                                 {data.school_offerings.map((row, index) => (
-                                    <div key={index} className="space-y-2 rounded-lg border border-gray-200 p-3">
+                                    <div key={index} role="group" aria-label={'School ' + (index + 1)} className="space-y-2 rounded-lg border border-gray-200 p-3">
                                         <div className="flex items-center justify-between gap-2">
-                                            <label htmlFor={'program-school-' + index} className="text-xs font-semibold text-gray-600">Additional school {index + 1}</label>
-                                            <button
-                                                type="button"
-                                                onClick={() => setData('school_offerings', data.school_offerings.filter((_, i) => i !== index))}
-                                                className="text-xs font-semibold text-red-700"
-                                                aria-label={'Remove additional school ' + (index + 1)}
-                                            >
-                                                Remove
-                                            </button>
+                                            <label htmlFor={'program-school-' + index} className="text-xs font-semibold text-gray-600">School {index + 1}</label>
+                                            <button type="button" onClick={() => setData('school_offerings', data.school_offerings.filter((_, i) => i !== index))}
+                                                className="text-xs font-semibold text-red-700" aria-label={'Remove school ' + (index + 1)}>Remove</button>
                                         </div>
                                         <Select id={'program-school-' + index} value={row.school_id} onChange={e => changeOffering(index, 'school_id', e.target.value)}>
                                             <option value="">Select a school</option>
                                             {schoolOptions(row.school_id)}
                                         </Select>
-                                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                        <div className="grid gap-2 sm:grid-cols-2">
                                             <label className="text-xs font-semibold text-gray-600">
                                                 Tuition (NZD)
-                                                <Input aria-label={'Tuition for additional school ' + (index + 1)} className="mt-1" type="number" step="0.01" min="0" value={row.tuition_fee} onChange={e => changeOffering(index, 'tuition_fee', e.target.value)} />
+                                                <Input className="mt-1" type="number" step="0.01" min="0" value={row.tuition_fee} onChange={e => changeOffering(index, 'tuition_fee', e.target.value)} />
                                             </label>
                                             <label className="text-xs font-semibold text-gray-600">
                                                 Intake
-                                                <Input aria-label={'Intake for additional school ' + (index + 1)} className="mt-1" maxLength={255} value={row.intake_months} onChange={e => changeOffering(index, 'intake_months', e.target.value)} placeholder="March, September" />
+                                                <Input className="mt-1" maxLength={255} value={row.intake_months} onChange={e => changeOffering(index, 'intake_months', e.target.value)} placeholder="March, September" />
+                                            </label>
+                                            <label className="text-xs font-semibold text-gray-600">
+                                                Campus / location
+                                                <Input className="mt-1" maxLength={255} value={row.location} onChange={e => changeOffering(index, 'location', e.target.value)} />
+                                            </label>
+                                            <label className="text-xs font-semibold text-gray-600">
+                                                Specialization (optional)
+                                                <Input className="mt-1" maxLength={3000} value={row.specialization} onChange={e => changeOffering(index, 'specialization', e.target.value)} />
                                             </label>
                                         </div>
                                     </div>
                                 ))}
-                                <button
-                                    type="button"
-                                    onClick={() => setData('school_offerings', [...data.school_offerings, { school_id: '', tuition_fee: '', intake_months: '' }])}
-                                    className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50"
-                                >
+                                <button type="button" onClick={addSchool} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 px-3 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50">
                                     <Plus size={14} /> Add school
                                 </button>
                             </fieldset>
                             <div className="grid grid-cols-2 gap-4">
-                                <div>
-                                    <Label>Location</Label>
-                                    <Input value={data.location} onChange={e => setField('location', e.target.value)} placeholder="e.g. Auckland" />
-                                </div>
+                                {!data.school_offerings.length && <>
+                                    <div>
+                                        <Label>Location</Label>
+                                        <Input value={data.location} onChange={e => setField('location', e.target.value)} placeholder="e.g. Auckland" />
+                                    </div>
+                                    <label>
+                                        <Label>Intake</Label>
+                                        <Input maxLength={255} value={data.intake_months ?? ''} onChange={e => setField('intake_months', e.target.value)} />
+                                    </label>
+                                </>
                                 <div>
                                     <Label>Industry</Label>
                                     <Input value={data.industry} onChange={e => setField('industry', e.target.value)} placeholder="e.g. Healthcare, IT, Construction" />
@@ -643,11 +666,11 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
                                 <Label>Post Study</Label>
                                 <Textarea value={data.post_study} onChange={e => setField('post_study', e.target.value)} />
                             </div>
-                            <div>
+                            {!data.school_offerings.length && <div>
                                 <Label>Specialization <span className="text-gray-500 font-normal">(optional)</span></Label>
                                 <Textarea value={data.specialization} onChange={e => setField('specialization', e.target.value)} placeholder="e.g. Clinical practice across rehabilitation, acute care, and mental health." />
                                 <p className="text-[10px] text-gray-500 mt-1">Hidden on the public page when empty.</p>
-                            </div>
+                            </div>}
 
                             <div>
                                 <div className="flex items-center justify-between mb-1.5">
@@ -689,8 +712,8 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
                                 )}
                             </div>
 
-                            <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
-                                <Label>{data.school_id ? 'Primary School Tuition Fee' : 'Tuition Fee'}</Label>
+                            {showFeeSchedule && <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
+                                <Label>{feeSchool ? `Tuition breakdown for ${feeSchool.name}` : "Tuition Fee"}</Label>
                                 <div className="space-y-3 mt-2">
                                     {(data.tuition_fees || []).map((row, idx) => (
                                         <div
@@ -744,7 +767,7 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
                                     <Plus size={14} /> Add Tuition Row
                                 </button>
                                 <p className="text-[10px] text-gray-500 mt-2">Add one row per year/installment. Label (e.g. "Year 1"), amount in NZD, and an optional note shown in parentheses.</p>
-                            </div>
+                            </div>}
 
                             {/*
                             <div className="border border-gray-200 rounded-xl p-4 bg-gray-50/50">
@@ -887,7 +910,8 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
         const matchesSearch = !search ||
             p.title?.toLowerCase().includes(search.toLowerCase()) ||
             p.institution?.toLowerCase().includes(search.toLowerCase()) ||
-            p.school?.name?.toLowerCase().includes(search.toLowerCase());
+            p.school?.name?.toLowerCase().includes(search.toLowerCase()) ||
+            p.additional_schools?.some(school => school.name.toLowerCase().includes(search.toLowerCase()));
         const matchesStatus = statusFilter === 'All' || p.status === statusFilter.toLowerCase();
         const matchesCategory = categoryFilter === 'all' || p.category === categoryFilter;
         const matchesLevel = levelFilter === 'all' || String(p.level) === String(levelFilter);
@@ -1085,7 +1109,11 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
                                         </div>
                                     </td>
                                     <td className="px-6 py-4 text-sm text-gray-700">
-                                        {program.school?.name || program.institution || <span className="text-gray-300">—</span>}
+                                        {program.additional_schools?.length ? (
+                                            <ul className="space-y-1">
+                                                {[program.school, ...program.additional_schools].filter(Boolean).map(school => <li key={school.id}>{school.name}</li>)}
+                                            </ul>
+                                        ) : program.school?.name || program.institution || <span className="text-gray-300">—</span>}
                                     </td>
                                     <td className="px-6 py-4 text-sm text-gray-700 capitalize">{CATEGORY_LABELS[program.category] || program.category}</td>
                                     <td className="px-6 py-4 text-sm text-gray-700">{program.location || '—'}</td>

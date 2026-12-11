@@ -1,5 +1,6 @@
 import { hasProgramCost } from '@/utils/programCosts.mjs';
 import React, { useEffect, useState } from 'react';
+import SchoolOfferings from '../programs/SchoolOfferings';
 import {
     X, MapPin, Clock, Award, GraduationCap, BookOpen, Building2, TrendingUp, Loader2,
 } from 'lucide-react';
@@ -192,7 +193,9 @@ function Body({ program: p }) {
                     </Section>
                 )}
 
-                {p.specialization && String(p.specialization).trim() && (
+                {p.school_offerings?.length > 0 && <Section title="Schools"><SchoolOfferings schools={p.school_offerings} /></Section>}
+
+                {!p.school_offerings?.length && p.specialization && String(p.specialization).trim() && (
                     <Section title="Specialization">
                         <p className="whitespace-pre-line">{p.specialization}</p>
                     </Section>
@@ -202,9 +205,9 @@ function Body({ program: p }) {
                     <Section title="Other benefits">{renderSections(p.other_benefits, '', 'marker:text-gray-400')}</Section>
                 )}
 
-                {(tuitionRows.length > 0 || costs.length > 0) && (
+                {(((!p.school_offerings?.length || p.school_offerings.length === 1) && tuitionRows.length > 0) || costs.length > 0) && (
                     <Section title="Fee guide">
-                        {tuitionRows.length > 0 && (
+                        {(p.school_offerings?.length ?? 0) < 2 && tuitionRows.length > 0 && (
                             <div className="rounded-xl border border-gray-200 overflow-hidden mb-3">
                                 <div className="flex items-center justify-between px-3.5 py-2 bg-gray-50 border-b border-gray-200">
                                     <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Tuition</span>

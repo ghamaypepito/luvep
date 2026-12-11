@@ -552,6 +552,7 @@ class AgreementGenerator
             'preferred_intake' => $lead->preferred_intake,
             'preferred_city_of_study' => $lead->preferred_city_of_study,
             'target_institution' => $lead->target_institution,
+            'programme_options' => ProgramProposalOptions::forLead($lead),
             'generated_at' => $today,
             'generated_at_formatted' => $dateLine,
         ];

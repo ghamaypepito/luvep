@@ -1646,7 +1646,7 @@ class LeadDocumentController extends Controller
                 'reasons' => ['sometimes', 'array', 'max:5'],
                 'reasons.*' => ['nullable', 'string', 'max:1000'],
             ]);
-            $programs = \App\Models\Program::with('school')->whereIn('id', $data['program_ids'])->get()->keyBy('id');
+            $programs = \App\Services\ProgramProposalOptions::query()->whereIn('id', $data['program_ids'])->get()->keyBy('id');
 
             return $this->draftPdfResponse($lead, $type, 'agreements.proposal-draft', [
                 'lead' => $lead,
@@ -2063,11 +2063,12 @@ class LeadDocumentController extends Controller
             return true;
         }
 
+        $options = \App\Services\ProgramProposalOptions::forLead($lead);
         $res = app(\App\Services\CommunicationService::class)
-            ->sendTemplated('program_proposal', $lead, $this->proposalProgramVars($lead));
+            ->sendTemplated('program_proposal', $lead, $this->proposalProgramVars($options));
 
         if (! ($res['email'] ?? null)) {
-            Mail::to($lead->email)->send(new \App\Mail\DocumentReadyNotification($lead, 'proposal'));
+            Mail::to($lead->email)->send(new \App\Mail\DocumentReadyNotification($lead, 'proposal', proposalOptions: $options->all()));
         }
 
         return true;
@@ -2104,13 +2105,8 @@ class LeadDocumentController extends Controller
         return true;
     }
 
-    private function proposalProgramVars(Lead $lead): array
+    private function proposalProgramVars(\Illuminate\Support\Collection $options): array
     {
-        $ids = is_array($lead->proposed_program_ids) ? $lead->proposed_program_ids : [];
-
-        $lines = \App\Models\Program::whereIn('id', $ids)
-            ->get(['id', 'title', 'level', 'price_text'])
-            ->keyBy('id');
 
         $vars = [
             'program_1' => '', 'program_2' => '', 'program_3' => '',
@@ -2119,24 +2115,19 @@ class LeadDocumentController extends Controller
         $optionsHtml = '';
 
         $slot = 1;
-        foreach ($ids as $pid) {
-            if ($slot > 5) {
-                break;
-            }
-            $p = $lines->get($pid);
-            if (! $p) {
-                continue;
-            }
-
+        foreach ($options->take(5) as $option) {
             $parts = array_filter([
-                $p->title,
-                $p->level ? "Level {$p->level}" : null,
-                $p->price_text ?: null,
+                $option['title'],
+                $option['level'] ? "Level {$option['level']}" : null,
+                count($option['schools']) < 2 ? $option['price_text'] : null,
             ]);
             $text = implode(' · ', $parts);
-            $vars['program_'.$slot] = $text;
-            // Escape the dynamic text; the surrounding markup is ours.
+            $schools = array_map(\App\Services\ProgramProposalOptions::describeSchool(...), $option['schools']);
+            $vars['program_'.$slot] = $text.($schools ? ' — '.implode(' / ', $schools) : '');
             $optionsHtml .= '<p style="margin:4px 0;"><strong>Option '.$slot.':</strong> '.e($text).'</p>';
+            foreach ($schools as $school) {
+                $optionsHtml .= '<p style="margin:4px 0 4px 16px;">'.e($school).'</p>';
+            }
             $slot++;
         }
 
