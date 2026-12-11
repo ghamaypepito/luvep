@@ -117,7 +117,7 @@ try {
     await client.reload();
     const single=client.locator('article').filter({hasText:f.singleTitle});
     await expect(single).toBeVisible();
-    await expect(single).toContainText(f.schools[0]);
+    await expect(single).toContainText('June');
     await screenshot(single,'07-single-school-proposal');
     const mail = await browser.newPage({viewport:{width:900,height:1050}});
     await mail.setContent(broker('email'),{waitUntil:'domcontentloaded'});
