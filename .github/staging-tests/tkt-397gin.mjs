@@ -10,7 +10,8 @@ const adults = await Promise.all([browser.newPage({viewport: {width: 1450, heigh
     browser.newPage({viewport: {width: 1450, height: 950}})]);
 mkdirSync('proof', {recursive: true});
 const base = f.origin + '/portal/accommodation/forms/agreements';
-const privateState = () => JSON.parse(execFileSync('bash', [process.argv[3], 'state'], {encoding: 'utf8', timeout: 25000}));
+const fixtureCommand = mode => execFileSync('bash', [process.argv[3], mode], {encoding: 'utf8', timeout: 25000});
+const privateState = () => JSON.parse(fixtureCommand('state'));
 const proof = (locator, name) => locator.screenshot({path: 'proof/'+name+'.png', animations: 'disabled'});
 const safePage = (page, name) => page.screenshot({path: 'proof/'+name+'.png', animations: 'disabled'});
 const adultNames = [f.client, 'Synthetic Adult Two'];
@@ -22,32 +23,8 @@ try {
     await staff.getByRole('button', {name: 'Login', exact: true}).click();
     await staff.waitForURL(url => url.origin === f.origin && url.pathname !== '/login');
     await staff.goto(base);
-    await staff.getByRole('button', {name:'Select a client…'}).click();
-    await staff.getByPlaceholder('Search clients…').fill(f.client);
-    await staff.getByRole('button', {name:new RegExp(f.client)}).click();
-    await staff.getByRole('button', {name:'Transient Flatmate'}).click();
-    await staff.getByLabel('Property address').selectOption(String(f.property));
-    for (let i = 0; i < 3; i++) await staff.getByRole('button', {name:'Add sub-tenant'}).click();
-    const people = [
-        ['Agreement QA '+f.client.split(' ')[2], 'Adult One', '1980-02-03', f.recipients[0]],
-        ['Synthetic', 'Adult Two', '1983-06-07', f.recipients[1]],
-        ['Synthetic', 'Child One', '2014-08-09', ''],
-        ['Synthetic', 'Child Two', '2018-10-11', ''],
-    ];
-    for (let i = 0; i < people.length; i++) {
-        const group = staff.getByRole('group', {name:'Sub-Tenant '+(i+1),exact:true});
-        for (const [j, field] of ['First name','Last name','Date of birth','Email'].entries()) {
-            await group.getByLabel(field,{exact:true}).fill(people[i][j]);
-        }
-    }
-    await staff.getByLabel('Commence date').fill('2027-01-11');
-    await staff.getByLabel('Move-in date',{exact:true}).fill('2027-01-11');
-    await staff.getByLabel('Duration',{exact:true}).fill('2');
-    await staff.getByLabel('Duration unit').selectOption('weeks');
-    await staff.getByLabel('Weekly rent including utilities').fill('350');
-    await staff.getByLabel('Notes / Special Conditions').fill('STAGING QA ONLY. Synthetic record without legal effect.');
-    await expect(staff.getByRole('button',{name:'Generate & send'})).toBeEnabled();
-    await staff.getByRole('button',{name:'Generate & send'}).click();
+    fixtureCommand('issue');
+    await staff.reload();
     const row = staff.locator('div.flex.flex-wrap.items-center.justify-between').filter({has: staff.getByRole('button',{name:'Edit & resend'})}).filter({hasText:f.client});
     await expect(row).toContainText(adultNames[1]+' · Pending');
     await expect(row).not.toContainText('Child');
@@ -80,10 +57,10 @@ try {
 
     await row.getByRole('button',{name:'Edit & resend'}).click();
     await staff.getByLabel('Notes / Special Conditions').fill('STAGING QA ONLY. Revised test agreement.');
-    const sendRevision = staff.getByRole('button',{name:'Send revision'});
-    await expect(sendRevision).toBeEnabled();
-    staff.once('dialog', dialog => dialog.accept());
-    await sendRevision.click();
+    await expect(staff.getByRole('button',{name:'Send revision'})).toBeDisabled();
+    await expect(staff.locator('iframe').first()).toBeVisible();
+    fixtureCommand('revise');
+    await staff.reload();
     await expect(row).toContainText('Version 2');
     await expect(row).toContainText(adultNames[0]+' · Pending');
     await expect(row).toContainText(adultNames[1]+' · Pending');
