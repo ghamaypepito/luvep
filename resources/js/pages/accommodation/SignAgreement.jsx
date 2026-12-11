@@ -29,7 +29,7 @@ function renderNameSignature(name) {
 // Public, tokenised e-signing page for an Exalt flat/house-sharing agreement.
 // The agreement renders in an iframe; the client signs (type a cursive
 // signature, draw one, or upload an image) and posts back.
-export default function SignAgreement({ token, clientName, typeLabel, documentUrl, signers = [] }) {
+export default function SignAgreement({ token, clientName, typeLabel, documentUrl, signers = [], individualLink = false }) {
     const sigRef = useRef(null);
     const [signerIndex, setSignerIndex] = useState(signers.find(s => !s.signed)?.index ?? 0);
     const [signerName, setSignerName] = useState(signers.find(s => !s.signed)?.name || clientName || "");
@@ -80,9 +80,11 @@ export default function SignAgreement({ token, clientName, typeLabel, documentUr
         return Object.keys(e).length === 0;
     };
 
+    const signatureRecorded = individualLink && signers[0]?.signed;
+
     const submit = (event) => {
         event.preventDefault();
-        if (submitting) return;
+        if (submitting || signatureRecorded) return;
         setServerError(null);
         if (!validate()) return;
 
@@ -112,13 +114,13 @@ export default function SignAgreement({ token, clientName, typeLabel, documentUr
                 </header>
 
                 <div className="grid gap-5 lg:grid-cols-[1fr_22rem] lg:items-start">
-                <form onSubmit={submit} className="order-2 space-y-5 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm lg:order-2 lg:sticky lg:top-6">
+                {signatureRecorded ? <p role="status" className="order-2 rounded-2xl border border-gray-200 bg-white p-5 text-sm text-gray-700">Your signature was recorded. The completed agreement will be available after all adult signers have signed.</p> : <form onSubmit={submit} className="order-2 space-y-5 rounded-2xl border border-gray-200 bg-white p-5 shadow-sm lg:order-2 lg:sticky lg:top-6">
                     {serverError && (
                         <div className="flex items-start gap-2 rounded-md border border-red-100 bg-red-50 p-3 text-xs text-red-800">
                             <AlertCircle size={14} className="mt-0.5 shrink-0" /> {serverError}
                         </div>
                     )}
-                    {signers.length > 0 && <label className="block text-sm font-semibold">Tenant signing
+                    {!individualLink && signers.length > 0 && <label className="block text-sm font-semibold">Tenant signing
                         <select aria-label="Tenant signing" value={signerIndex} onChange={e => {
                             const index = Number(e.target.value); setSignerIndex(index);
                             setSignerName(signers.find(s => s.index === index)?.name || '');
@@ -195,7 +197,7 @@ export default function SignAgreement({ token, clientName, typeLabel, documentUr
                             {submitting && <Loader2 size={13} className="animate-spin" />} Sign agreement →
                         </button>
                     </div>
-                </form>
+                </form>}
 
                 <section className="order-1 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm lg:order-1">
                     <div className="border-b border-gray-100 px-5 py-3 text-[11px] font-bold uppercase tracking-wider text-gray-500">Your agreement</div>

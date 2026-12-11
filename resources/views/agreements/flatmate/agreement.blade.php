@@ -273,7 +273,8 @@
     @endif
     @if(($data['workflow_version'] ?? null) === 2)
         <table class="sign">
-            @foreach($subtenants as $index => $person)
+            @foreach(($data['signer_indexes'] ?? array_keys($subtenants)) as $index)
+                @php $person = $subtenants[$index]; @endphp
                 @php $tenantSignature = $data['tenant_signatures'][$index] ?? null; @endphp
                 <tr><td>
                     @if($tenantSignature)

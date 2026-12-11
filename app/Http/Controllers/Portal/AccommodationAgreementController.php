@@ -9,15 +9,18 @@ use App\Models\EoiSubmission;
 use App\Models\TenantDocument;
 use App\Services\Accommodation\AgreementBuilder;
 use App\Services\Accommodation\AgreementEmail;
+use App\Services\Accommodation\AgreementSigners;
 use App\Services\Accommodation\AgreementTerms;
 use App\Services\OnboardingTransitionService;
 use App\Support\OnboardingPipeline;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Forms → Agreements module. Left pane = one client list merged from both
@@ -47,7 +50,11 @@ class AccommodationAgreementController extends Controller
             'type_label' => $a->typeLabel(),
             'client_name' => $a->client_name,
             'status' => $a->status,
-            'signing_url' => $a->archived_at ? null : $a->signingUrl(),
+            'signing_url' => $a->archived_at || $a->hasIndividualSigners() ? null : $a->signingUrl(),
+            'can_revise' => $canManage && $a->canRevise(),
+            'can_resend' => $canManage && ! $a->archived_at && ! $a->signed_at && $a->signing_token,
+            'signers' => $a->signerProgress(),
+            'version' => $a->data['revision'] ?? 1,
             'tenant_id' => $a->tenant_id,
             'can_link_tenant' => $canManage && ! $a->archived_at && $a->status === 'signed',
             'signed' => $a->status === AccommodationAgreement::STATUS_SIGNED,
@@ -100,12 +107,19 @@ class AccommodationAgreementController extends Controller
             'data' => 'nullable|array',
             'source' => 'nullable|required_with:source_id|in:general,onboarding',
             'source_id' => 'nullable|required_with:source|integer',
+            'revision_id' => 'nullable|integer',
         ]);
 
         $data = app(AgreementTerms::class)->calculate($v['data'] ?? [], agreementType: $v['agreement_type']);
         $ctx = isset($v['source']) ? $this->builder->resolve($v['source'], (int) $v['source_id']) : null;
         abort_if(isset($v['source']) && $ctx === null, 404);
         $data = $this->withWelcomePackages($data, $ctx);
+        if (isset($v['revision_id'])) {
+            $agreement = AccommodationAgreement::findOrFail($v['revision_id']);
+            abort_unless($agreement->canRevise(), 409);
+            $data = $this->withWelcomePackages($data, ['data' => $agreement->data]);
+        }
+        $data['signer_indexes'] = AgreementSigners::indexes($data['subtenants']);
         $data['layout_version'] = AccommodationAgreement::LAYOUT_EXALT_2026_11;
         $signatory = app(AgreementTerms::class)->signatory();
         $html = view('agreements.flatmate.agreement', [
@@ -148,9 +162,7 @@ class AccommodationAgreementController extends Controller
         if (! $signatory) {
             throw \Illuminate\Validation\ValidationException::withMessages(['agreement' => 'Alane\'s approved Accommodation account must be active and have a saved signature before issuing agreements.']);
         }
-        if (! filter_var($ctx['email'], FILTER_VALIDATE_EMAIL)) {
-            throw \Illuminate\Validation\ValidationException::withMessages(['agreement' => 'Add a valid client email to the pre-tenancy source before issuing the agreement.']);
-        }
+        $data = AgreementSigners::prepare($data, $ctx['email']);
 
         $adminSignature = $signatory->signatureDataUriTrimmed();
         if (! $adminSignature) {
@@ -164,7 +176,6 @@ class AccommodationAgreementController extends Controller
             $data['admin_name'] = $adminName;
             $data['admin_user_id'] = $signatory->id;
             $data['admin_signed_on'] = now('Pacific/Auckland')->toDateString();
-            $data['recipient_email'] = $ctx['email'];
 
             $pdf = Pdf::loadView('agreements.flatmate.agreement', [
                 'agreementType' => $v['agreement_type'],
@@ -205,7 +216,7 @@ class AccommodationAgreementController extends Controller
             }, 3);
 
             // Email the client the signing link.
-            $emailed = app(AgreementEmail::class)->signingLink($agreement, $ctx['email']);
+            $emailed = app(AgreementEmail::class)->signingLinks($agreement);
 
             // Advance the onboarding record to "Agreement sent" when applicable.
             if ($ctx['eoi_submission_id']) {
@@ -217,8 +228,8 @@ class AccommodationAgreementController extends Controller
 
             $msg = 'Agreement generated for '.$agreement->client_name.'.';
             $msg .= $emailed
-                ? ' Signing link emailed to the client.'
-                : (empty($ctx['email']) ? ' No client email on file — copy the signing link to send it.' : ' The email could not be queued.');
+                ? ' Individual signing emails queued.'
+                : ' Some signing emails could not be queued. Use Resend signing emails to retry.';
 
             return redirect()->route('portal.accommodation.forms.agreements')->with('success', $msg);
         } catch (\Throwable $e) {
@@ -231,10 +242,103 @@ class AccommodationAgreementController extends Controller
         }
     }
 
+    public function edit(Request $request, AccommodationAgreement $agreement)
+    {
+        $this->authorizeAgreementManagement($request);
+        abort_unless($agreement->canRevise(), 409);
+
+        return response()->json([
+            'agreement_type' => $agreement->agreement_type,
+            'version' => $agreement->data['revision'] ?? 1,
+            'data' => Arr::only($agreement->data ?? [], ['property_id', 'notes', 'subtenants', 'tenancy', 'costs', 'bank']),
+        ]);
+    }
+
+    public function revise(Request $request, AccommodationAgreement $agreement)
+    {
+        $this->authorizeAgreementManagement($request);
+        abort_unless($agreement->canRevise(), 409);
+        $input = $request->validate([
+            'version' => 'required|integer|min:1',
+            'data' => 'required|array',
+        ]);
+        $signatory = app(AgreementTerms::class)->signatory();
+        $signature = $signatory?->signatureDataUriTrimmed();
+        if (! $signature) {
+            throw ValidationException::withMessages(['agreement' => 'Restore the approved Exalt signature before issuing a revision.']);
+        }
+        $data = app(AgreementTerms::class)->calculate($input['data'], issuing: true, agreementType: $agreement->agreement_type);
+        $data = AgreementSigners::prepare($data, $agreement->eoiSubmission?->email ?? $agreement->preTenancyForm?->email);
+        $path = 'accommodation-agreements/revision-'.$agreement->id.'-'.Str::random(20).'.pdf';
+        try {
+            $current = DB::transaction(function () use ($agreement, $input, $data, $signatory, $signature, $path) {
+                $current = AccommodationAgreement::lockForUpdate()->findOrFail($agreement->id);
+                abort_unless($current->canRevise(), 409);
+                $version = $current->data['revision'] ?? 1;
+                if ((int) $input['version'] !== $version) {
+                    throw ValidationException::withMessages(['agreement' => 'A newer version was sent. Reopen the agreement to revise it.']);
+                }
+
+                $revisions = $current->data['revisions'] ?? [];
+                $revisions[] = [
+                    'version' => $version,
+                    'sent_at' => $current->sent_at?->toIso8601String(),
+                    'superseded_at' => now()->toIso8601String(),
+                    'pdf_path' => $current->pdf_path,
+                    'signers' => $current->signerProgress(),
+                    'data' => Arr::except($current->data ?? [], ['revisions']),
+                ];
+                $data = $this->withWelcomePackages($data, ['data' => $current->data]);
+                $data['layout_version'] = AccommodationAgreement::LAYOUT_EXALT_2026_11;
+                $data['admin_signature'] = $signature;
+                $data['admin_name'] = AgreementTerms::SIGNATORY;
+                $data['admin_user_id'] = $signatory->id;
+                $data['admin_signed_on'] = now('Pacific/Auckland')->toDateString();
+                $data['revision'] = $version + 1;
+
+                $pdf = Pdf::loadView('agreements.flatmate.agreement', [
+                    'agreementType' => $current->agreement_type,
+                    'data' => $data,
+                    'titles' => self::TITLES,
+                    'preview' => false,
+                    'adminSignature' => $signature,
+                    'adminName' => AgreementTerms::SIGNATORY,
+                ])->setPaper('a4')->output();
+                if (! Storage::disk('local')->put($path, $pdf)) {
+                    throw new \RuntimeException('Revised agreement PDF could not be stored.');
+                }
+
+                $primary = $data['subtenants'][0];
+                $data['revisions'] = $revisions;
+                $current->update([
+                    'data' => $data,
+                    'client_name' => trim($primary['first_name'].' '.($primary['last_name'] ?? '')),
+                    'property_id' => $data['property_id'],
+                    'property_address' => $data['property_address'],
+                    'pdf_path' => $path,
+                    'status' => AccommodationAgreement::STATUS_SENT,
+                    'signing_token' => Str::random(48),
+                    'sent_at' => now(),
+                    'viewed_at' => null,
+                ]);
+
+                return $current;
+            });
+        } catch (\Throwable $error) {
+            Storage::disk('local')->delete($path);
+            throw $error;
+        }
+
+        return app(AgreementEmail::class)->signingLinks($current)
+            ? back()->with('success', 'Revision saved and signing emails queued. All adults need to sign the updated agreement.')
+            : back()->with('error', 'Revision saved and previous links revoked. Some emails could not be queued. Use Resend signing emails to retry.');
+    }
+
     /** Re-send the signing link to the client. */
     public function resend(AccommodationAgreement $agreement)
     {
-        \App\Models\TenantDocument::authorizeStaff(request()->user());
+        $this->authorizeAgreementManagement(request());
+        abort_if($agreement->archived_at, 409);
         if ($agreement->status === AccommodationAgreement::STATUS_SIGNED && ($agreement->data['workflow_version'] ?? null) === 2) {
             abort_unless($agreement->signed_pdf_path && Storage::disk('local')->exists($agreement->signed_pdf_path), 404);
 
@@ -243,6 +347,11 @@ class AccommodationAgreementController extends Controller
                 : back()->with('error', 'Could not queue the completed PDF to the client.');
         }
         abort_if($agreement->status === AccommodationAgreement::STATUS_SIGNED, 409);
+        if ($agreement->hasIndividualSigners()) {
+            return app(AgreementEmail::class)->signingLinks($agreement)
+                ? back()->with('success', 'Signing emails queued for adults with pending signatures.')
+                : back()->with('error', 'Some signing emails could not be queued. Check History and retry.');
+        }
         $email = data_get($agreement->data, 'recipient_email')
             ?? $agreement->eoiSubmission?->email
             ?? $agreement->preTenancyForm?->email;

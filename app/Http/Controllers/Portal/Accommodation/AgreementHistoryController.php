@@ -32,6 +32,11 @@ class AgreementHistoryController extends Controller
                 'exaltSigned' => $agreement->data['admin_signed_on'] ?? null,
                 'countersign' => Arr::only($signature, ['name', 'signed_at']),
             ],
+            'signers' => $agreement->signerProgress(),
+            'revisions' => array_map(fn ($revision) => [
+                ...Arr::only($revision, ['version', 'sent_at', 'superseded_at', 'signers']),
+                'pdfUrl' => $revision['pdf_path'] ? route('portal.accommodation.forms.agreements.revision-pdf', [$agreement, $revision['version']]) : null,
+            ], array_reverse($agreement->data['revisions'] ?? [])),
             'emails' => $agreement->emails()->oldest('id')->get()->map(fn ($email) => [
                 'id' => $email->id, 'kind' => $email->kind, 'status' => $email->status,
                 'at' => ($email->sent_at ?? $email->updated_at)?->toIso8601String(),
@@ -44,6 +49,16 @@ class AgreementHistoryController extends Controller
                 && ! $request->attributes->get('user_view_actor'),
             'exaltMailboxConfigured' => AgreementEmail::exaltAddress() !== null,
         ]);
+    }
+
+    public function revisionPdf(Request $request, AccommodationAgreement $agreement, int $version)
+    {
+        TenantDocument::authorizeStaff($request->user());
+        $revision = collect($agreement->data['revisions'] ?? [])->firstWhere('version', $version);
+        $path = $revision['pdf_path'] ?? null;
+        abort_unless($path && Storage::disk('local')->exists($path), 404);
+
+        return Storage::disk('local')->download($path, "agreement-{$agreement->id}-version-{$version}.pdf");
     }
 
     public function countersign(Request $request, AccommodationAgreement $agreement, CountersignAgreement $countersign)

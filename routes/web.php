@@ -2576,10 +2576,13 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/forms/agreements/prefill', [\App\Http\Controllers\Portal\AccommodationAgreementController::class, 'prefill'])->name('forms.agreements.prefill');
             Route::post('/forms/agreements/preview', [\App\Http\Controllers\Portal\AccommodationAgreementController::class, 'preview'])->name('forms.agreements.preview');
             Route::post('/forms/agreements/generate', [\App\Http\Controllers\Portal\AccommodationAgreementController::class, 'generate'])->name('forms.agreements.generate');
+            Route::get('/forms/agreements/{agreement}/edit', [\App\Http\Controllers\Portal\AccommodationAgreementController::class, 'edit'])->name('forms.agreements.edit');
+            Route::post('/forms/agreements/{agreement}/revise', [\App\Http\Controllers\Portal\AccommodationAgreementController::class, 'revise'])->name('forms.agreements.revise');
             Route::get('/forms/agreements/{agreement}/download', [\App\Http\Controllers\Portal\AccommodationAgreementController::class, 'download'])->name('forms.agreements.download');
             Route::controller(\App\Http\Controllers\Portal\Accommodation\AgreementHistoryController::class)
                 ->prefix('/forms/agreements/{agreement}')->name('forms.agreements.')->group(function () {
                     Route::get('/history', 'show')->name('history');
+                    Route::get('/history/{version}/pdf', 'revisionPdf')->whereNumber('version')->name('revision-pdf');
                     Route::post('/countersign', 'countersign')->name('countersign');
                     Route::get('/countersigned-pdf', 'download')->name('countersigned-pdf');
                     Route::post('/email-exalt', 'emailExalt')->name('email-exalt');

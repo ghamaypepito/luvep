@@ -12,6 +12,7 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
     const typeKeys = Object.keys(types);
     const [search, setSearch] = useState("");
     const [pickerOpen, setPickerOpen] = useState(false);
+    const [revision, setRevision] = useState(null);
     const [selected, setSelected] = useState(null);          // {source, id, name}
     const [agreementType, setAgreementType] = useState(typeKeys[0] || "whole_property");
     const [fields, setFields] = useState(null);              // editable agreement data
@@ -29,7 +30,7 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
     const [calculated, setCalculated] = useState(null);
     const [previewKey, setPreviewKey] = useState('');
     const [formErrors, setFormErrors] = useState([]);
-    const currentKey = JSON.stringify({ agreement_type: agreementType, source: selected?.source, source_id: selected?.id, data: fields });
+    const currentKey = JSON.stringify({ agreement_type: agreementType, source: selected?.source, source_id: selected?.id, revision_id: revision?.id, data: fields });
     const computed = previewKey === currentKey ? calculated : null;
     const hasUnnamedSubtenant = fields?.subtenants.some((tenant) => !tenant.first_name?.trim()) ?? false;
     const standard = agreementType === "standard_flatmate";
@@ -99,6 +100,48 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
         }
     };
 
+    const editAgreement = async (agreement) => {
+        const selection = ++prefillSequence.current;
+        ++previewSequence.current;
+        setPickerOpen(false);
+        setPreviewKey('');
+        setPreviewHtml('');
+        setPreviewLoading(false);
+        setFields(null);
+        setSelected({ name: agreement.client_name });
+        setRevision(agreement);
+        setLoadingPrefill(true);
+        setFormErrors([]);
+        try {
+            const res = await fetch("/portal/accommodation/forms/agreements/"+agreement.id+"/edit", {
+                headers: { Accept: "application/json" },
+            });
+            if (!res.ok) throw new Error();
+            const json = await res.json();
+            if (selection !== prefillSequence.current) return;
+            setRevision({ ...agreement, version: json.version });
+            setAgreementType(json.agreement_type);
+            const defaults = emptyFields();
+            setFields({ ...defaults, ...json.data, subtenants: json.data.subtenants?.length ? json.data.subtenants : defaults.subtenants });
+            document.getElementById("agreement-builder")?.scrollIntoView({ block: "start" });
+        } catch {
+            if (selection === prefillSequence.current) setFormErrors(["This agreement could not be opened for revision. Refresh the list and try again."]);
+        } finally {
+            if (selection === prefillSequence.current) setLoadingPrefill(false);
+        }
+    };
+
+    const cancelRevision = () => {
+        ++prefillSequence.current;
+        ++previewSequence.current;
+        setRevision(null);
+        setSelected(null);
+        setFields(null);
+        setLoadingPrefill(false);
+        setPreviewLoading(false);
+        setFormErrors([]);
+    };
+
     // Debounced live preview whenever the type or fields change.
     useEffect(() => {
         if (!fields) return;
@@ -106,7 +149,7 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
         previewTimer.current = setTimeout(() => refreshPreview(), 500);
         return () => clearTimeout(previewTimer.current);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [fields, agreementType, selected]);
+    }, [fields, agreementType, selected, revision]);
 
     const refreshPreview = async () => {
         if (!fields) return;
@@ -132,15 +175,16 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
 
     const generate = () => {
         if (!selected || !fields || !computed || !signatoryReady || hasUnnamedSubtenant || paymentIncomplete) return;
+        if (revision && !window.confirm("Send this revision to all adult signers? Previous links will expire and anyone who signed the earlier version will need to sign again.")) return;
         setGenerating(true);
-        router.post("/portal/accommodation/forms/agreements/generate", {
-            agreement_type: agreementType,
-            source: selected.source,
-            source_id: selected.id,
-            data: fields,
-        }, {
+        const endpoint = "/portal/accommodation/forms/agreements/" + (revision ? revision.id + "/revise" : "generate");
+        const payload = revision ? { version: revision.version, data: fields } : {
+            agreement_type: agreementType, source: selected.source, source_id: selected.id, data: fields,
+        };
+        router.post(endpoint, payload, {
             preserveScroll: true,
             onError: (errors) => setFormErrors(Object.values(errors).flat()),
+            onSuccess: () => { if (revision) cancelRevision(); },
             onFinish: () => setGenerating(false),
         });
     };
@@ -183,14 +227,15 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
 
             {!signatoryReady && <p role="alert" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Alane Beryl Lozada must have one active Accommodation or administrator account with a saved signature before agreements can be issued.</p>}
             {formErrors.length > 0 && <ul role="alert" className="rounded-lg bg-rose-50 p-3 text-sm text-rose-800">{formErrors.map((error, i) => <li key={i}>{error}</li>)}</ul>}
+            <p className="text-sm text-gray-600">Enter each occupant’s date of birth. Each adult needs a separate email address for their signing link.</p>
             <p className="text-sm text-gray-600">After signing, the tenant is listed as Pending payment. Payment and move-in remain separate steps.</p>
             {/* Builder card */}
-            <div className="rounded-2xl border border-gray-100 bg-white shadow-sm">
+            <div id="agreement-builder" className="scroll-mt-4 rounded-2xl border border-gray-100 bg-white shadow-sm">
                 {/* Top bar: client picker + type tabs + actions */}
                 <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 p-3">
                     {/* Client dropdown */}
                     <div className="relative">
-                        <button onClick={() => setPickerOpen((o) => !o)} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+                        <button disabled={!!revision} onClick={() => setPickerOpen((o) => !o)} className="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
                             <Users size={15} className="text-[#1F5A8B]" />
                             {selected ? (
                                 <span className="max-w-[16rem] truncate">{selected.name}</span>
@@ -232,7 +277,8 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
 
                     {selected && <div className="hidden h-7 w-px bg-gray-200 sm:block" />}
 
-                    {selected && typeKeys.map((k) => (
+                    {revision && <button type="button" onClick={cancelRevision} disabled={generating} className="text-xs font-semibold text-gray-700 underline">Cancel revision</button>}
+                    {selected && !revision && typeKeys.map((k) => (
                         <button key={k} onClick={() => changeAgreementType(k)} className={`rounded-full px-3 py-1.5 text-xs font-semibold ${agreementType === k ? "bg-[#1F5A8B] text-white" : "border border-gray-200 text-gray-600 hover:bg-gray-50"}`}>
                             {types[k]}
                         </button>
@@ -243,8 +289,8 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
                             <button onClick={refreshPreview} className="inline-flex items-center gap-1.5 rounded-full border border-gray-200 px-3 py-1.5 text-xs font-semibold text-gray-600 hover:bg-gray-50">
                                 <RefreshCw size={13} className={previewLoading ? "animate-spin" : ""} /> Preview
                             </button>
-                            <button onClick={generate} disabled={generating || !computed || !signatoryReady || previewLoading || hasUnnamedSubtenant || paymentIncomplete} title="Generate the PDF and email the client a signing link" className="inline-flex items-center gap-1.5 rounded-full bg-[#1F5A8B] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#184A73] disabled:opacity-60">
-                                {generating ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />} Generate &amp; send
+                            <button onClick={generate} disabled={generating || !computed || !signatoryReady || previewLoading || hasUnnamedSubtenant || paymentIncomplete} title={revision ? "Replace the current version and send new signing links" : "Generate the PDF and send adult signing links"} className="inline-flex items-center gap-1.5 rounded-full bg-[#1F5A8B] px-4 py-1.5 text-xs font-semibold text-white hover:bg-[#184A73] disabled:opacity-60">
+                                {generating ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle2 size={13} />} {revision ? "Send revision" : "Generate & send"}
                             </button>
                         </div>
                     )}
@@ -400,16 +446,24 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
                         </p>}
                         {displayedAgreements.map((a) => (
                             <div key={a.id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5">
-                                <div className="flex items-center gap-2">
+                                <div className="space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
                                     <span className="text-sm font-medium text-gray-900">{a.client_name}</span>
                                     <span className="text-xs text-gray-400">{a.type_label}</span>
                                     <StatusBadge status={a.status} />
+                                    {a.version > 1 && <span className="text-xs text-gray-500">Version {a.version}</span>}
+                                  </div>
+                                  {a.signers?.length > 0 && <ul className="flex flex-wrap gap-x-3 text-xs text-gray-600">
+                                    {a.signers.map(signer => <li key={signer.index}>{signer.name} · {signer.signed ? "Signed" : "Pending"}</li>)}
+                                  </ul>}
                                 </div>
                                 <div className="flex flex-wrap items-center gap-1.5">
                                     <a href={`/portal/accommodation/forms/agreements/${a.id}/history`} className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-semibold text-gray-700">History</a>
                                     {a.tenant_id && <a href={`/portal/accommodation/tenants/${a.tenant_id}`} className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-semibold text-blue-700">Open tenant</a>}
                                     {a.can_link_tenant && !a.tenant_id && <a href={`/portal/accommodation/forms/agreements/${a.id}/tenant-link`} className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-semibold text-blue-700">Link tenant</a>}
                                     {a.can_resend_copy && <button onClick={() => resend(a)} className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-semibold text-gray-700">Resend signed copy</button>}
+                                    {a.can_revise && <button type="button" onClick={() => editAgreement(a)} disabled={generating} className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-semibold text-gray-700">Edit &amp; resend</button>}
+                                    {a.can_resend && !a.signing_url && !a.signed && <button type="button" onClick={() => resend(a)} className="rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-semibold text-gray-700">Resend signing emails</button>}
                                     {a.signing_url && !a.signed && (
                                         <>
                                             <button onClick={() => copyLink(a)} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50">
