@@ -92,6 +92,7 @@ try {
             $input = ['version' => 1, 'data' => $terms];
         }
         $request = \Illuminate\Http\Request::create($origin.'/portal/accommodation/forms/agreements', 'POST', $input);
+        app('auth')->guard()->setUser($account);
         $request->setUserResolver(fn () => $account);
         $request->setLaravelSession(app('session')->driver());
         $app->instance('request', $request);
@@ -147,6 +148,10 @@ try {
     });
     echo json_encode(compact('origin', 'email', 'password', 'client', 'recipients') + ['property' => $house->id], JSON_THROW_ON_ERROR);
 } catch (Throwable $exception) {
-    fwrite(STDERR, 'Staging fixture failed in '.$mode.' ('.$exception::class.").\n");
+    fwrite(STDERR, 'Staging fixture failed in '.$mode.' ('.$exception::class.') at '.basename($exception->getFile()).':'.$exception->getLine().".\n");
+    if ($exception instanceof TypeError) {
+        $message = preg_replace('/[a-zA-Z0-9._+%-]+@[a-zA-Z0-9.-]+/', '[email omitted]', $exception->getMessage());
+        fwrite(STDERR, substr($message, 0, 400)."\n");
+    }
     exit(1);
 }
