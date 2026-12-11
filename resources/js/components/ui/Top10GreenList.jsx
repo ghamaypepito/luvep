@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ArrowRight, ArrowLeft } from "react-feather";
+import ProgrammeBanner from "../programs/ProgrammeBanner";
+import SchoolLogos from "../programs/SchoolLogos";
 
 // Local fallback imagery (used until a matched programme has its own image).
 import fbEducation from "@assets/Services/education.png";
@@ -96,34 +98,6 @@ const PROGRAMS = [
 ];
 
 const PER_PAGE = 5;
-
-function SchoolMark({ school }) {
-    const [failed, setFailed] = useState(false);
-
-    return school.logo_url && !failed ? (
-        <span className="flex h-12 w-12 items-center justify-center overflow-hidden rounded-full border border-gray-200 bg-white">
-            <img
-                src={school.logo_url}
-                alt={school.name}
-                title={school.name}
-                onError={() => setFailed(true)}
-                className="h-full w-full object-contain p-1"
-            />
-        </span>
-    ) : (
-        <span className="rounded bg-gray-100 px-2 py-1 text-[11px] text-gray-700">{school.name}</span>
-    );
-}
-
-function ProgrammeBanner({ image, title }) {
-    const [failed, setFailed] = useState(false);
-
-    return image && !failed ? (
-        <img src={image} alt={title} loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover" />
-    ) : (
-        <div className="flex h-full items-center justify-center text-xs text-gray-500">Programme photo unavailable</div>
-    );
-}
 
 export default function Top10GreenList({ programs = [], featuredPrograms = null, preview = false }) {
     const [page, setPage] = useState(0);
@@ -223,13 +197,7 @@ export default function Top10GreenList({ programs = [], featuredPrograms = null,
                                                     {program.condition}
                                                 </p>
 
-                                                {program.schools?.length > 0 && (
-                                                    <ul aria-label="Offering schools" className="mb-4 flex flex-wrap items-center gap-1.5">
-                                                        {program.schools.map(school => (
-                                                            <li key={school.id} className="shrink-0"><SchoolMark key={school.logo_url} school={school} /></li>
-                                                        ))}
-                                                    </ul>
-                                                )}
+                                                <SchoolLogos schools={program.schools} />
 
                                                 <a
                                                     href={program.href}
