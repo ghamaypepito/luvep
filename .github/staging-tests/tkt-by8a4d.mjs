@@ -63,9 +63,16 @@ try {
     const pending=JSON.parse(broker('pending'));
     await client.goto(f.origin+'/program-details/'+pending.slug);
     for (const school of f.schools) await expect(client.getByText(school,{exact:true}).first()).toBeVisible();
-    const list=client.locator('section').filter({has:client.getByRole('heading',{name:f.schools[1],exact:true})}).filter({has:client.getByRole('heading',{name:f.schools[2],exact:true})});
-    await expect(client.getByText('Building Methods QA',{exact:true})).toBeVisible();
-    await screenshot(list.last(),'03-public-programme-overview');
+    const offer = (name) => client.locator('section').filter({has:client.getByRole('heading',{name,exact:true})});
+    for (let index=0;index<3;index++) {
+        const details=offer(f.schools[index]);
+        await expect(details).toContainText(new Intl.NumberFormat('en-NZ').format(Number(fees[index])));
+        await expect(details).toContainText(intakes[index]);
+        await expect(details).toContainText(campuses[index]);
+        if (specializations[index]) await expect(details).toContainText(specializations[index]);
+        else await expect(details).not.toContainText('Specialization');
+    }
+    await screenshot(offer(f.schools[0]).locator('..'),'03-public-programme-overview');
 
     const verifyPath='/program-verification?lead_id='+pending.leadId;
     await staff.goto(f.origin+verifyPath);
