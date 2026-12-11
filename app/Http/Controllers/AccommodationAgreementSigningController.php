@@ -30,12 +30,16 @@ class AccommodationAgreementSigningController extends Controller
 
     public function show(string $token)
     {
-        $agreement = AccommodationAgreement::where('signing_token', $token)->firstOrFail();
+        [$agreement, $assignedIndex] = AccommodationAgreement::resolveSigningCredential($token);
+        if ($assignedIndex !== null && $agreement->status === AccommodationAgreement::STATUS_SIGNED) {
+            return redirect()->route('agreement.sign.signed', $token);
+        }
 
         if ($agreement->status === AccommodationAgreement::STATUS_SENT) {
             AccommodationAgreement::whereKey($agreement->id)->where('status', AccommodationAgreement::STATUS_SENT)
+                ->where('signing_token', $agreement->signing_token)
                 ->update(['status' => AccommodationAgreement::STATUS_VIEWED, 'viewed_at' => now()]);
-            $agreement->refresh();
+            [$agreement, $assignedIndex] = AccommodationAgreement::resolveSigningCredential($token);
         }
 
         return inertia('accommodation/SignAgreement', [
@@ -44,25 +48,23 @@ class AccommodationAgreementSigningController extends Controller
             'typeLabel' => $agreement->typeLabel(),
             'documentUrl' => route('agreement.sign.document', $token),
             'signed' => $agreement->status === AccommodationAgreement::STATUS_SIGNED,
-            'signers' => ($agreement->data['workflow_version'] ?? null) === 2
-                ? collect($agreement->data['subtenants'])->map(fn ($person, $index) => [
-                    'index' => $index, 'name' => trim($person['first_name'].' '.($person['last_name'] ?? '')),
-                    'signed' => isset($agreement->data['tenant_signatures'][$index]),
-                ])->values()->all() : [],
+            'individualLink' => $assignedIndex !== null,
+            'signers' => array_values(array_filter($agreement->signerProgress(),
+                fn ($person) => $assignedIndex === null || $person['index'] === $assignedIndex)),
         ]);
     }
 
     /** The agreement rendered as HTML for the signing-page iframe. */
     public function document(string $token)
     {
-        $agreement = AccommodationAgreement::where('signing_token', $token)->firstOrFail();
+        [$agreement] = AccommodationAgreement::resolveSigningCredential($token);
 
         return response($this->renderHtml($agreement, preview: true))->header('Content-Type', 'text/html');
     }
 
     public function sign(Request $request, string $token, OnboardingTransitionService $transition, PdfGenerator $pdf)
     {
-        $agreement = AccommodationAgreement::where('signing_token', $token)->firstOrFail();
+        [$agreement] = AccommodationAgreement::resolveSigningCredential($token);
 
         $data = $request->validate([
             'signer_name' => ['required', 'string', 'max:200'],
@@ -89,6 +91,7 @@ class AccommodationAgreementSigningController extends Controller
 
         // State/idempotency guard — only an unsigned, sent/viewed agreement signs.
         $signed = AccommodationAgreement::whereKey($agreement->id)
+            ->where('signing_token', $token)
             ->whereIn('status', [AccommodationAgreement::STATUS_SENT, AccommodationAgreement::STATUS_VIEWED])
             ->update([
                 'signer_name' => $data['signer_name'],
@@ -125,7 +128,7 @@ class AccommodationAgreementSigningController extends Controller
 
     public function signed(string $token)
     {
-        $agreement = AccommodationAgreement::where('signing_token', $token)->firstOrFail();
+        [$agreement] = AccommodationAgreement::resolveSigningCredential($token);
         abort_unless($agreement->status === AccommodationAgreement::STATUS_SIGNED, 404);
 
         return inertia('accommodation/AgreementSigned', [
@@ -138,7 +141,7 @@ class AccommodationAgreementSigningController extends Controller
     /** Stream the signed PDF to the client from the signing surface. */
     public function downloadSigned(string $token)
     {
-        $agreement = AccommodationAgreement::where('signing_token', $token)->firstOrFail();
+        [$agreement] = AccommodationAgreement::resolveSigningCredential($token);
         abort_unless($agreement->signed_pdf_path && Storage::disk('local')->exists($agreement->signed_pdf_path), 404);
 
         return Storage::disk('local')->download($agreement->signed_pdf_path, Str::slug(($agreement->client_name ?: 'agreement')).'-signed.pdf');

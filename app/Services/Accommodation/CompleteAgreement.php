@@ -32,7 +32,7 @@ class CompleteAgreement
             throw ValidationException::withMessages(['signature_data' => 'Provide a valid PNG or JPEG signature, up to 4000 pixels per side.']);
         }
         $path = null;
-        $target = AccommodationAgreement::where('signing_token', $token)->firstOrFail();
+        [$target] = AccommodationAgreement::resolveSigningCredential($token);
         try {
             return DB::transaction(function () use ($target, $token, $data, $request, $render, &$path) {
                 // Use the same source-first lock order as paid onboarding. Two agreements
@@ -42,9 +42,10 @@ class CompleteAgreement
                 } else {
                     PreTenancyForm::whereKey($target->pre_tenancy_form_id)->lockForUpdate()->firstOrFail();
                 }
-                $agreement = AccommodationAgreement::where('signing_token', $token)->lockForUpdate()->firstOrFail();
+                [$agreement, $assignedIndex] = AccommodationAgreement::resolveSigningCredential($token, lock: true);
                 abort_unless(in_array($agreement->status, ['sent', 'viewed'], true), 409, 'This agreement has already been signed.');
-                $index = (int) ($data['signer_index'] ?? 0);
+                $index = $assignedIndex ?? (int) ($data['signer_index'] ?? 0);
+                abort_if($assignedIndex !== null && isset($data['signer_index']) && (int) $data['signer_index'] !== $index, 422, 'Use the signing link sent to this tenant.');
                 $snapshot = $agreement->data;
                 abort_unless(isset($snapshot['subtenants'][$index]), 422, 'Select a tenant listed on the issued agreement.');
                 $person = $snapshot['subtenants'][$index];
@@ -63,7 +64,8 @@ class CompleteAgreement
                 }
                 $snapshot['tenant_signatures'] = $signatures;
                 $agreement->data = $snapshot;
-                if (count($signatures) < count($snapshot['subtenants'])) {
+                $required = $snapshot['signer_indexes'] ?? array_keys($snapshot['subtenants']);
+                if (array_diff($required, array_keys($signatures))) {
                     $agreement->status = AccommodationAgreement::STATUS_VIEWED;
                     $agreement->save();
 

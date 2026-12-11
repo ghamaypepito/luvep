@@ -18,6 +18,7 @@ const inertia={Head:()=>null,router:{
 }};
 let rejectPreview=false;
 global.fetch=async(url,options)=>{
+  if(url.endsWith('/edit')) return {ok:true,json:async()=>({agreement_type:'standard_flatmate',version:2,data:{property_id:7,notes:'Existing note',subtenants:[{first_name:'Synthetic',last_name:'Tenant'}],tenancy:{commence_date:'2026-11-18',move_in_date:'2026-11-18',duration:1,duration_unit:'months',weekly_rent:'700',utility_option:'2',bill_coordinator:'Synthetic Tenant'},costs:{},bank:{}}})};
   const payload=JSON.parse(options.body);
   if(url.endsWith('/prefill')) return {ok:true,json:async()=>({data:{property_address:'Synthetic House',subtenants:[{first_name:'Synthetic',last_name:'Tenant'}],tenancy:{commence_date:'2026-11-18',move_in_date:'2026-11-18',weekly_rent:'700'},costs:{bond:'700',deposit:'700'},bank:{}}})};
   if(rejectPreview) return {ok:false,json:async()=>({errors:{'data.costs.bond':['Invalid amount']}})};
@@ -100,7 +101,7 @@ const settle=async()=>{await act(async()=>new Promise(resolve=>setTimeout(resolv
   assert.match(document.body.textContent,/Alane Beryl Lozada/);assert.equal(button('Generate & send').disabled,true);
   assert.equal(posts.length,1);
   const signed = {id: 10, client_name: 'Synthetic Client', type_label: 'Whole-Property House', signed: true, status: 'signed', tenant_id: 24};
-  const viewed = {id: 11, client_name: 'Synthetic Client', type_label: 'Standard Flatmate', status: 'viewed', can_delete: true};
+  const viewed = {id: 11, client_name: 'Synthetic Client', type_label: 'Standard Flatmate', status: 'viewed', can_delete: true, can_revise: true, signers:[{index:0,name:'Synthetic Tenant',signed:false}]};
   const archived = {id: 12, client_name: 'Archived Client', type_label: 'Standard Flatmate', status: 'signed', signed: true};
   await act(async()=>root.render(React.createElement(Page,{...props,agreements:[signed,viewed],archivedAgreements:[archived],canManageAgreements:true})));
   assert.equal(document.body.textContent.includes('Archived Client'),false);
@@ -137,6 +138,24 @@ const settle=async()=>{await act(async()=>new Promise(resolve=>setTimeout(resolv
   await click(document.querySelector('input[type="checkbox"]'));
   await act(async()=>document.querySelector('form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
   assert.equal(posts.at(-1)[0],'/agreement/synthetic-token/sign');assert.equal(posts.at(-1)[1].signer_index,1);assert.equal(posts.at(-1)[1].signer_name,'Second Tenant');
+  await act(async()=>root.render(React.createElement(Page,{...props,agreements:[signed,viewed],canManageAgreements:true})));
+  rejectPreview=false;
+  await click(button('Edit & resend'));
+  await settle();
+  assert.equal(field('Notes / Special Conditions').value, 'Existing note');
+  assert.match(document.body.textContent,/Synthetic Tenant · Pending/);
+  await input(field('Notes / Special Conditions'),'Updated note');
+  assert.equal(button('Send revision').disabled,true);
+  await settle();
+  window.confirm = text => { confirmation=text; return false; };
+  await click(button('Send revision'));
+  assert.match(confirmation,/Previous links will expire/);
+  assert.equal(posts.length,2);
+  window.confirm = () => true;
+  await click(button('Send revision'));
+  assert.equal(posts[2][0],'/portal/accommodation/forms/agreements/11/revise');
+  assert.equal(posts[2][1].version,2);
+  assert.equal(posts[2][1].data.notes,'Updated note');
   await act(async()=>root.unmount());
   console.log('PASS: actual Accommodation builder, notes, server-calculated fields, stale-preview blocking, validation and missing-signatory guard.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

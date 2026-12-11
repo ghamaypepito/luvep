@@ -19,11 +19,27 @@ class AgreementEmail
         return filter_var((string) $address, FILTER_VALIDATE_EMAIL) ? $address : null;
     }
 
-    public function signingLink(AccommodationAgreement $agreement, string $recipient): bool
+    public function signingLink(AccommodationAgreement $agreement, string $recipient, ?int $index = null): bool
     {
+        $person = $index === null ? null : $agreement->data['subtenants'][$index];
+        $name = $person ? trim($person['first_name'].' '.($person['last_name'] ?? '')) : $agreement->client_name;
+
         return $this->queue($agreement, 'signing_link', $recipient, new AgreementSigningLink(
-            $agreement->client_name ?: 'there', $agreement->typeLabel(), $agreement->signingUrl()
+            $name ?: 'there', $agreement->typeLabel(), $agreement->signingUrl($index)
         ));
+    }
+
+    public function signingLinks(AccommodationAgreement $agreement): bool
+    {
+        $queued = true;
+        foreach ($agreement->data['signer_indexes'] as $index) {
+            if (isset($agreement->data['tenant_signatures'][$index])) {
+                continue;
+            }
+            $queued = $this->signingLink($agreement, $agreement->data['subtenants'][$index]['email'], $index) && $queued;
+        }
+
+        return $queued;
     }
 
     public function completedCopy(AccommodationAgreement $agreement, bool $exalt = false): bool

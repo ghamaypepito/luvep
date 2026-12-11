@@ -45,7 +45,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $source = PreTenancyForm::create(['full_legal_name' => 'Synthetic Tenant', 'email' => 'source@example.test', 'submitted_at' => now(), 'data' => []]);
         $data = [
             'property_id' => $property->id, 'notes' => "Special <script>text</script>\nSecond line",
-            'subtenants' => [['first_name' => 'Synthetic', 'last_name' => 'Tenant', 'email' => 'tenant@example.test']],
+            'subtenants' => [['first_name' => 'Synthetic', 'last_name' => 'Tenant', 'email' => 'tenant@example.test', 'dob' => '1980-03-11']],
             'tenancy' => ['commence_date' => '2026-11-18', 'move_in_date' => '2026-11-18', 'duration' => 1, 'duration_unit' => 'months', 'weekly_rent' => '700', 'utility_option' => '2', 'bill_coordinator' => 'Synthetic Tenant'],
             'costs' => ['bond' => '700', 'deposit' => '700', 'advance_weeks' => 1, 'total_move_in' => '1.00'],
         ];
@@ -94,7 +94,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
 
     private function sign(AccommodationAgreement $agreement)
     {
-        return $this->post('/agreement/'.$agreement->signing_token.'/sign', [
+        return $this->post('/agreement/'.$agreement->signingCredential().'/sign', [
             'signer_name' => 'Synthetic Tenant', 'signature_data' => self::PNG, 'terms_accepted' => true,
         ]);
     }
@@ -143,7 +143,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $this->assertStringContainsString('600.00 NZD', $pdfText);
         $this->assertMatchesRegularExpression('/kitchen knife,\s+chopping board/', $pdfText);
         $source->update(['data' => []]);
-        $this->get(route('agreement.sign.document', $agreement->signing_token))->assertOk()->assertSee('600.00 NZD');
+        $this->get(route('agreement.sign.document', $agreement->signingCredential()))->assertOk()->assertSee('600.00 NZD');
         $this->assertArrayNotHasKey('welcome_packages', $this->generate($source, $data)->data);
 
         $source->update(['data' => ['welcome_packages' => $snapshot]]);
@@ -155,12 +155,12 @@ class AccommodationAgreementEnhancementTest extends TestCase
 
         $shortTerm = $this->generate($source, $data, 'transient_flatmate');
         $this->assertSame($snapshot, $shortTerm->data['welcome_packages']);
-        $this->get(route('agreement.sign.document', $shortTerm->signing_token))->assertOk()
+        $this->get(route('agreement.sign.document', $shortTerm->signingCredential()))->assertOk()
             ->assertSee('Grocery Package')->assertSee('600.00 NZD');
-        $this->post('/agreement/'.$shortTerm->signing_token.'/sign', [
+        $this->post('/agreement/'.$shortTerm->signingCredential().'/sign', [
             'signer_name' => 'Synthetic Tenant', 'signature_data' => $shortTerm->data['admin_signature'],
             'terms_accepted' => true,
-        ])->assertRedirect('/agreement/'.$shortTerm->signing_token.'/signed');
+        ])->assertRedirect('/agreement/'.$shortTerm->signingCredential().'/signed');
         $signedBytes = Storage::disk('local')->get($shortTerm->fresh()->signed_pdf_path);
         $signedText = (new Parser)->parseContent($signedBytes)->getText();
         $this->assertStringContainsString('EXALT WELCOME PACKAGES', $signedText);
@@ -206,7 +206,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
         ])->assertSessionHasNoErrors()->assertSessionHas('success');
         $agreement = AccommodationAgreement::sole();
         $this->assertSame(350, $agreement->data['welcome_packages']['total']);
-        $this->get(route('agreement.sign.document', $agreement->signing_token))->assertOk()
+        $this->get(route('agreement.sign.document', $agreement->signingCredential()))->assertOk()
             ->assertSee('Grocery Package')->assertSee('Bedding Essentials Package')->assertDontSee('Kitchenware Package');
     }
 
@@ -217,7 +217,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $data['tenancy']['utility_option'] = '1';
         $data['tenancy']['utility_amount'] = '40';
         $data['tenancy']['duration'] = 6;
-        $data['subtenants'][] = ['first_name' => 'Second', 'last_name' => 'Tenant'];
+        $data['subtenants'][] = ['first_name' => 'Second', 'last_name' => 'Tenant', 'dob' => '1981-06-07', 'email' => 'second@example.test'];
         $data['costs']['advance_weeks'] = 2;
         $preview = $this->postJson('/portal/accommodation/forms/agreements/preview', [
             'agreement_type' => 'standard_flatmate', 'data' => $data,
@@ -228,7 +228,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $this->assertStringContainsString('Version 1 — Rent + Utilities', $preview->json('html'));
         $agreement = $this->generate($source, $data);
         $this->assertSame($preview->json('data.costs'), $agreement->data['costs']);
-        $this->get(route('agreement.sign.document', $agreement->signing_token))->assertOk()
+        $this->get(route('agreement.sign.document', $agreement->signingCredential()))->assertOk()
             ->assertSee('NZ$1,597.14')->assertSee('NZ$80.00')->assertDontSee('continued operation of the property');
         \Illuminate\Support\Facades\DB::transaction(fn () => app(\App\Services\Accommodation\SignedAgreementTenant::class)->link($agreement));
         $this->assertSame('430.00', Tenant::findOrFail($agreement->tenant_id)->weekly_total_due);
@@ -246,7 +246,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $agreement = $this->generate($source, $data);
         $this->assertNull($agreement->data['tenancy']['weekly_utilities_total']);
         $this->assertSame('700.00', $agreement->data['costs']['rent_advance']);
-        $this->get(route('agreement.sign.document', $agreement->signing_token))->assertOk()
+        $this->get(route('agreement.sign.document', $agreement->signingCredential()))->assertOk()
             ->assertSee('Designated Bill Coordinator')->assertSee('Synthetic Coordinator')
             ->assertSee('exact total amount payable')->assertDontSee('Tenant Arranges Utilities Directly');
     }
@@ -263,11 +263,11 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $this->assertSame('2026-11-25', $transient->data['costs']['rent_advance_to']);
         $this->assertSame('557.14', $transient->data['costs']['rent_advance']);
         $this->assertSame('1337.14', $transient->data['costs']['total_move_in']);
-        $this->get(route('agreement.sign.document', $transient->signing_token))->assertOk()
+        $this->get(route('agreement.sign.document', $transient->signingCredential()))->assertOk()
             ->assertSee('confirmed accommodation period')->assertSee('25 November 2026')->assertSee('NZ$557.14');
         $whole = $this->generate($source, $data, 'whole_property');
         $this->assertSame('167.14', $whole->data['costs']['rent_advance']);
-        $this->get(route('agreement.sign.document', $whole->signing_token))->assertOk()
+        $this->get(route('agreement.sign.document', $whole->signingCredential()))->assertOk()
             ->assertSee('Actual utility costs payable to Exalt separately')
             ->assertDontSee('NZ$460.00')->assertDontSee('Total Weekly Rent + Utilities');
     }
@@ -317,7 +317,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
             }, $preview->json('html'));
             $agreement = $this->generate($source, $data + ['layout_version' => 'legacy'], $type);
             $this->assertSame(AccommodationAgreement::LAYOUT_EXALT_2026_11, $agreement->data['layout_version']);
-            $document = $this->get('/agreement/'.$agreement->signing_token.'/document')->assertOk();
+            $document = $this->get('/agreement/'.$agreement->signingCredential().'/document')->assertOk();
             $this->assertSameSectionOrder($document->getContent(), $headings);
             $this->assertSame($preview->json('data.costs'), $agreement->data['costs']);
             $this->assertSame($alane->id, $agreement->data['admin_user_id']);
@@ -337,7 +337,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $this->assertSame(0, Tenant::active()->count());
         $this->post('/portal/accommodation/tenants/'.$tenant->id.'/notice', ['reason' => 'Synthetic'])->assertUnprocessable();
         $this->assertSame('pending_payment', $tenant->fresh()->current_status);
-        Mail::assertQueued(AccommodationSignedCopy::class, fn ($mail) => $mail->hasTo('source@example.test') && $mail->pdfPath === $agreement->signed_pdf_path);
+        Mail::assertQueued(AccommodationSignedCopy::class, fn ($mail) => $mail->hasTo('tenant@example.test') && $mail->pdfPath === $agreement->signed_pdf_path);
         $copy = new AccommodationSignedCopy('Synthetic Tenant', $agreement->signed_pdf_path);
         $copy->assertSeeInHtml('Exalt Property Management');
         $copy->assertHasAttachmentFromStorageDisk('local', $agreement->signed_pdf_path, 'signed-exalt-agreement.pdf', ['mime' => 'application/pdf']);
@@ -352,7 +352,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $this->delete('/portal/accommodation/forms/agreements/'.$agreement->id)->assertSessionHas('error');
         $this->assertDatabaseHas('accommodation_agreements', ['id' => $agreement->id]);
         $this->delete('/portal/accommodation/properties/'.$property->id)->assertSessionHas('error');
-        $this->get('/agreement/'.$agreement->signing_token.'/signed-pdf')->assertDownload();
+        $this->get('/agreement/'.$agreement->signingCredential().'/signed-pdf')->assertDownload();
         $this->get('/agreement/not-a-real-token/signed-pdf')->assertNotFound();
     }
 
@@ -361,21 +361,21 @@ class AccommodationAgreementEnhancementTest extends TestCase
         [, , , $source, $data] = $this->setupAgreement();
         config(['mail.accommodation_signed_copy_to' => 'exalt-test@example.test']);
         $this->fakeSignedPdf();
-        $data['subtenants'][] = ['first_name' => 'Second', 'last_name' => 'Tenant'];
+        $data['subtenants'][] = ['first_name' => 'Second', 'last_name' => 'Tenant', 'dob' => '1981-06-07', 'email' => 'second@example.test'];
         $agreement = $this->generate($source, $data);
-        $link = Mail::queued(\App\Mail\AgreementSigningLink::class)->sole();
+        $link = Mail::queued(\App\Mail\AgreementSigningLink::class, fn ($mail) => $mail->hasTo('tenant@example.test'))->sole();
         $mailer = (new \Illuminate\Mail\MailManager(app()))->mailer('array');
         $link->send($mailer);
-        $this->assertNotNull($agreement->emails()->where('kind', 'signing_link')->sole()->sent_at);
-        $this->get('/agreement/'.$agreement->signing_token.'/sign')->assertOk();
+        $this->assertNotNull($agreement->emails()->whereKey($link->agreementEmailId)->sole()->sent_at);
+        $this->get('/agreement/'.$agreement->signingCredential().'/sign')->assertOk();
         $this->sign($agreement)->assertRedirect();
         Mail::assertNotQueued(AccommodationSignedCopy::class);
-        $this->post('/agreement/'.$agreement->signing_token.'/sign', [
+        $this->post('/agreement/'.$agreement->signingCredential(1).'/sign', [
             'signer_name' => 'Second Tenant', 'signer_index' => 1, 'signature_data' => self::PNG, 'terms_accepted' => true,
         ])->assertRedirect();
         $this->assertSame('signed', $agreement->fresh()->status);
         Mail::assertQueued(AccommodationSignedCopy::class, 2);
-        $client = Mail::queued(AccommodationSignedCopy::class, fn ($mail) => $mail->hasTo('source@example.test') && ! $mail->forExalt)->sole();
+        $client = Mail::queued(AccommodationSignedCopy::class, fn ($mail) => $mail->hasTo('tenant@example.test') && ! $mail->forExalt)->sole();
         $exalt = Mail::queued(AccommodationSignedCopy::class, fn ($mail) => $mail->hasTo('exalt-test@example.test') && $mail->forExalt)->sole();
         $this->assertSame($client->pdfPath, $exalt->pdfPath);
         $this->assertDatabaseHas('accommodation_agreement_emails', ['id' => $client->agreementEmailId, 'status' => 'queued', 'sent_at' => null]);
@@ -383,8 +383,8 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $this->assertNull($client->send($mailer));
         $exalt->failed(new \RuntimeException('Synthetic mail failure'));
         $this->get('/portal/accommodation/forms/agreements/'.$agreement->id.'/history')->assertInertia(fn (Assert $page) => $page
-            ->has('emails', 3)->where('emails.0.status', 'sent')->where('emails.1.kind', 'client_copy')
-            ->where('emails.1.status', 'sent')->where('emails.2.status', 'failed')
+            ->has('emails', 4)->where('emails.0.status', 'sent')->where('emails.2.kind', 'client_copy')
+            ->where('emails.2.status', 'sent')->where('emails.3.status', 'failed')
             ->where('agreement.viewed', fn ($at) => filled($at))->where('agreement.signed', fn ($at) => filled($at)));
         $this->post('/portal/accommodation/forms/agreements/'.$agreement->id.'/email-exalt')->assertSessionHas('success');
         Mail::assertQueued(AccommodationSignedCopy::class, 3);
@@ -595,7 +595,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $agreement = $this->generate($source, $data);
         $snapshot = $agreement->data['admin_signature'];
         $alane->update(['signature_path' => null]);
-        $this->post('/agreement/'.$agreement->signing_token.'/sign', [
+        $this->post('/agreement/'.$agreement->signingCredential().'/sign', [
             'signer_name' => 'Synthetic Tenant', 'signature_data' => $snapshot, 'terms_accepted' => true,
         ])->assertRedirect();
         $agreement->refresh();
@@ -620,23 +620,24 @@ class AccommodationAgreementEnhancementTest extends TestCase
             'source' => 'general', 'source_id' => $source->id, 'agreement_type' => 'standard_flatmate', 'data' => $invalid,
         ])->assertSessionHasErrors('data.subtenants.1.first_name');
         foreach (['Second', 'Third', 'Fourth', 'Fifth'] as $firstName) {
-            $data['subtenants'][] = ['first_name' => $firstName, 'last_name' => 'Tenant'];
+            $data['subtenants'][] = ['first_name' => $firstName, 'last_name' => 'Tenant', 'dob' => '1981-06-07', 'email' => strtolower($firstName).'@example.test'];
         }
         $data['tenant_signatures'] = [1 => ['name' => 'Forged evidence']];
         $agreement = $this->generate($source, $data);
         $this->assertSame([], $agreement->data['tenant_signatures']);
         $this->fakeSignedPdf();
-        $this->sign($agreement)->assertRedirect('/agreement/'.$agreement->signing_token.'/sign');
+        $this->sign($agreement)->assertRedirect('/agreement/'.$agreement->signingCredential().'/sign');
         $this->assertSame('viewed', $agreement->fresh()->status);
         $this->assertSame(0, Tenant::count());
         Mail::assertNotQueued(AccommodationSignedCopy::class);
         $this->sign($agreement)->assertStatus(409);
-        $url = '/agreement/'.$agreement->signing_token;
+        $url = '/agreement/'.$agreement->signingCredential();
         $document = $this->get($url.'/document')->assertOk()->assertDontSee('Sub-Tenant 6');
         $this->assertSame(5, preg_match_all('/class="sign-cap">Sub-Tenant \d+ ·/', $document->getContent()));
         $this->assertSame(4, substr_count($document->getContent(), 'Awaiting signature'));
         foreach ([1 => 'Second', 2 => 'Third', 3 => 'Fourth', 4 => 'Fifth'] as $index => $firstName) {
             $document->assertSee('Sub-Tenant '.($index + 1).' Details');
+            $url = '/agreement/'.$agreement->signingCredential($index);
             $this->post($url.'/sign', [
                 'signer_name' => $firstName.' Tenant', 'signer_index' => $index,
                 'signature_data' => self::PNG, 'terms_accepted' => true,
@@ -649,6 +650,106 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $this->assertCount(5, $agreement->fresh()->data['tenant_signatures']);
         $this->assertSame(1, Tenant::count());
         Mail::assertQueued(AccommodationSignedCopy::class, 1);
+    }
+
+    public function test_revision_replaces_links_and_requires_both_adults_to_sign_again(): void
+    {
+        [, , , $source, $data] = $this->setupAgreement();
+        $this->fakeSignedPdf();
+        $data['subtenants'][] = ['first_name' => 'Adult', 'last_name' => 'Two', 'dob' => now('Pacific/Auckland')->subYearsNoOverflow(18)->toDateString(), 'email' => 'second@example.test'];
+        $data['subtenants'][] = ['first_name' => 'Child', 'last_name' => 'One', 'dob' => now('Pacific/Auckland')->subYears(17)->toDateString(), 'email' => 'minor@example.test'];
+        $data['subtenants'][] = ['first_name' => 'Child', 'last_name' => 'Two', 'dob' => '2018-05-05'];
+        $agreement = $this->generate($source, $data);
+        $root = '/portal/accommodation/forms/agreements/'.$agreement->id;
+        $main = '/agreement/'.$agreement->signingCredential(0);
+        $second = '/agreement/'.$agreement->signingCredential(1);
+        $oldPdf = $agreement->pdf_path;
+        $this->assertNull($agreement->signingCredential(2));
+        $this->get('/agreement/'.$agreement->signing_token.'/sign')->assertNotFound();
+        $doc = $this->get($main.'/document')->assertOk()->assertSee('Sub-Tenant 4 Details');
+        $this->assertSame(2, substr_count($doc->getContent(), 'Awaiting signature'));
+        $this->get($second.'/sign')->assertInertia(fn (Assert $page) => $page
+            ->where('individualLink', true)->has('signers', 1)->where('signers.0.name', 'Adult Two'));
+        $linkMail = \App\Mail\AgreementSigningLink::class;
+        Mail::assertQueued($linkMail, 2);
+        Mail::assertQueued($linkMail, fn ($mail) => $mail->hasTo('second@example.test') && str_ends_with($mail->signUrl, $second.'/sign'));
+        Mail::assertQueued($linkMail, fn ($mail) => $mail->hasTo('tenant@example.test') && str_ends_with($mail->signUrl, $main.'/sign'));
+        Mail::assertNotQueued($linkMail, fn ($mail) => $mail->hasTo('minor@example.test'));
+
+        $signature = ['signature_data' => self::PNG, 'terms_accepted' => true];
+        $this->post($main.'/sign', ['signer_index' => 1, 'signer_name' => 'Adult Two'] + $signature)->assertUnprocessable();
+        $this->sign($agreement)->assertRedirect($main.'/sign');
+        $this->get($main.'/sign')->assertInertia(fn (Assert $page) => $page->where('signers.0.signed', true));
+        $this->getJson($root.'/edit')->assertOk()->assertJsonPath('version', 1)->assertJsonMissingPath('data.tenant_signatures');
+        $data['notes'] = 'Revised special conditions';
+        $this->postJson('/portal/accommodation/forms/agreements/preview', [
+            'agreement_type' => 'standard_flatmate', 'revision_id' => $agreement->id, 'data' => $data,
+        ])->assertOk()->assertSee('Revised special conditions');
+        $this->get($main.'/document')->assertOk()->assertDontSee('Revised special conditions');
+
+        $this->post($root.'/revise', ['version' => 1, 'data' => $data])->assertSessionHas('success');
+        $agreement->refresh();
+        $this->assertSame(1, AccommodationAgreement::count());
+        $this->assertSame('sent', $agreement->status);
+        $this->assertSame([], $agreement->data['tenant_signatures']);
+        Storage::disk('local')->assertExists([$oldPdf, $agreement->pdf_path]);
+        $this->assertNotSame($oldPdf, $agreement->pdf_path);
+        Mail::assertQueued($linkMail, 4);
+        $this->get($root.'/history')->assertInertia(fn (Assert $page) => $page
+            ->has('revisions', 1)->where('revisions.0.version', 1)->where('revisions.0.signers.0.signed', true)
+            ->where('signers.0.signed', false)->where('signers.1.signed', false)->missing('revisions.0.data'));
+        $this->get($root.'/history/1/pdf')->assertDownload('agreement-'.$agreement->id.'-version-1.pdf');
+        $this->delete($root)->assertSessionHas('error');
+        $this->post($root.'/revise', ['version' => 1, 'data' => $data])->assertSessionHasErrors('agreement');
+        foreach ([$main, $second] as $old) {
+            $this->get($old.'/sign')->assertNotFound();
+            $this->get($old.'/document')->assertNotFound();
+            $this->get($old.'/signed-pdf')->assertNotFound();
+            $this->post($old.'/sign', ['signer_name' => 'Synthetic Tenant'] + $signature)->assertNotFound();
+        }
+
+        $revisedSecond = '/agreement/'.$agreement->signingCredential(1);
+        $this->get($revisedSecond.'/document')->assertOk()->assertSee('Revised special conditions');
+        $this->post($revisedSecond.'/sign', ['signer_name' => 'Adult Two'] + $signature)->assertRedirect($revisedSecond.'/sign');
+        $this->assertSame(0, Tenant::count());
+        $this->post($root.'/resend')->assertSessionHas('success');
+        Mail::assertQueued($linkMail, 5);
+        $this->sign($agreement)->assertRedirect('/agreement/'.$agreement->signingCredential(0).'/signed');
+        $this->assertSame('signed', $agreement->fresh()->status);
+        $this->assertSame(1, Tenant::count());
+        $this->get($revisedSecond.'/signed-pdf')->assertDownload();
+        $this->getJson($root.'/edit')->assertStatus(409);
+    }
+
+    public function test_existing_viewed_agreement_revises_from_the_saved_record(): void
+    {
+        [, , , $source, $data] = $this->setupAgreement();
+        $data['subtenants'][] = ['first_name' => 'Second', 'last_name' => 'Tenant', 'dob' => '1981-06-07', 'email' => 'second@example.test'];
+        $agreement = $this->generate($source, $data);
+        $legacy = $agreement->data;
+        unset($legacy['signer_indexes']);
+        $agreement->update(['data' => $legacy, 'signing_token' => 'legacy-shared-link', 'status' => 'viewed']);
+        $root = '/portal/accommodation/forms/agreements/'.$agreement->id;
+        $this->get('/agreement/legacy-shared-link/sign')->assertInertia(fn (Assert $page) => $page->has('signers', 2));
+        $edit = $this->getJson($root.'/edit')->assertOk()->assertJsonPath('data.subtenants.1.email', 'second@example.test');
+        $this->post($root.'/revise', ['version' => $edit->json('version'), 'data' => $edit->json('data')])->assertSessionHas('success');
+        $this->get('/agreement/legacy-shared-link/sign')->assertNotFound();
+        $this->get($agreement->fresh()->signingUrl(1))->assertInertia(fn (Assert $page) => $page
+            ->has('signers', 1)->where('signers.0.name', 'Second Tenant'));
+        $this->assertSame(1, AccommodationAgreement::count());
+    }
+
+    public function test_family_cannot_issue_with_an_unknown_age_or_shared_adult_address(): void
+    {
+        [, , , $source, $data] = $this->setupAgreement();
+        $data['subtenants'][] = ['first_name' => 'Second', 'email' => 'TENANT@example.test'];
+        $url = '/portal/accommodation/forms/agreements/generate';
+        $input = ['source' => 'general', 'source_id' => $source->id, 'agreement_type' => 'standard_flatmate'];
+        $this->postJson($url, $input + ['data' => $data])->assertJsonValidationErrors('data.subtenants.1.dob');
+        $data['subtenants'][1]['dob'] = '1990-05-05';
+        $this->postJson($url, $input + ['data' => $data])->assertJsonValidationErrors('data.subtenants.1.email');
+        $this->assertSame(0, AccommodationAgreement::count());
+        Mail::assertNothingOutgoing();
     }
 
     public function test_transient_inclusive_rent_does_not_add_separate_utilities(): void
@@ -667,7 +768,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
     public function test_partial_signatures_and_freshly_completed_agreements_cannot_be_deleted(): void
     {
         [, , , $source, $data] = $this->setupAgreement();
-        $data['subtenants'][] = ['first_name' => 'Second', 'last_name' => 'Tenant'];
+        $data['subtenants'][] = ['first_name' => 'Second', 'last_name' => 'Tenant', 'dob' => '1981-06-07', 'email' => 'second@example.test'];
         $agreement = $this->generate($source, $data);
         $stale = $agreement->fresh();
         $this->sign($agreement)->assertRedirect();
@@ -676,7 +777,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $this->assertCount(1, $agreement->fresh()->data['tenant_signatures']);
         Storage::disk('local')->assertExists($agreement->pdf_path);
         $this->fakeSignedPdf();
-        $this->post('/agreement/'.$agreement->signing_token.'/sign', ['signer_name' => 'Second Tenant', 'signer_index' => 1, 'signature_data' => self::PNG, 'terms_accepted' => true])->assertRedirect();
+        $this->post('/agreement/'.$agreement->signingCredential(1).'/sign', ['signer_name' => 'Second Tenant', 'signer_index' => 1, 'signature_data' => self::PNG, 'terms_accepted' => true])->assertRedirect();
         // Route binding may have happened before the signature committed.
         app(\App\Http\Controllers\Portal\AccommodationAgreementController::class)->destroy($stale);
         $this->assertNotNull($agreement->fresh());
@@ -743,7 +844,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
     {
         [, , , $source, $data] = $this->setupAgreement();
         $agreement = $this->generate($source, $data);
-        $this->post('/agreement/'.$agreement->signing_token.'/sign', ['signer_name' => 'Different Person', 'signature_data' => self::PNG, 'terms_accepted' => true])
+        $this->post('/agreement/'.$agreement->signingCredential().'/sign', ['signer_name' => 'Different Person', 'signature_data' => self::PNG, 'terms_accepted' => true])
             ->assertSessionHasErrors('signer_name');
         $this->assertSame([], $agreement->fresh()->data['tenant_signatures']);
         $this->fakeSignedPdf();
