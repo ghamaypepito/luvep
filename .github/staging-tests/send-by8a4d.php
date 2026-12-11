@@ -65,7 +65,12 @@ try {
     $phase = 'rendering proposal notification';
     $lead->email = $recipient;
     $manager = Mail::getFacadeRoot();
-    $mailer = $manager->mailer('resend');
+    $smtp = config('mail.mailers.'.config('mail.default'), []);
+    $host = strtolower((string) (parse_url((string) ($smtp['url'] ?? ''), PHP_URL_HOST) ?: ($smtp['host'] ?? '')));
+    if (($smtp['transport'] ?? null) !== 'smtp' || in_array($host, ['', 'localhost', '127.0.0.1', '::1'], true)) {
+        throw new RuntimeException();
+    }
+    $mailer = $manager->mailer();
     Bus::fake();
     Mail::fake();
     app(LeadDocumentController::class)->sendProposalReadyEmail($lead);
