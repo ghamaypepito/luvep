@@ -14,14 +14,6 @@ Through your tracker you can:
 - Reach out if anything needs adjusting
 @endif
 
-@foreach($proposalOptions ?? [] as $option)
-**{{ $option['title'] }}**
-
-@foreach($option['schools'] as $school)
-- {{ \App\Services\ProgramProposalOptions::describeSchool($school) }}
-@endforeach
-
-@endforeach
 <x-mail::button :url="$trackUrl">
 {{ ($documentOnly ?? false) ? 'Open English agreement' : 'Open my tracker' }}
 </x-mail::button>

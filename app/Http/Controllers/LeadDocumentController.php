@@ -1646,7 +1646,7 @@ class LeadDocumentController extends Controller
                 'reasons' => ['sometimes', 'array', 'max:5'],
                 'reasons.*' => ['nullable', 'string', 'max:1000'],
             ]);
-            $programs = \App\Services\ProgramProposalOptions::query()->whereIn('id', $data['program_ids'])->get()->keyBy('id');
+            $programs = \App\Models\Program::with('school')->whereIn('id', $data['program_ids'])->get()->keyBy('id');
 
             return $this->draftPdfResponse($lead, $type, 'agreements.proposal-draft', [
                 'lead' => $lead,
@@ -1999,16 +1999,13 @@ class LeadDocumentController extends Controller
             // suggested programs. Falls back to the plain Mailable if the
             // template is missing/inactive or has no email channel.
             $templateKey = $kind === 'proposal' ? 'program_proposal' : 'consultancy_agreement';
-            $options = $kind === 'proposal' ? \App\Services\ProgramProposalOptions::forLead($lead) : null;
-            $vars = $options === null ? $agreementContext : $this->proposalProgramVars($options);
+            $vars = $kind === 'proposal' ? $this->proposalProgramVars($lead) : $agreementContext;
 
             $res = app(\App\Services\CommunicationService::class)
                 ->sendTemplated($templateKey, $lead, $vars);
 
             if (! $res['email']) {
-                Mail::to($lead->email)->send(new \App\Mail\DocumentReadyNotification(
-                    $lead, $kind, $agreementContext['agreement_url'] ?? null, proposalOptions: $options?->all() ?? [],
-                ));
+                Mail::to($lead->email)->send(new \App\Mail\DocumentReadyNotification($lead, $kind, $agreementContext['agreement_url'] ?? null));
             }
 
             // Start the post-proposal feedback drip (day 1/2/5) on an actual
@@ -2066,12 +2063,11 @@ class LeadDocumentController extends Controller
             return true;
         }
 
-        $options = \App\Services\ProgramProposalOptions::forLead($lead);
         $res = app(\App\Services\CommunicationService::class)
-            ->sendTemplated('program_proposal', $lead, $this->proposalProgramVars($options));
+            ->sendTemplated('program_proposal', $lead, $this->proposalProgramVars($lead));
 
         if (! ($res['email'] ?? null)) {
-            Mail::to($lead->email)->send(new \App\Mail\DocumentReadyNotification($lead, 'proposal', proposalOptions: $options->all()));
+            Mail::to($lead->email)->send(new \App\Mail\DocumentReadyNotification($lead, 'proposal'));
         }
 
         return true;
@@ -2108,8 +2104,13 @@ class LeadDocumentController extends Controller
         return true;
     }
 
-    private function proposalProgramVars(\Illuminate\Support\Collection $options): array
+    private function proposalProgramVars(Lead $lead): array
     {
+        $ids = is_array($lead->proposed_program_ids) ? $lead->proposed_program_ids : [];
+
+        $lines = \App\Models\Program::whereIn('id', $ids)
+            ->get(['id', 'title', 'level', 'price_text'])
+            ->keyBy('id');
 
         $vars = [
             'program_1' => '', 'program_2' => '', 'program_3' => '',
@@ -2118,19 +2119,24 @@ class LeadDocumentController extends Controller
         $optionsHtml = '';
 
         $slot = 1;
-        foreach ($options->take(5) as $option) {
+        foreach ($ids as $pid) {
+            if ($slot > 5) {
+                break;
+            }
+            $p = $lines->get($pid);
+            if (! $p) {
+                continue;
+            }
+
             $parts = array_filter([
-                $option['title'],
-                $option['level'] ? "Level {$option['level']}" : null,
-                count($option['schools']) < 2 ? $option['price_text'] : null,
+                $p->title,
+                $p->level ? "Level {$p->level}" : null,
+                $p->price_text ?: null,
             ]);
             $text = implode(' · ', $parts);
-            $schools = array_map(\App\Services\ProgramProposalOptions::describeSchool(...), $option['schools']);
-            $vars['program_'.$slot] = $text.($schools ? ' — '.implode(' / ', $schools) : '');
+            $vars['program_'.$slot] = $text;
+            // Escape the dynamic text; the surrounding markup is ours.
             $optionsHtml .= '<p style="margin:4px 0;"><strong>Option '.$slot.':</strong> '.e($text).'</p>';
-            foreach ($schools as $school) {
-                $optionsHtml .= '<p style="margin:4px 0 4px 16px;">'.e($school).'</p>';
-            }
             $slot++;
         }
 

@@ -74,15 +74,6 @@
     institution has been endorsed.
 </p>
 
-@foreach($programme_options ?? [] as $option)
-    <p><strong>{{ $option['title'] }}</strong></p>
-    <ul>
-    @foreach($option['schools'] as $school)
-        <li>{{ \App\Services\ProgramProposalOptions::describeSchool($school) }}</li>
-    @endforeach
-    </ul>
-@endforeach
-
 <div class="article-bar">ESTIMATED COSTS</div>
 <p>
     A detailed cost breakdown — tuition, living expenses, visa fees, and
