@@ -575,7 +575,7 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
                                         <Label>Intake</Label>
                                         <Input maxLength={255} value={data.intake_months ?? ''} onChange={e => setField('intake_months', e.target.value)} />
                                     </label>
-                                </>
+                                </>}
                                 <div>
                                     <Label>Industry</Label>
                                     <Input value={data.industry} onChange={e => setField('industry', e.target.value)} placeholder="e.g. Healthcare, IT, Construction" />
