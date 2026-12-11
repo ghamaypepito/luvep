@@ -56,7 +56,7 @@ try {
 
         return Lead::withoutEvents(fn () => Lead::create([
             'first_name' => 'Staging', 'last_name' => 'Proposal QA',
-            'email' => 'qa-by8a4d-mail-'.$run.'@example.test', 'tracking_code' => Str::upper(Str::random(24)),
+            'email' => 'qa-by8a4d-mail-'.$run.'@example.test', 'tracking_code' => Str::upper(Str::random(16)),
             'status' => 'Proposal Sent', 'proposed_program_ids' => [$program->id],
             'proposal_review' => ['status' => 'approved', 'approved_at' => now()->toIso8601String()],
         ]));
