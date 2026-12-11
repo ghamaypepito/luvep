@@ -12,6 +12,7 @@ import {
 import Navbar from '@/components/layout/Navbar';
 import Footer from '@/components/layout/Footer';
 import ProgramDetailsModal from '@/components/ui/ProgramDetailsModal';
+import SchoolOfferings from '@/components/programs/SchoolOfferings';
 
 // Human-readable file size from a byte count.
 const fmtBytes = (bytes) => {
@@ -3596,7 +3597,7 @@ function ProposalShortlist({ proposal, code }) {
                                 </div>
                                 <h3 className="text-[14px] font-bold text-gray-900 leading-snug mb-2">{p.title}</h3>
                                 <ul className="text-[12px] text-gray-600 space-y-1 mb-3">
-                                    {p.location && (
+                                    {!p.school_offerings?.length && p.location && (
                                         <li className="inline-flex items-center gap-1.5">
                                             <MapPin size={11} className="text-gray-400" /> {p.location}
                                         </li>
@@ -3606,13 +3607,14 @@ function ProposalShortlist({ proposal, code }) {
                                             <Clock size={11} className="text-gray-400" /> {p.duration_months} months
                                         </li>
                                     )}
-                                    {p.intake_months && (
+                                    {!p.school_offerings?.length && p.intake_months && (
                                         <li className="inline-flex items-center gap-1.5">
                                             <Award size={11} className="text-gray-400" /> Intake: {p.intake_months}
                                         </li>
                                     )}
                                 </ul>
-                                {p.price_text && (
+                                {p.school_offerings?.length > 0 && <div className="mb-3 text-xs text-gray-800"><SchoolOfferings schools={p.school_offerings} /></div>}
+                                {p.price_text && (p.school_offerings?.length ?? 0) < 2 && (
                                     <p className="text-[11px] font-semibold text-gray-700 mb-3">{p.price_text}</p>
                                 )}
                                 {p.reason && (

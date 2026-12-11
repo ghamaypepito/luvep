@@ -164,11 +164,11 @@ class LeadTrackingController extends Controller
         }
         $allIds = $allIds->map(fn ($x) => (int) $x)->unique()->values();
 
-        $programs = \App\Models\Program::whereIn('id', $allIds)
-            ->get(['id', 'title', 'slug', 'level', 'category', 'industry', 'location', 'price_text', 'duration_months', 'intake_months', 'image'])
+        $programs = \App\Services\ProgramProposalOptions::query()->whereIn('id', $allIds)
+            ->get(['id', 'title', 'slug', 'level', 'category', 'industry', 'location', 'price_text', 'duration_months', 'intake_months', 'image', 'school_id', 'institution', 'tuition_fee', 'tuition_fees', 'tuition_fee_notes', 'specialization'])
             ->keyBy('id');
 
-        $mapOne = fn ($p) => [
+        $mapOne = fn ($p, $meta) => [
             'id' => $p->id,
             'title' => $p->title,
             'slug' => $p->slug,
@@ -181,14 +181,15 @@ class LeadTrackingController extends Controller
             'intake_months' => $p->intake_months,
             'image_url' => $p->image ? \Illuminate\Support\Facades\Storage::disk('public')->url($p->image) : null,
             'public_url' => '/program-details/'.($p->slug ?: $p->id),
+            'school_offerings' => $p->proposalSchoolOptions($meta)->all(),
         ];
         // Preserve staff-picked ordering exactly. Drop ids whose Program
         // vanished. Merge in the per-program "why this program" reason from the
         // supplied reasons map (keyed by program id).
-        $mapIds = fn ($idList, $reasons = []) => collect($idList)
+        $mapIds = fn ($idList, $reasons = [], $meta = []) => collect($idList)
             ->map(fn ($id) => $programs->get((int) $id))
             ->filter()
-            ->map(fn ($p) => array_merge($mapOne($p), [
+            ->map(fn ($p) => array_merge($mapOne($p, $meta[$p->id] ?? []), [
                 'reason' => trim((string) ($reasons[(string) $p->id] ?? ($reasons[$p->id] ?? ''))) ?: null,
             ]))
             ->values();
@@ -196,7 +197,7 @@ class LeadTrackingController extends Controller
         $activeReasons = is_array($lead->proposed_program_reasons) ? $lead->proposed_program_reasons : [];
 
         return [
-            'programs' => $mapIds($ids, $activeReasons),
+            'programs' => $mapIds($ids, $activeReasons, $lead->proposed_program_meta ?? []),
             'preferred_program_id' => $lead->preferred_program_id,
             'chosen_at' => optional($lead->preferred_program_chosen_at)->toIso8601String(),
             // Earlier proposals, newest first — read-only history for the client.

@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Lead;
 use App\Models\Program;
 use App\Models\User;
+use App\Services\ProgramProposalOptions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 
@@ -46,11 +47,10 @@ class ProgramVerificationController extends Controller
         // Resolve every program + staff name referenced, in two queries.
         $allIds = $leads->flatMap(fn ($l) => is_array($l->proposed_program_ids) ? $l->proposed_program_ids : [])
             ->map(fn ($x) => (int) $x)->unique()->values();
-        $programs = Program::whereIn('id', $allIds)
-            ->with('school:id,name')
+        $programs = ProgramProposalOptions::query()->whereIn('id', $allIds)
             ->get([
                 'id', 'school_id', 'title', 'level', 'category', 'location', 'institution',
-                'price_text', 'tuition_fee', 'tuition_fees', 'intake_months',
+                'price_text', 'tuition_fee', 'tuition_fees', 'tuition_fee_notes', 'intake_months', 'specialization',
                 'duration_months', 'credits', 'residency_points',
             ])
             ->keyBy('id');
@@ -83,6 +83,7 @@ class ProgramVerificationController extends Controller
                         'title' => $p->title,
                         'level' => $p->level,
                         'category' => $p->category,
+                        'schools' => $p->proposalSchoolOptions($m)->all(),
                         'school' => $m['school'] ?? (optional($p->school)->name ?: $p->institution),
                         'intake' => $m['intake'] ?? $p->intake_months,
                         'fee' => $fee,
@@ -392,7 +393,8 @@ class ProgramVerificationController extends Controller
                 // was sent, so the built-in client email falls back only when the
                 // admin hasn't set one — no double client email.
                 $ids = is_array($lead->proposed_program_ids) ? array_map('intval', $lead->proposed_program_ids) : [];
-                $titles = \App\Models\Program::whereIn('id', $ids)->orderBy('title')->pluck('title')->all();
+                $titles = ProgramProposalOptions::forLead($lead)->sortBy('title')->map(fn ($option) =>
+                    $option['title'].($option['schools'] ? ' — '.implode(' / ', array_column($option['schools'], 'name')) : ''))->all();
                 $firedClient = app(\App\Services\EmailAutomationService::class)->fire('education.proposal.approved', $lead->fresh(), [
                     'program_list' => implode(', ', $titles),
                     'program_count' => count($ids),
@@ -442,7 +444,9 @@ class ProgramVerificationController extends Controller
         $total = $progRows->count();
         $confirmed = $progRows->where('fee_confirmed', true)->count();
 
-        $intakesOpen = $total > 0 && $progRows->every(fn ($r) => ! empty($r['intake']));
+        $intakesOpen = $total > 0 && $progRows->every(fn ($r) => count($r['schools']) > 1
+            ? collect($r['schools'])->every(fn ($school) => filled($school['intake_months']))
+            : filled($r['intake']));
 
         $docKeys = $lead->documents->pluck('checklist_key')->filter()->map(fn ($k) => strtolower((string) $k));
         $hasPassport = $docKeys->contains('passport');

@@ -37,13 +37,12 @@ export default function ProgramDetails({ program }) {
             : [])
     ).filter(row => hasProgramCost(row.amount));
     const offerings = program?.school_offerings ?? [];
-    const primarySchool = offerings.find(school => school.primary);
-    const additionalSchools = offerings.filter(school => !school.primary);
-    const feesBySchool = [
-        ...((primarySchool || tuitionRows.length) ? [{ name: primarySchool?.name, rows: tuitionRows }] : []),
-        ...additionalSchools.map(school => ({ name: school.name, id: school.id, rows: school.tuition_fee != null ? [{ amount: school.tuition_fee }] : [] })),
-    ];
-    const intakes = offerings.length ? offerings : (program?.intake_months ? [{ name: program?.institution, intake_months: program.intake_months }] : []);
+    const feesBySchool = offerings.length ? offerings.map(school => ({
+        ...school,
+        rows: school.tuition_fees?.filter(row => hasProgramCost(row.amount)).length
+            ? school.tuition_fees.filter(row => hasProgramCost(row.amount))
+            : (hasProgramCost(school.tuition_fee) ? [{ amount: school.tuition_fee, notes: school.tuition_fee_notes }] : []),
+    })) : [{ rows: tuitionRows, intake_months: program?.intake_months, location: program?.location }];
     const fmt = (val) => {
         if (val === null || val === undefined || val === '') return '—';
         const n = Number(val);
@@ -100,7 +99,7 @@ export default function ProgramDetails({ program }) {
                                 <h1 className="text-4xl md:text-5xl font-bold text-[#282728] mb-2 leading-tight">
                                     {program?.title || 'Program'}
                                 </h1>
-                                <h2 className="text-2xl font-normal text-[#436235] mb-8">{program?.location || ''}</h2>
+                                <h2 className="text-2xl font-normal text-[#436235] mb-8">{offerings.length > 1 ? '' : (program?.location || '')}</h2>
 
                                 <div className="prose prose-lg text-gray-600 leading-relaxed space-y-4">
                                     {paragraphs.length === 0 ? (
@@ -117,7 +116,7 @@ export default function ProgramDetails({ program }) {
                                         alt={program?.title || ''}
                                         className="absolute inset-0 w-full h-full object-cover"
                                     />
-                                    {program?.intake_months && (
+                                    {offerings.length < 2 && program?.intake_months && (
                                         <div className="absolute top-6 right-6 bg-[#1a1a1a]/80 backdrop-blur-sm text-white px-4 py-2 rounded-lg text-sm font-medium uppercase tracking-wide">
                                             {program.intake_months}
                                         </div>
@@ -181,7 +180,7 @@ export default function ProgramDetails({ program }) {
 
                 <div className="mb-16 grid grid-cols-1 gap-8 empty:hidden md:grid-cols-2">
                     {/* Specialization Card — hidden when empty */}
-                    {program?.specialization && String(program.specialization).trim() && (
+                    {!offerings.length && program?.specialization && String(program.specialization).trim() && (
                         <div className="bg-white p-8 rounded-2xl shadow-[0_4px_20px_rgba(0,0,0,0.05)] border border-gray-100 h-full">
                             <h3 className="text-lg font-bold text-[#282728] mb-4">Specialization</h3>
                             <p className="text-sm text-gray-600 leading-relaxed">
@@ -228,8 +227,8 @@ export default function ProgramDetails({ program }) {
                             </div>
 
                             <div className="space-y-5">
-                                {feesBySchool.length ? feesBySchool.map(({ id, name, rows }) => (
-                                    <div key={id ?? 'primary'} className="space-y-2">
+                                {feesBySchool.map(({ id, name, rows, intake_months, location, specialization, tuition_fee }) => (
+                                    <section key={id ?? name ?? 'programme'} className="space-y-2 border-b border-gray-100 pb-4">
                                         {name && <h4 className="break-words text-sm font-semibold text-[#282728]">{name}</h4>}
                                         {rows.length ? rows.map((row, index) => (
                                             <div key={index} className="flex items-baseline justify-between gap-4">
@@ -240,23 +239,18 @@ export default function ProgramDetails({ program }) {
                                                 </span>
                                             </div>
                                         )) : <p className="text-sm text-gray-500">No tuition fee specified.</p>}
-                                    </div>
-                                )) : <p className="text-sm text-gray-500">No tuition fee specified.</p>}
+                                        {hasProgramCost(tuition_fee) && !rows.some(row => Number(row.amount) === Number(tuition_fee)) && (
+                                            <p className="text-sm text-gray-600"><strong>Tuition amount</strong> NZD {fmt(tuition_fee)}</p>
+                                        )}
+                                        <dl className="space-y-1 break-words text-sm text-gray-600">
+                                            <div><dt className="inline font-semibold">Intake </dt><dd className="inline">{intake_months || 'To be confirmed'}</dd></div>
+                                            {location && <div><dt className="inline font-semibold">Campus / location </dt><dd className="inline">{location}</dd></div>}
+                                            {specialization?.trim() && <div><dt className="inline font-semibold">Specialization </dt><dd className="inline whitespace-pre-line">{specialization}</dd></div>}
+                                        </dl>
+                                    </section>
+                                ))}
                             </div>
 
-                            <section className="mt-8">
-                                <h4 className="mb-4 border-b border-gray-200 pb-2 text-sm font-bold uppercase tracking-wider text-[#282728]">Intakes</h4>
-                                {intakes.length ? (
-                                    <dl className="space-y-3">
-                                        {intakes.map(school => (
-                                            <div key={school.id ?? 'primary'} className="grid gap-1 text-sm sm:grid-cols-2 sm:gap-4">
-                                                <dt className="break-words font-semibold text-[#282728]">{school.name || 'Programme intake'}</dt>
-                                                <dd className="break-words text-gray-600">{school.intake_months || 'To be confirmed'}</dd>
-                                            </div>
-                                        ))}
-                                    </dl>
-                                ) : <p className="text-sm text-gray-500">No intake specified.</p>}
-                            </section>
                         </div>
 
                         {/* Cost Card */}

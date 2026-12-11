@@ -40,24 +40,13 @@ class ProgramSchoolBranding
             $brandingSlug = $school?->slug ?? ($institution === '' ? $legacySlug : null);
             $name = $school?->name ?? ($institution !== '' ? $institution : ($logos[$brandingSlug]['name'] ?? null));
             $logoUrl = self::logoUrl($school, $brandingSlug);
-            $offerings = collect($program->getRelations()['additionalSchools'] ?? [])->map(fn (School $provider) => [
-                'id' => $provider->id,
-                'name' => $provider->name,
-                'logo_url' => self::logoUrl($provider),
-                'tuition_fee' => $provider->pivot->tuition_fee,
-                'intake_months' => $provider->pivot->intake_months,
-                'primary' => false,
+            $program->setRelation('school', $school);
+            $offerings = $program->schoolOptions($name, $school?->id)->map(fn (array $offering) => [
+                ...$offering,
+                'logo_url' => $offering['id'] === $school?->id
+                    ? $logoUrl : self::logoUrl($schoolsById->get($offering['id'])),
             ]);
-
-            if ($name !== null) {
-                $offerings->prepend([
-                    'id' => $school?->id,
-                    'name' => $name,
-                    'logo_url' => $logoUrl,
-                    'intake_months' => $program->intake_months,
-                    'primary' => true,
-                ]);
-            }
+            $program->unsetRelation('school');
 
             $program->setAttribute('school_name', $name);
             $program->setAttribute('school_logo_url', $logoUrl);

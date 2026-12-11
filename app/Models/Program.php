@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 
 class Program extends Model
@@ -79,9 +80,77 @@ class Program extends Model
 
     public function additionalSchools(): BelongsToMany
     {
+        $fields = ['tuition_fee', 'intake_months', 'position'];
+        if (self::schoolOfferingDetailsInstalled()) {
+            $fields = [...$fields, 'location', 'specialization'];
+        }
+
         return $this->belongsToMany(School::class, 'program_school_offerings')
-            ->withPivot('tuition_fee', 'intake_months', 'position')
+            ->withPivot($fields)
             ->orderByPivot('position');
+    }
+
+    public static function schoolOfferingDetailsInstalled(): bool
+    {
+        return Schema::hasColumns('program_school_offerings', ['location', 'specialization']);
+    }
+
+    public function schoolOptions(?string $name = null, ?int $schoolId = null): Collection
+    {
+        // The first offering still uses the legacy columns for existing school
+        // management integrations. Every consumer receives the same public shape.
+        $name ??= $this->school?->name ?: $this->institution;
+        $schoolId ??= $this->school_id;
+        $additional = $this->relationLoaded('additionalSchools')
+            ? $this->additionalSchools
+            : (self::schoolOfferingsInstalled() ? $this->additionalSchools : collect());
+        $options = $additional->reject(fn (School $school) => $school->id === $schoolId)
+            ->map(fn (School $school) => [
+                'id' => $school->id,
+                'name' => $school->name,
+                'tuition_fee' => $school->pivot->tuition_fee,
+                'intake_months' => $school->pivot->intake_months,
+                'location' => $school->pivot->location,
+                'specialization' => $school->pivot->specialization,
+            ]);
+        if (filled($name)) {
+            $options->prepend([
+                'id' => $schoolId,
+                'name' => $name,
+                'tuition_fee' => $this->tuition_fee,
+                'tuition_fees' => $this->tuition_fees,
+                'tuition_fee_notes' => $this->tuition_fee_notes,
+                'intake_months' => $this->intake_months,
+                'location' => $this->location,
+                'specialization' => $this->specialization,
+            ]);
+        }
+
+        return $options->values();
+    }
+
+    public function proposalSchoolOptions(array $overrides = []): Collection
+    {
+        $options = $this->schoolOptions();
+        if ($options->count() > 1) {
+            return $options;
+        }
+
+        $name = $overrides['school'] ?? $options->first()['name'] ?? null;
+        if (blank($name)) {
+            return $options;
+        }
+
+        $school = $options->first() ?? ['id' => null, 'location' => $this->location, 'specialization' => $this->specialization];
+        $school['name'] = $name;
+        $school['tuition_fee'] = $overrides['fee'] ?? $school['tuition_fee'] ?? $this->tuition_fee;
+        $school['intake_months'] = $overrides['intake'] ?? $school['intake_months'] ?? $this->intake_months;
+        if (isset($overrides['fee'])) {
+            $school['tuition_fees'] = [];
+            $school['tuition_fee_notes'] = null;
+        }
+
+        return collect([$school]);
     }
 
     /**
@@ -93,6 +162,7 @@ class Program extends Model
         return [
             'id' => $this->id,
             'title' => $this->title,
+            'school_offerings' => $this->schoolOptions()->all(),
             'institution' => $this->institution ?: optional($this->school)->name,
             'location' => $this->location,
             'level' => $this->level,
