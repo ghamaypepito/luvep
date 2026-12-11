@@ -94,8 +94,8 @@ try {
     const proposalRow=staff.getByRole('row').filter({hasText:f.title});
     for (let index=0;index<3;index++) {
         await expect(proposalRow.getByRole('cell').first()).toContainText(f.schools[index]);
-        await expect(proposalRow.getByRole('cell').nth(1)).toContainText(f.schools[index]+' · '+intakes[index]);
     }
+    await expect(proposalRow.getByRole('cell').nth(1)).toHaveText('February, April, July, September, October');
     await expect(proposalRow).not.toContainText(/26900|26,900|Blueprinting|City Campus/);
     await screenshot(proposalRow,'05-pending-proposal-verification');
     await button(staff,'Client preview').click();

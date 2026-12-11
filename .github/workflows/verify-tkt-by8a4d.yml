@@ -18,7 +18,7 @@ jobs:
       - name: Check staging deployment
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 48720867531 --exit-status --interval 10
+        run: gh run watch 48723447443 --exit-status --interval 10
       - name: Install browser
         run: |
           npm --prefix /tmp/by8a4d-browser install --no-save --package-lock=false @playwright/test@1.59.1
