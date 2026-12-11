@@ -76,12 +76,13 @@ try {
 
     await staff.goto(f.origin+'/admin/leads/proposals-agreements');
     await button(staff,'New document').click();
-    await staff.getByPlaceholder('Search name, email or LP ID…').fill('Programme QA');
-    await staff.getByRole('button',{name:/Synthetic Programme QA/}).filter({hasText:process.env.QA_RUN}).click();
-    await staff.locator('select').filter({has:staff.locator('option[value="proposal"]')}).selectOption('proposal');
-    const pickerSearch=staff.getByPlaceholder('Search title, school, location or level…');
+    const modal=staff.locator('div.fixed.inset-0').filter({has:view(staff,'New proposal or agreement')});
+    await modal.getByPlaceholder('Search name, email or LP ID…').fill(process.env.QA_RUN);
+    await modal.getByRole('button',{name:/Synthetic Programme QA/}).filter({hasText:process.env.QA_RUN}).click();
+    await modal.locator('select').filter({has:staff.locator('option[value="proposal"]')}).selectOption('proposal');
+    const pickerSearch=modal.getByPlaceholder('Search title, school, location or level…');
     await pickerSearch.fill(f.schools[2]);
-    const card=staff.getByRole('button').filter({has:staff.getByText(f.title,{exact:true})});
+    const card=modal.getByRole('button').filter({has:staff.getByText(f.title,{exact:true})});
     for (let index=0;index<3;index++) {
         await expect(card).toContainText(f.schools[index]+' – '+campuses[index]);
     }
