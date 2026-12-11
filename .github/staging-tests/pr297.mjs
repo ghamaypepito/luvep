@@ -75,6 +75,10 @@ try {
     const featuredCard = featuredLink.locator('../..');
     await checkArtwork(featuredCard, 'Master of Teaching and Learning', 'education.png', 2);
     const featuredSection = desktop.getByRole('heading', { name: /Best 10 New Zealand study programs/ }).locator('xpath=ancestor::section[1]');
+    for (const photo of await featuredSection.locator('img[loading="lazy"]').all()) {
+        await photo.scrollIntoViewIfNeeded();
+        await expect.poll(() => photo.evaluate(img => img.complete && img.naturalWidth > 0)).toBe(true);
+    }
     await featuredSection.screenshot({ path: 'proof/03-best-10.png', animations: 'disabled' });
     const next = featuredSection.getByRole('button', { name: /next/i }).first();
     await next.click();
