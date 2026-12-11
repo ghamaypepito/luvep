@@ -22,9 +22,9 @@ try {
     await staff.goto(f.origin+'/admin/programs');
     await button(staff,'Create Program').click();
     await staff.getByPlaceholder('e.g. NZ Diploma in Enrolled Nursing').fill(f.title);
-    await staff.locator('select').filter({has:staff.locator('option[value="published"]')}).selectOption('published');
-    await staff.locator('select').filter({has:staff.locator('option', {hasText:'Level 7'})}).selectOption('7');
-    await staff.locator('select').filter({has:staff.locator('option[value="bachelors"]')}).selectOption('bachelors');
+    await staff.locator('select').filter({has:staff.locator('option[value="published"]')}).last().selectOption('published');
+    await staff.locator('select').filter({has:staff.locator('option', {hasText:'Level 7'})}).last().selectOption('7');
+    await staff.locator('select').filter({has:staff.locator('option[value="bachelors"]')}).last().selectOption('bachelors');
     const fees=['26900','24890','49860'];
     const intakes=['February, July','April, October','September'];
     const campuses=['Dunedin QA','South Campus QA','City Campus QA'];
