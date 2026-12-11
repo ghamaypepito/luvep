@@ -1,0 +1,61 @@
+name: Verify PR 298 on staging
+on:
+  push:
+    branches: [codex/verify-tkt-397gin-staging]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Prepare one-use key or verify synthetic staging agreement
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key='/tmp/luvep-qa-397gin-357ad3a2/key'
+          target="$STAGING_SSH_USER@$STAGING_SSH_HOST"
+          ssh_cmd=(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$target")
+          if [ ! -f .github/staging-tests/tkt-397gin-recipients.enc ]; then
+            "${ssh_cmd[@]}" "set -eu; umask 077; mkdir -p -- '${key%/*}'; if [ ! -s '$key' ]; then openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out '$key' 2>/dev/null; fi; openssl pkey -in '$key' -pubout"
+            exit 0
+          fi
+          gh run watch 48700261996 --exit-status --interval 10
+          npm --prefix /tmp/agreement-qa-browser install --no-save --package-lock=false @playwright/test@1.59.1
+          /tmp/agreement-qa-browser/node_modules/.bin/playwright install --with-deps chromium
+          ln -s /tmp/agreement-qa-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+          fixture=$(mktemp)
+          broker=$(mktemp)
+          cat > "$broker" <<'SHELL'
+          set -euo pipefail
+          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+            "cd /var/www/epathways-staging && QA_MODE=$1 QA_RUN=$QA_RUN php" < .github/staging-tests/tkt-397gin.php
+          SHELL
+          cleanup() {
+            status=$?
+            bash "$broker" cleanup || status=1
+            rm -f -- "$fixture" "$broker"
+            exit "$status"
+          }
+          trap cleanup EXIT
+          cipher=$(cat .github/staging-tests/tkt-397gin-recipients.enc)
+          [[ "$cipher" =~ ^[A-Za-z0-9+/=]{344}$ ]]
+          "${ssh_cmd[@]}" "set -eu; test \$((\$(date +%s) - \$(stat -c %Y '$key'))) -lt 3600; mv -- '$key' '$key.used'; trap 'rm -f -- $key.used; rmdir -- ${key%/*}' EXIT; recipients=\$(printf %s '$cipher' | base64 -d | openssl pkeyutl -decrypt -inkey '$key.used' -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256); cd /var/www/epathways-staging; QA_MODE=setup QA_RUN=$QA_RUN QA_RECIPIENTS=\"\$recipients\" php" < .github/staging-tests/tkt-397gin.php > "$fixture"
+          node .github/staging-tests/tkt-397gin.mjs "$fixture" "$broker"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && hashFiles('proof/*.png') != '' }}
+        with:
+          name: tkt-397gin-staging-proof
+          path: proof/*.png
+          retention-days: 7
