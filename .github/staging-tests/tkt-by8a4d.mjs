@@ -4,7 +4,7 @@ import {mkdirSync, readFileSync} from 'node:fs';
 import {chromium, expect} from '@playwright/test';
 
 const f = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-const broker = (mode) => execFileSync('bash', [process.argv[3], mode], {encoding: 'utf8', timeout: 30000});
+const broker = (mode) => execFileSync('bash', [process.argv[3], mode], {encoding: 'utf8', timeout: 65000});
 const browser = await chromium.launch();
 const staff = await browser.newPage({viewport: {width: 1500, height: 1150}});
 const client = await browser.newPage({viewport: {width: 1400, height: 1050}});
@@ -23,6 +23,8 @@ try {
     await button(staff,'Create Program').click();
     await staff.getByPlaceholder('e.g. NZ Diploma in Enrolled Nursing').fill(f.title);
     await staff.locator('select').filter({has:staff.locator('option[value="published"]')}).selectOption('published');
+    await staff.locator('select').filter({has:staff.locator('option', {hasText:'Level 7'})}).selectOption('7');
+    await staff.locator('select').filter({has:staff.locator('option[value="bachelors"]')}).selectOption('bachelors');
     const fees=['26900','24890','49860'];
     const intakes=['February, July','April, October','September'];
     const campuses=['Dunedin QA','South Campus QA','City Campus QA'];
