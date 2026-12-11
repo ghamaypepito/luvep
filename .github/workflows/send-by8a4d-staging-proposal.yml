@@ -1,0 +1,41 @@
+name: Deliver one staging proposal for TKT-BY8A4D
+on:
+  push:
+    branches: [codex/send-by8a4d-staging-proposal]
+permissions:
+  contents: read
+jobs:
+  proposal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    env:
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Prepare encrypted recipient or deliver one proposal
+        run: |
+          set -euo pipefail
+          key=/tmp/luvep-by8a4d-8227b5d0-staging-mail/key
+          ssh_cmd=(ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=12 "$STAGING_SSH_USER@$STAGING_SSH_HOST")
+          if [ ! -f .github/staging-tests/by8a4d-recipient.enc ]; then
+            for attempt in 1 2 3; do
+              if "${ssh_cmd[@]}" "set -eu; umask 077; mkdir -p -- '${key%/*}'; if [ ! -s '$key' ]; then openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out '$key' 2>/dev/null; fi; openssl pkey -in '$key' -pubout"; then exit 0; fi
+            done
+            exit 1
+          fi
+          cipher=$(cat .github/staging-tests/by8a4d-recipient.enc)
+          [[ "$cipher" =~ ^[A-Za-z0-9+/=]{344}$ ]]
+          for attempt in 1 2 3; do
+            if "${ssh_cmd[@]}" "set -eu; test \$((\$(date +%s) - \$(stat -c %Y '$key'))) -lt 1800; mv -- '$key' '$key.used'; trap 'rm -f -- $key.used; rmdir -- ${key%/*}' EXIT; recipient=\$(printf %s '$cipher' | base64 -d | openssl pkeyutl -decrypt -inkey '$key.used' -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256); cd /var/www/epathways-staging; QA_RECIPIENT=\$recipient QA_RUN=$QA_RUN php" < .github/staging-tests/send-by8a4d.php; then
+              exit 0
+            else
+              status=$?
+              if [ "$status" -ne 255 ]; then exit "$status"; fi
+            fi
+          done
+          exit 1
