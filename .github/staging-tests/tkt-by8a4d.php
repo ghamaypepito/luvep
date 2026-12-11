@@ -55,7 +55,7 @@ try {
             $matches = School::where('name', 'like', $prefix.'%')->orderBy('name')->get();
             $school = $matches->firstWhere('name', $name) ?? ($matches->count() === 1 ? $matches->first() : null);
 
-            return $school ?? School::withoutEvents(fn () => School::create(['name' => 'QA '.$run.' '.$name, 'status' => 'inactive']));
+            return $school ?? School::create(['name' => 'QA '.$run.' '.$name, 'status' => 'inactive']);
         });
         $schools = $catalogue->pluck('name')->all();
         $schoolIds = $catalogue->pluck('id')->all();
