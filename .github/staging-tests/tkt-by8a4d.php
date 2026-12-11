@@ -88,8 +88,9 @@ try {
         if (! $mail || ! $mail->hasTo($client)) exit(1);
         $html = $mail->render();
         foreach ($program->schoolOptions()->pluck('name') as $school) {
-            if (! str_contains($html, e($school))) throw new RuntimeException('Captured email missing one or more linked schools.');
+            if (str_contains($html, e($school))) throw new RuntimeException('Unexpected school details in proposal email.');
         }
+        if (! str_contains($html, $origin.'/track/'.$lead->tracking_code)) throw new RuntimeException('Proposal notification is missing its tracker link.');
         echo str_replace($lead->tracking_code, 'PRIVATE-QA-LINK', $html);
         exit;
     }

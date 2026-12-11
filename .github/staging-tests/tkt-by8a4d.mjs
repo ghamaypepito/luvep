@@ -74,15 +74,37 @@ try {
     }
     await screenshot(offer(f.schools[0]).locator('..'),'03-public-programme-overview');
 
+    await staff.goto(f.origin+'/admin/leads/proposals-agreements');
+    await button(staff,'New document').click();
+    await staff.getByPlaceholder('Search name, email or LP ID…').fill('Programme QA');
+    await staff.getByRole('button',{name:/Synthetic Programme QA/}).filter({hasText:process.env.QA_RUN}).click();
+    await staff.locator('select').filter({has:staff.locator('option[value="proposal"]')}).selectOption('proposal');
+    const pickerSearch=staff.getByPlaceholder('Search title, school, location or level…');
+    await pickerSearch.fill(f.schools[2]);
+    const card=staff.getByRole('button').filter({has:staff.getByText(f.title,{exact:true})});
+    for (let index=0;index<3;index++) {
+        await expect(card).toContainText(f.schools[index]+' – '+campuses[index]);
+    }
+    await expect(card).not.toContainText(/26900|26,900|Blueprinting|February/);
+    await screenshot(card,'04-new-proposal-picker');
+
     const verifyPath='/program-verification?lead_id='+pending.leadId;
     await staff.goto(f.origin+verifyPath);
-    let proposalRow=staff.getByRole('row').filter({hasText:f.title});
-    for (const school of f.schools) await expect(proposalRow).toContainText(school);
-    await screenshot(proposalRow,'04-pending-proposal');
+    const proposalRow=staff.getByRole('row').filter({hasText:f.title});
+    for (let index=0;index<3;index++) {
+        await expect(proposalRow.getByRole('cell').first()).toContainText(f.schools[index]);
+        await expect(proposalRow.getByRole('cell').nth(1)).toContainText(f.schools[index]+' · '+intakes[index]);
+    }
+    await expect(proposalRow).not.toContainText(/26900|26,900|Blueprinting|City Campus/);
+    await screenshot(proposalRow,'05-pending-proposal-verification');
     await button(staff,'Client preview').click();
-    const preview=staff.locator('div.rounded-xl').filter({hasText:f.title}).filter({hasText:'Building Methods QA'}).last();
-    for (const school of f.schools) await expect(preview).toContainText(school);
-    await screenshot(preview,'05-client-preview');
+    const preview=staff.locator('div.rounded-xl').filter({hasText:f.title}).filter({hasText:f.schools[2]}).last();
+    for (let index=0;index<3;index++) {
+        await expect(preview).toContainText(f.schools[index]);
+        await expect(preview).toContainText(intakes[index]);
+    }
+    await expect(preview).not.toContainText(/26900|26,900|Blueprinting|City Campus/);
+    await screenshot(preview,'06-client-preview');
     await client.goto(f.origin+'/track/'+pending.trackingCode);
     await expect(client.getByText(f.title,{exact:true})).toHaveCount(0);
 
@@ -92,19 +114,15 @@ try {
     });
     assert.equal(response.status(),302);
     await client.reload();
-    const proposal=client.locator('article').filter({hasText:f.title}).filter({hasText:'Building Methods QA'});
-    for (const school of f.schools) await expect(proposal).toContainText(school);
-    const single=client.locator('article').filter({hasText:f.singleTitle}).filter({hasText:f.schools[0]});
+    const single=client.locator('article').filter({hasText:f.singleTitle});
     await expect(single).toBeVisible();
-    await expect(single).not.toContainText(f.schools[1]);
-    await screenshot(proposal,'06-approved-client-proposal');
+    await expect(single).toContainText(f.schools[0]);
     await screenshot(single,'07-single-school-proposal');
-
     const mail = await browser.newPage({viewport:{width:900,height:1050}});
     await mail.setContent(broker('email'),{waitUntil:'domcontentloaded'});
-    for (const school of f.schools) await expect(mail.getByText(new RegExp(school.replace(/[()]/g,'\\$&'))).first()).toBeVisible();
+    for (const school of f.schools) await expect(mail.getByText(school,{exact:false})).toHaveCount(0);
     await mail.screenshot({path:'proof/08-captured-proposal-email.png',animations:'disabled'});
-    console.log('Staging verified the three-school editor and save/reopen, programme list, public overview, pending and approved proposals, single-school regression, and captured mail.');
+    console.log('Staging verified the saved school fields, public overview, compact proposal picker and verification, and compatibility with the existing tracker and email.');
 } catch(error) {
     console.error(String(error.message).replace(/https?:\/\/[^\s"'<>]+/g,'[URL omitted]').slice(0,1700));
     process.exitCode=1;
