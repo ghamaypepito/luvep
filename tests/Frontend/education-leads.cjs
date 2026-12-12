@@ -25,7 +25,7 @@ async function load(file, exportName = 'default') {
         external: ['react', 'react-dom', 'react/jsx-runtime', '@inertiajs/react', 'lucide-react', 'sonner', '@dnd-kit/core', '@dnd-kit/utilities'],
         plugins: [{ name: 'unrelated-leaves', setup(build) {
             build.onResolve({ filter: /^(?:@\/components\/)|[\\/]resources[\\/]js[\\/]components[\\/]/ }, args => {
-                if (args.kind === 'entry-point' || /(?:LeadOverviewStrips|educationDocumentSections)$/.test(args.path)) return;
+                if (args.kind === 'entry-point' || /(?:LeadOverviewStrips|StudentEnrolmentProfile|educationDocumentSections)$/.test(args.path)) return;
                 return { path: args.path, external: true };
             });
             build.onResolve({ filter: /[\\/]resources[\\/]js[\\/]lib[\\/]http/ }, args => ({ path: args.path, external: true }));
@@ -208,7 +208,7 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
 
     const LeadDetails = await load('resources/js/pages/admin/LeadDetails.jsx');
     const profileProps = {
-        lead: { id: 108, first_name: 'Legacy', last_name: 'Student', created_at: '2026-06-01T00:00:00Z', residence_city: 'Lower Hutt', email: 'synthetic@example.test', phone: '5550100' },
+        lead: { id: 108, first_name: 'Legacy', last_name: 'Student', created_at: '2026-06-01T12:00:00Z', residence_city: 'Lower Hutt', email: 'synthetic@example.test', phone: '5550100' },
         currentUser: { id: 71, role: 'education' },
         overview: { programs: { count: 0, titles: [] } },
         programOptions: [{ id: 45, title: 'Historic Program', school: 'Example School' }],
@@ -219,8 +219,9 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
     for (const query of ['?tab=documents&nav=students', '?tab=documents']) {
         pageUrl = '/portal/education/leads/108' + query;
         await render(LeadDetails, { ...profileProps, key: query, portalBase: '/portal/education', isEducationStudentProfile: true });
-        assert.equal(document.querySelector('[aria-label="Profile summary"]').children.length, 1);
-        assert.match(document.querySelector('[aria-label="Profile summary"]').textContent, /Applied On/);
+        assert.equal(document.querySelector('[aria-label="Profile summary"]'), null);
+        assert.match(document.body.textContent, /Applied OnJun 1, 2026/);
+        assert.match(document.body.textContent, /End of schoolNot set/);
         assert.match(document.querySelector('a[href="mailto:synthetic@example.test"]').parentElement.textContent, /5550100.*Lower Hutt/);
         assert.doesNotMatch(document.body.textContent, /Record readiness/);
         const picker = document.querySelector('input[aria-label="Add a program"]');
@@ -240,6 +241,21 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
         assert.deepEqual(data, { program_ids: [45] });
         assert.equal(options.preserveState, true);
     }
+
+    pageUrl = '/portal/education/leads/108?nav=students';
+    await render(LeadDetails, { ...profileProps, key: 'enrolments', portalBase: '/portal/education', isEducationStudentProfile: true,
+        lead: { ...profileProps.lead, education_stage: 'Pre-Screening Done' },
+        overview: { ...profileProps.overview, stage: { label: 'Contact Attempted' } },
+        studentEnrolmentProfile: { records: [
+            { id: 1, status: 'Enrolled', ends_on: '2027-03-20' },
+            { id: 2, status: 'Currently Studying', ends_on: '2027-05-08' },
+            { id: 3, status: 'Withdrawn', ends_on: '2027-06-12' },
+            { id: 4, status: 'Enrolled', ends_on: null },
+        ], plan: {}, schools: [], programs: [], statuses: [] },
+    });
+    assert.match(document.body.textContent, /End of school8 May 2027/);
+    assert.match(document.querySelector('button[title="Change Education stage"]').textContent, /Pre-Screening Done/);
+    assert.doesNotMatch(document.body.textContent, /StageContact Attempted/);
 
     pageUrl = '/portal/agent/leads/108';
     await render(LeadDetails, { ...profileProps, key: 'agent', portalBase: '/portal/agent', writeBase: '/portal/agent' });
