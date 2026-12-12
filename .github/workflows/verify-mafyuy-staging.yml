@@ -1,0 +1,25 @@
+name: Verify TKT-MAFYUY on staging
+on:
+  push:
+    branches: [codex/verify-mafyuy-staging]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 11
+    env:
+      STAGING_HOST: ${{ secrets.VPS_HOST }}
+      STAGING_USER: ${{ secrets.VPS_USER }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify both choices without sending client mail
+        run: |
+          set -euo pipefail
+          controller=$(sha256sum app/Http/Controllers/Portal/ImmigrationController.php | cut -d' ' -f1)
+          ui=$(sha256sum resources/js/pages/portal/immigration/Cases.jsx | cut -d' ' -f1)
+          remote='set -euo pipefail; cd /var/www/epathways-staging; for i in $(seq 1 90); do if test "$(sha256sum app/Http/Controllers/Portal/ImmigrationController.php | cut -d" " -f1)" = "$CONTROLLER" && test "$(sha256sum resources/js/pages/portal/immigration/Cases.jsx | cut -d" " -f1)" = "$UI"; then exec php; fi; sleep 5; done; echo "Expected version did not deploy to staging."; exit 1'
+          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$STAGING_USER@$STAGING_HOST" "CONTROLLER=$controller UI=$ui bash -c '$remote'" < .github/staging-tests/mafyuy.php
