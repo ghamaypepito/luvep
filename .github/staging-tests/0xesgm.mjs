@@ -30,10 +30,11 @@ try {
 
     await page.goto(fixture.origin + '/portal/education/reports?preset=today');
     const report = (await initialProps()).intakeReport;
-    const startYear = page.getByLabel('Course start year', { exact: true });
-    const startMonth = page.getByLabel('Intake month', { exact: true });
-    const enrolmentYear = page.getByLabel('Enrolment year', { exact: true });
-    const schoolFilter = page.getByLabel('School', { exact: true });
+    const dropdown = text => page.locator('label').filter({ has: page.getByText(text, { exact: true }) }).locator('select');
+    const startYear = dropdown('Course start year');
+    const startMonth = dropdown('Intake month');
+    const enrolmentYear = dropdown('Enrolment year');
+    const schoolFilter = dropdown('School');
     const startsPanel = page.getByRole('region', { name: 'Started Course counts' });
     const enrolmentsPanel = page.getByRole('region', { name: 'Enrolment counts' });
     const startCount = startsPanel.locator('[aria-live] strong');
