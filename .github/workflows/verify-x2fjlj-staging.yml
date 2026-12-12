@@ -1,0 +1,31 @@
+name: Verify TKT-X2FJLJ staging Compose inboxes
+on:
+  push:
+    branches: [codex/verify-x2fjlj-staging]
+permissions:
+  contents: read
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    steps:
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify actual SMTP delivery with an isolated staging inbox
+        env:
+          STAGING_HOST: ${{ secrets.VPS_HOST }}
+          STAGING_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$STAGING_USER@$STAGING_HOST" "python3 -c '$(cat .github/staging-tests/compose-cc-inbox.py)'"
+          import base64, hashlib, json
+          from pathlib import Path
+
+          paths = ["app/Http/Controllers/ComposeController.php", "resources/js/components/email/ComposeView.jsx"]
+          print(json.dumps({
+              "php": base64.b64encode(Path(".github/staging-tests/compose-cc.php").read_bytes()).decode(),
+              "hashes": {path: hashlib.sha256(Path(path).read_bytes()).hexdigest() for path in paths},
+          }))
+          PY
