@@ -100,6 +100,8 @@ class AccommodationMoveOutTest extends TestCase
         $this->action($manual, 'check_in')->assertSessionHasNoErrors();
         $this->patch(self::URL.'/automation', ['enabled' => true])->assertSessionHasNoErrors();
         $this->action($changed, 'confirm_move', ['move_out_on' => '2026-12-07', 'notes' => 'Tenant called.'])->assertSessionHasNoErrors();
+        $this->get(self::URL.'/'.$changed->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('actions', ['renew', 'confirm_move', 'remind', 'inspect']));
         $this->action($changed, 'renew', ['notes' => 'Tenant renewed instead.'])->assertSessionHasNoErrors();
 
         $this->artisan('accommodation:send-move-out-emails')->assertSuccessful();
@@ -188,6 +190,7 @@ class AccommodationMoveOutTest extends TestCase
         Event::fake([MessageSent::class]);
         Storage::fake('tenant_private');
         Storage::fake('local');
+        $this->travelTo(Carbon::parse('2026-12-09 12:00', 'Pacific/Auckland'));
         $staff = User::factory()->create(['role' => 'accommodation']);
         $this->actingAs($staff);
         $tenant = $this->tenant();
@@ -200,9 +203,27 @@ class AccommodationMoveOutTest extends TestCase
         ]);
         $record = $this->start($tenant);
         $this->assertSame($agreement->id, $record->agreement_id);
+        $detail = self::URL.'/'.$record->id;
+        $this->post(self::URL, ['tenant_id' => $tenant->id, 'renewals' => 'pipeline'])
+            ->assertRedirect($detail.'?renewals=pipeline');
+        $review = fn () => ['files' => [UploadedFile::fake()->create('agreement-for-signing.pdf', 1, 'application/pdf')]];
+        $this->get(self::URL.'?renewals=pipeline')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('records.data.0.id', $record->id)->where('renewalLabels.check_in', 'Check in about your tenancy'));
+        $this->get($detail.'?renewals=pipeline')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('actions', ['check_in', 'renew'])->where('renewalView', 'pipeline'));
+        $this->get($detail)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('actions', ['check_in', 'renew', 'confirm_move']));
+        $this->action($record, 'check_in')->assertSessionHasNoErrors();
+        $checkIn = Event::dispatched(MessageSent::class)->last()[0]->message;
+        $this->assertSame('Check in about your tenancy', $checkIn->getSubject());
+        $this->assertStringContainsString('coming to an end on 31 December 2026', $checkIn->getTextBody());
+
         $this->action($record, 'renew', ['notes' => 'Tenant replied asking for another 12 months.'])->assertSessionHasNoErrors();
         $message = Event::dispatched(MessageSent::class)->last()[0]->message;
         $this->assertSame($tenant->email, $message->getTo()[0]->getAddress());
+        $this->assertSame('Thank you for choosing to renew', $message->getSubject());
+        $this->assertStringContainsString('please complete the pre-tenancy form', $message->getTextBody());
+        $this->action($record, 'send_renewal_agreement', $review())->assertInvalid(['action']);
         $this->assertSame(1, preg_match('~/apply/tenancy-renewal/[A-Za-z0-9]{64}~', $message->getTextBody(), $match));
         $link = $match[0];
         $this->assertStringNotContainsString($link, $record->events()->where('action', 'renew')->firstOrFail()->details['email']['body']);
@@ -239,6 +260,21 @@ class AccommodationMoveOutTest extends TestCase
         $this->get($dashboard)->assertInertia(fn (AssertableInertia $page) => $page->where('pendingRenewals', 1));
         $this->get($pending)->assertInertia(fn (AssertableInertia $page) => $page->has('records.data', 1)
             ->where('records.data.0.tenantId', $tenant->id)->where('records.data.0.renewalFormId', $form->id));
+        $this->get($detail.'?renewals=pending')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('actions', ['send_renewal_agreement', 'complete_renewal'])->where('record.renewalAgreementSent', false));
+        $this->action($record, 'send_renewal_agreement')->assertInvalid(['files']);
+        $this->action($record, 'send_renewal_agreement', $review())->assertSessionHasNoErrors();
+        $message = Event::dispatched(MessageSent::class)->last()[0]->message;
+        $this->assertSame('Your new agreement is ready to sign', $message->getSubject());
+        $this->assertStringContainsString('Thank you for completing the pre-tenancy form.', $message->getTextBody());
+        $this->assertSame($tenant->email, $message->getTo()[0]->getAddress());
+        $this->assertSame('agreement-for-signing.pdf', $message->getAttachments()[0]->getFilename());
+        $this->assertNull($record->fresh()->closed_at);
+        $this->assertSame($agreement->id, $record->fresh()->agreement_id);
+        $this->assertDatabaseCount('accommodation_tenants', 1);
+        $this->action($record, 'send_renewal_agreement', $review())->assertInvalid(['action']);
+        $this->get($detail.'?renewals=pending')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('actions', ['complete_renewal'])->where('record.renewalAgreementSent', true));
         $signed = fn () => ['reference' => 'Renewal 2027', 'files' => [1 => UploadedFile::fake()->create('renewal.pdf', 1, 'application/pdf')]];
         $this->action($record, 'complete_renewal', $signed())->assertInvalid(['action']);
         $this->post('/portal/accommodation/tenants/'.$tenant->id.'/renew', [
@@ -257,10 +293,10 @@ class AccommodationMoveOutTest extends TestCase
         $this->get($dashboard)->assertInertia(fn (AssertableInertia $page) => $page->where('pendingRenewals', 0));
         $this->get($pending)->assertInertia(fn (AssertableInertia $page) => $page->has('records.data', 0));
         $this->get(self::URL.'/'.$record->id)->assertInertia(fn (AssertableInertia $page) => $page->where('record.closed', true)
-            ->where('events.3.details.tenant_document_id', $document->id));
+            ->where('events.5.details.tenant_document_id', $document->id));
         $this->get($link)->assertNotFound();
         $this->assertSame('350.50', $tenant->fresh()->bond_paid_nzd);
-        Event::assertDispatchedTimes(MessageSent::class, 1);
+        Event::assertDispatchedTimes(MessageSent::class, 3);
     }
 
     public function test_replacement_expired_and_cancelled_renewal_links_cannot_submit(): void

@@ -9,6 +9,7 @@ use App\Models\Setting;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\Accommodation\MoveOutWorkflow;
+use App\Services\Accommodation\RenewalMessages;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -18,6 +19,8 @@ use Throwable;
 
 class MoveOutController extends Controller
 {
+    private const RENEWAL_VIEWS = ['pending', 'pipeline'];
+
     private const MONEY = ['required', 'regex:/^\d{1,7}(?:\.\d{1,2})?$/'];
 
     private function authorizeStaff(Request $request): void
@@ -48,7 +51,7 @@ class MoveOutController extends Controller
             'stage' => ['nullable', Rule::in(array_keys(AccommodationMoveOut::STAGES))],
             'assignee' => ['nullable', Rule::in(['mine', 'unassigned', 'Alaine', 'Janille'])],
             'view' => 'nullable|in:table,pipeline',
-            'renewals' => 'nullable|in:pending',
+            'renewals' => ['nullable', Rule::in(self::RENEWAL_VIEWS)],
         ]);
         $owners = $this->owners();
         $assignee = $filters['assignee'] ?? null;
@@ -70,6 +73,13 @@ class MoveOutController extends Controller
         }
         if (($filters['renewals'] ?? null) === 'pending') {
             $query->pendingRenewals();
+        } elseif (($filters['renewals'] ?? null) === 'pipeline') {
+            $query->whereNull('closed_at')->where(fn ($records) => $records
+                ->where('stage', 'check_in')->orWhere('decision', 'renewal'))
+                ->whereHas('tenant', fn ($tenant) => $tenant
+                    ->whereNull('deleted_at')
+                    ->whereIn('current_status', Tenant::ACTIVE_STATUSES)
+                    ->whereColumn('accommodation_tenants.property_id', 'accommodation_move_outs.property_id'));
         }
         if ($assignee === 'unassigned') {
             $query->whereNull('assignee_id');
@@ -83,6 +93,7 @@ class MoveOutController extends Controller
         return inertia('portal/accommodation/MoveOutIndex', [
             'records' => $query->paginate(30)->withQueryString()->through(fn ($record) => $this->row($record)),
             'filters' => $filters, 'stages' => AccommodationMoveOut::STAGES, 'owners' => $owners,
+            'renewalLabels' => RenewalMessages::SUBJECTS,
             'automaticEmail' => Setting::get(AccommodationMoveOut::AUTOMATION_SETTING, false),
             'canManageAutomation' => $this->canManageAutomation($request, $owners),
         ]);
@@ -98,6 +109,7 @@ class MoveOutController extends Controller
             ->orderBy('contract_end')->orderBy('id')->get();
 
         return inertia('portal/accommodation/MoveOutStart', [
+            'renewalView' => $request->query('renewals') === 'pipeline',
             'tenants' => $tenants->map(fn ($tenant) => [
                 'id' => $tenant->id, 'name' => $tenant->display_name, 'property' => $tenant->property?->address ?: $tenant->property?->name,
                 'ends' => $tenant->contract_end->toDateString(),
@@ -108,7 +120,7 @@ class MoveOutController extends Controller
     public function store(Request $request)
     {
         $this->authorizeStaff($request);
-        $data = $request->validate(['tenant_id' => 'required|integer']);
+        $data = $request->validate(['tenant_id' => 'required|integer', 'renewals' => 'nullable|in:pipeline']);
         $record = DB::transaction(function () use ($data, $request) {
             $tenant = Tenant::active()->whereNotNull('contract_end')->whereKey($data['tenant_id'])->lockForUpdate()->first();
             if (! $tenant || ! $tenant->property_id) {
@@ -136,7 +148,7 @@ class MoveOutController extends Controller
             return $record;
         });
 
-        return to_route('portal.accommodation.move-out.show', $record);
+        return to_route('portal.accommodation.move-out.show', ['moveOut' => $record, ...array_intersect_key($data, ['renewals' => true])]);
     }
 
     public function show(Request $request, AccommodationMoveOut $moveOut)
@@ -146,6 +158,11 @@ class MoveOutController extends Controller
         $events = $moveOut->events()->orderBy('id')->get();
         $actions = collect(MoveOutWorkflow::ACTIONS)->filter(fn ($stages) => in_array($moveOut->stage, $stages, true))->keys();
         $done = $events->pluck('action');
+        $renewalView = $request->query('renewals');
+        $renewalView = in_array($renewalView, self::RENEWAL_VIEWS, true) ? $renewalView : null;
+        $agreementSent = $moveOut->renewalAgreementSent();
+        $renewalActions = [...array_keys(RenewalMessages::SUBJECTS), 'resend_renewal', 'complete_renewal'];
+        $actions = $renewalView ? $actions->intersect($renewalActions) : $actions->reject(fn ($action) => $action === 'send_renewal_agreement');
 
         return inertia('portal/accommodation/MoveOutShow', [
             'record' => $this->row($moveOut) + [
@@ -153,9 +170,10 @@ class MoveOutController extends Controller
                 'agreementId' => $moveOut->agreement_id, 'bond' => $moveOut->tenant?->bond_paid_nzd,
                 'checkInOn' => $moveOut->check_in_on->toDateString(),
                 'reminderOn' => $moveOut->reminder_on?->toDateString(),
-                'automaticEmail' => $moveOut->automatic_email,
+                'automaticEmail' => $moveOut->automatic_email, 'renewalAgreementSent' => $agreementSent,
             ],
             'today' => now('Pacific/Auckland')->toDateString(),
+            'renewalView' => $renewalView, 'renewalLabels' => RenewalMessages::SUBJECTS,
             'pipelineAutomation' => Setting::get(AccommodationMoveOut::AUTOMATION_SETTING, false),
             'stages' => AccommodationMoveOut::STAGES, 'owners' => $this->owners(),
             'agreements' => $this->agreements($moveOut)->map(fn ($agreement) => ['id' => $agreement->id, 'name' => $agreement->typeLabel()]),
@@ -163,6 +181,7 @@ class MoveOutController extends Controller
                 'renew' => $moveOut->decision !== 'renewal',
                 'resend_renewal' => $moveOut->decision === 'renewal' && ! $moveOut->renewal_form_id,
                 'confirm_move' => true,
+                'send_renewal_agreement' => $moveOut->decision === 'renewal' && $moveOut->renewal_form_id && ! $agreementSent,
                 'complete_renewal' => $moveOut->decision === 'renewal' && (! $moveOut->renewal_token_hash || $moveOut->renewal_form_id),
                 'remind', 'inspect' => $moveOut->decision === 'move_out',
                 'resolve' => ! $done->contains('resolve') && (bool) ($events->firstWhere('action', 'feedback')?->details['work_needed'] ?? false),
@@ -267,6 +286,10 @@ class MoveOutController extends Controller
         $data = $request->validate(match ($action) {
             'renew' => ['notes' => 'nullable|string|max:4000'],
             'confirm_move' => ['move_out_on' => 'required|date_format:Y-m-d', 'notes' => 'nullable|string|max:4000'],
+            'send_renewal_agreement' => [
+                'files' => 'required|array|size:1',
+                'files.*' => 'required|file|mimes:pdf|max:8192',
+            ],
             'complete_renewal' => [
                 'reference' => 'required|string|max:300',
                 'files' => 'required|array|size:1',
@@ -305,7 +328,7 @@ class MoveOutController extends Controller
             throw $error;
         }
 
-        return back()->with('success', 'Move-out record updated.');
+        return back()->with('success', $action === 'send_renewal_agreement' ? 'Renewal agreement email sent.' : 'Tenancy record updated.');
     }
 
     public function file(Request $request, AccommodationMoveOut $moveOut, int $event, int $index)
