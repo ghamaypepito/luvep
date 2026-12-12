@@ -19,14 +19,14 @@ function Filter({ label, value, onChange, children }) {
     );
 }
 
-function AnnualTotals({ year, years, values, metric, label }) {
+function AnnualTotals({ year, years, values, metric, label, qualifier }) {
     const previousYear = years.find(option => Number(option) < Number(year));
 
     return (
         <dl aria-label={label} className="flex flex-wrap gap-x-5 gap-y-1 border-t border-gray-100 pt-3 text-xs text-gray-600">
             {[year, previousYear].filter(Boolean).map(option => (
                 <div className="flex items-baseline gap-1.5" key={option}>
-                    <dt>{option} total</dt>
+                    <dt>{option} total{qualifier}</dt>
                     <dd className="font-semibold tabular-nums text-gray-900">{values[option][metric]}</dd>
                 </div>
             ))}
@@ -93,7 +93,7 @@ function IntakeFilters({ data }) {
                     <p aria-live="polite" className="break-words text-sm text-gray-700">
                         {schoolMissing ? "School not recorded" : (selectedSchool?.name ?? "All schools")} · {enrolmentYear} <strong className="ml-1 tabular-nums text-gray-900">{enrolmentCount}</strong>
                     </p>
-                    <AnnualTotals year={enrolmentYear} years={years} values={data.years} metric="enrolled" label="Annual enrolments across all schools" />
+                    <AnnualTotals year={enrolmentYear} years={years} values={data.years} metric="enrolled" label="Annual enrolments across all schools" qualifier=" (all schools)" />
                 </section>
             </div>
             <p className="text-xs text-gray-600">
