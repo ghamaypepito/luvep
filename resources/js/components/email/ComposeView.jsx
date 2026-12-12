@@ -310,7 +310,7 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
                                 )}
                             </div>
 
-                            {canCc && <div>
+                            {canCc && !exaltTemplate && <div>
                                 <label htmlFor="compose-cc" className="block text-xs font-semibold text-gray-600 mb-1">CC (optional)</label>
                                 <input id="compose-cc" value={cc} onChange={(event) => setCc(event.target.value)}
                                     className={inp} maxLength={2550} placeholder="Separate email addresses with commas"

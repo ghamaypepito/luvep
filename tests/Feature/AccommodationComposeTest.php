@@ -72,7 +72,8 @@ class AccommodationComposeTest extends TestCase
         ])->assertRedirect(self::PATH)->assertSessionHas('success')->assertSessionHasNoErrors();
 
         Mail::assertQueuedCount(2);
-        Mail::assertQueued(TemplatedMessage::class, fn ($mail) => $mail->hasTo('owner@example.test') && $mail->fromEmail === 'exalt@example.test');
+        Mail::assertQueued(TemplatedMessage::class, fn ($mail) => $mail->hasTo('owner@example.test')
+            && $mail->fromEmail === 'exalt@example.test' && $mail->envelope()->cc === []);
         $log = MessageLog::where('source', MessageLog::SOURCE_ACCOMMODATION_COMPOSE)->where('recipient_address', 'owner@example.test')->sole();
         $log->update(['status' => MessageLog::STATUS_SENT, 'sent_at' => now()]);
         $path = $log->compose_details['attachments'][0]['path'];
@@ -106,6 +107,31 @@ class AccommodationComposeTest extends TestCase
         $this->get(self::PATH."/sent/{$log->id}/attachments/0")->assertForbidden();
         $this->getJson(self::PATH.'/contacts?type=owner')->assertForbidden();
         $this->get('/portal/education/compose')->assertInertia(fn ($page) => $page->has('sent', 1)->where('sent.0.id', $other->id));
+    }
+
+    public function test_accommodation_compose_copies_distinct_addresses_for_contacts_and_typed_recipients(): void
+    {
+        Mail::fake();
+        $this->actingAs(User::factory()->create(['role' => 'accommodation']));
+        $contactId = 'owner:'.$this->property()->id;
+        $this->get(self::PATH)->assertOk()->assertInertia(fn ($page) => $page->where('canCc', true));
+        $payload = [
+            'contact_keys' => [$contactId], 'contact_addresses' => [$contactId => 'owner@example.test'],
+            'emails' => ['to@example.test'], 'subject' => 'Viewing confirmation', 'body' => '<p>QA</p>',
+        ];
+
+        $this->post(self::PATH.'/send', $payload + ['cc' => ['invalid-address']])->assertInvalid('cc.0');
+        Mail::assertNothingOutgoing();
+        $this->post(self::PATH.'/send', $payload + [
+            'cc' => ['COPY@example.test', 'copy@example.test', 'extra@example.test', 'OWNER@example.test', 'TO@example.test'],
+        ])->assertSessionHasNoErrors();
+
+        Mail::assertQueuedCount(2);
+        foreach (['owner@example.test', 'to@example.test'] as $to) {
+            Mail::assertQueued(TemplatedMessage::class, fn ($mail) => $mail->hasTo($to)
+                && array_column($mail->envelope()->cc, 'address') === ['copy@example.test', 'extra@example.test']);
+        }
+        $this->assertSame(2, MessageLog::where('source', MessageLog::SOURCE_ACCOMMODATION_COMPOSE)->count());
     }
 
     public function test_accommodation_rejects_lead_ids_and_contacts_changed_since_selection(): void
