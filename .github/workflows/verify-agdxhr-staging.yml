@@ -1,0 +1,72 @@
+name: Verify TKT-AGDXHR on staging
+on:
+  push:
+    branches: [codex/verify-agdxhr-staging]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      RENEWAL_QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm the staging rollout
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 48992571554 --exit-status --interval 10
+      - name: Install browser runner
+        run: |
+          npm --prefix /tmp/agdxhr-browser install --no-save --package-lock=false @playwright/test@1.59.1
+          /tmp/agdxhr-browser/node_modules/.bin/playwright install --with-deps chromium
+          ln -s /tmp/agdxhr-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Test tenant renewals and Move-Out with process-local captured mail
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          export RENEWAL_QA_HASH
+          RENEWAL_QA_HASH=$(sha256sum \
+            app/Services/Accommodation/MoveOutWorkflow.php \
+            app/Http/Controllers/Portal/Accommodation/MoveOutController.php \
+            resources/js/pages/portal/accommodation/MoveOutShow.jsx \
+            app/Services/Accommodation/RenewalMessages.php | cut -d' ' -f1 | tr -d '\n' | sha256sum | cut -d' ' -f1)
+          run_fixture() {
+            for attempt in 1 2 3; do
+              if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=18 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+                "cd /var/www/epathways-staging && RENEWAL_QA_MODE=$1 RENEWAL_QA_RUN=$RENEWAL_QA_RUN RENEWAL_QA_HASH=$RENEWAL_QA_HASH php" \
+                < .github/staging-tests/agdxhr-renewal.php; then
+                return 0
+              else
+                code=$?
+                if [ "$code" -ne 255 ]; then return "$code"; fi
+              fi
+              sleep 4
+            done
+            return 255
+          }
+          cleanup() {
+            status=$?
+            run_fixture cleanup || status=1
+            rm -f -- "$fixture"
+            exit "$status"
+          }
+          trap cleanup EXIT
+          run_fixture setup > "$fixture"
+          mkdir proof
+          node .github/staging-tests/agdxhr-renewal.mjs "$fixture"
+          run_fixture verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TKT-AGDXHR-staging-screenshots
+          path: proof/*.png
+          if-no-files-found: ignore
+          retention-days: 14
