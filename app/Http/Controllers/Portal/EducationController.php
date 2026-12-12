@@ -8,9 +8,11 @@ use App\Models\Lead;
 use App\Models\Program;
 use App\Models\User;
 use App\Services\EducationImmigrationHandoff;
+use App\Services\Reports\EducationIntakeReport;
 use App\Services\Reports\EducationReportService;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Reports\ReportWeek;
+use App\Services\Reports\StudentIntake;
 use App\Support\CaseRecordAccess;
 use App\Traits\BuildsLeadRow;
 use App\Traits\CreatesDashboardLead;
@@ -520,21 +522,21 @@ class EducationController extends Controller
     public function intakeMonitoring()
     {
         try {
-            $students = Lead::with(['studyPlans', 'school', 'faceImage'])
+            $students = Lead::with(['studyPlans' => fn ($query) => $query->oldest('id'), 'school', 'faceImage'])
                 ->inStudentsRegister()
                 ->limit(1000)
                 ->get()
                 ->map(function (Lead $l) {
                     $plan = $l->studyPlans->first();
                     $intakeRaw = optional($plan)->preferred_intake;
-                    [$monthKey, $monthLabel, $intakeDisplay] = $this->intakeBucket($intakeRaw);
+                    [$monthKey, $monthLabel, $intakeDisplay] = StudentIntake::bucket($intakeRaw);
 
                     // Department track (mirrors the Students tabs) and the
                     // effective stage used for the card chip + grouping.
                     $track = $l->is_immigration_case
                         ? 'immigration'
                         : (($l->is_english_student || $l->english_stage) ? 'english' : 'education');
-                    $effStage = $l->education_stage ?: ($l->immigration_stage ?: ($l->english_stage ?: $l->status));
+                    $effStage = StudentIntake::stage($l);
 
                     return [
                         'id' => $l->id,
@@ -544,7 +546,7 @@ class EducationController extends Controller
                         'status' => $effStage ?: null,
                         'location' => $l->residence_country,
                         'intake' => $intakeDisplay,
-                        'school' => optional($l->school)->name ?: $l->student_school,
+                        'school' => StudentIntake::school($l),
                         'program' => optional($plan)->preferred_course,
                         'month_key' => $monthKey,
                         'month_label' => $monthLabel,
@@ -596,31 +598,6 @@ class EducationController extends Controller
         }
 
         return 'lead_stages';
-    }
-
-    /**
-     * Resolve a free-text / dated intake value to a sortable month bucket.
-     * Returns [month_key, month_label, display]. Anything unparseable falls
-     * into the "Unscheduled" bucket (key sorts last).
-     *
-     * @return array{0:string,1:string,2:?string}
-     */
-    private function intakeBucket(?string $raw): array
-    {
-        $raw = trim((string) $raw);
-        if ($raw === '') {
-            return ['9999-99', 'Unscheduled', null];
-        }
-
-        try {
-            $d = \Illuminate\Support\Carbon::parse($raw);
-
-            return [$d->format('Y-m'), $d->format('F Y'), $raw];
-        } catch (\Throwable) {
-            // Not a full date (e.g. just "November") — keep it visible but
-            // group it as unscheduled since we can't place it on a timeline.
-            return ['9999-99', 'Unscheduled', $raw];
-        }
     }
 
     public function updateEnglishStudentDetails(Request $request, int $id)
@@ -1434,6 +1411,7 @@ class EducationController extends Controller
             $week = ReportWeek::forPreset($period->preset, $period->now);
 
             return inertia('portal/education/Reports', app(EducationReportService::class)->build($period) + [
+                'intakeReport' => fn () => rescue(fn () => app(EducationIntakeReport::class)->build()),
                 'weeklyReport' => $week ? $week->notes('education') + ['tasks' => $week->tasks('education')] : null,
                 'personalReport' => app(\App\Services\Reports\EducationPersonalReport::class)->build($period, $request->user(), is_string($request->query('activity_kind')) ? $request->query('activity_kind') : null),
             ]);
