@@ -1299,9 +1299,7 @@ function StudentDashboardPanel({ student: s, canEditEducationDetails, onEditStud
     const documentsUrl = portalBase() + "/leads/" + s.id + "?tab=documents&nav=students";
     const barColor  = docsDone ? "bg-emerald-500" : pct >= 50 ? "bg-amber-500" : "bg-gray-400";
 
-    // Prefer the school FK lookup; fall back to the legacy free-text
-    // column on older rows that haven't been re-linked yet.
-    const schoolDisplay = s.school_name || s.school;
+    const schoolDisplay = canEditEducationDetails ? s.school || s.school_name : s.school_name || s.school;
     const englishTest   = s.english_test
         ? `${s.english_test}${s.english_test_score != null && s.english_test_score !== "" ? ` · ${s.english_test_score}` : ""}${s.english_test_taken ? "" : " · pending"}`
         : null;
@@ -2161,7 +2159,7 @@ function StudentComments({ leadId, legacyComment }) {
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
-                setDraft("");
+                setDraft(current => current.trim() === body ? "" : current);
                 loadComments();
             },
             onError: errors => setError(Object.values(errors)[0] || "Could not save the comment."),
@@ -2185,7 +2183,7 @@ function StudentComments({ leadId, legacyComment }) {
             </li>)}
         </ul> : <p className="text-xs text-gray-500">No comments recorded.</p>)}
         <form onSubmit={save} className="space-y-2">
-            <textarea aria-label="Add a comment" rows={2} maxLength={2000} value={draft}
+            <textarea aria-label="Add a comment" rows={2} maxLength={2000} value={draft} disabled={saving}
                 onChange={event => setDraft(event.target.value)}
                 className="w-full resize-y rounded-md border border-gray-300 px-2 py-1.5 text-xs" />
             <button type="submit" disabled={saving || loading || !draft.trim()}
