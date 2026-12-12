@@ -51,11 +51,14 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
             { stage: 'No stage set', count: 3, clients: [] },
         ] } },
         intakeReport: {
+            current_year: 2026,
+            current_month: 2,
             years: {
                 2025: { months: [2, ...Array(11).fill(0)], started: 2, enrolled: 2, missing_school: 1 },
                 2026: { months: [1, 2, ...Array(10).fill(0)], started: 3, enrolled: 2, missing_school: 0 },
+                2027: { months: [4, ...Array(11).fill(0)], started: 4, enrolled: 4, missing_school: 0 },
             },
-            schools: [{ name: 'Example Polytechnic', enrolled: { 2025: 1, 2026: 2 } }],
+            schools: [{ name: 'Example Polytechnic', enrolled: { 2025: 1, 2026: 2 } }, { name: 'New School', enrolled: { 2027: 4 } }],
             unscheduled: { started: 1, enrolled: 2 },
         },
         weeklyReport: { from: '2026-11-02', to: '2026-11-04', note: '' },
@@ -91,12 +94,34 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
     for (const [index, node] of order.entries()) {
         if (index) assert.ok(order[index - 1].compareDocumentPosition(node) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
     }
-    const monthTable = document.querySelector('[aria-label="Started Course by intake month"]');
-    assert.equal(monthTable.querySelectorAll('tbody tr').length, 12);
-    assert.deepEqual([...monthTable.querySelectorAll('tbody tr:first-child td')].map(node => node.textContent), ['2', '1']);
-    assert.deepEqual([...monthTable.querySelectorAll('tfoot td')].map(node => node.textContent), ['2', '3']);
-    const enrolmentTable = document.querySelector('[aria-label="Enrolled students by school and intake year"]');
-    assert.deepEqual([...enrolmentTable.querySelectorAll('tbody tr:first-child td')].map(node => node.textContent), ['1', '2']);
+    const intakeSelect = label => [...document.querySelectorAll('label')].find(node => node.textContent.startsWith(label)).querySelector('select');
+    const choose = async (label, value) => act(async () => {
+        const dropdown = intakeSelect(label);
+        dropdown.value = value;
+        dropdown.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    const intakeCount = label => document.querySelector(`[aria-label="${label}"] [aria-live]`).textContent.trim();
+    const totals = label => [...document.querySelectorAll(`[aria-label="${label}"] dd`)].map(node => node.textContent);
+    assert.equal(intakeSelect('Course start year').value, '2026');
+    assert.equal(intakeCount('Started Course counts'), 'February 2026 2');
+    assert.deepEqual(totals('Annual course starts'), ['3', '2']);
+    await choose('Course start year', '2027');
+    await choose('Intake month', '0');
+    assert.equal(intakeCount('Started Course counts'), 'January 2027 4');
+    assert.deepEqual(totals('Annual course starts'), ['4', '3']);
+    assert.equal(intakeSelect('Enrolment year').value, '2026', 'The two year selectors are independent');
+    await choose('School', 'school:Example Polytechnic');
+    assert.equal(intakeCount('Enrolment counts'), 'Example Polytechnic · 2026 2');
+    await choose('Enrolment year', '2027');
+    assert.equal(intakeSelect('School').value, '');
+    assert.equal(intakeCount('Enrolment counts'), 'All schools · 2027 4');
+    assert.deepEqual([...intakeSelect('School').options].map(option => option.text), ['All schools', 'New School']);
+    await choose('School', 'school:New School');
+    assert.equal(intakeCount('Enrolment counts'), 'New School · 2027 4');
+    assert.deepEqual(totals('Annual enrolments across all schools'), ['4', '2']);
+    await choose('Enrolment year', '2025');
+    await choose('School', 'missing');
+    assert.equal(intakeCount('Enrolment counts'), 'School not recorded · 2025 1');
     const additionalStages = document.querySelector('details[aria-label="Other Education stages"]');
     assert.ok(additionalStages, 'Supplemental stages remain available outside the sixteen-card grid');
     await click(additionalStages.querySelector('summary'));

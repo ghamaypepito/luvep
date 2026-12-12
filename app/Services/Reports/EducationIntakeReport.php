@@ -6,15 +6,17 @@ use App\Models\Lead;
 
 class EducationIntakeReport
 {
-    private const YEARS = [2025, 2026];
+    private const FIRST_REPORT_YEAR = 2025;
 
     private const ENROLMENT_STAGES = ['school enrolment', 'school enrollment', 'started course'];
 
     public function build(): array
     {
-        $years = array_fill_keys(self::YEARS, [
+        $today = now('Pacific/Auckland');
+        $emptyYear = [
             'months' => array_fill(0, 12, 0), 'started' => 0, 'enrolled' => 0, 'missing_school' => 0,
-        ]);
+        ];
+        $years = array_fill_keys(range(self::FIRST_REPORT_YEAR, $today->year), $emptyYear);
         $schools = [];
         $unscheduled = ['started' => 0, 'enrolled' => 0];
 
@@ -38,10 +40,7 @@ class EducationIntakeReport
             }
 
             [$year, $month] = array_map('intval', explode('-', $bucket));
-            if (! isset($years[$year])) {
-                continue;
-            }
-
+            $years[$year] ??= $emptyYear;
             $years[$year]['months'][$month - 1] += (int) $started;
             $years[$year]['started'] += (int) $started;
             $years[$year]['enrolled'] += (int) $enrolled;
@@ -53,13 +52,20 @@ class EducationIntakeReport
             }
 
             $key = mb_strtolower($school);
-            $schools[$key] ??= ['name' => $school, 'enrolled' => array_fill_keys(self::YEARS, 0)];
-            $schools[$key]['enrolled'][$year] += (int) $enrolled;
+            $schools[$key] ??= ['name' => $school, 'enrolled' => []];
+            $schools[$key]['enrolled'][$year] = ($schools[$key]['enrolled'][$year] ?? 0) + (int) $enrolled;
         }
 
+        ksort($years);
         uasort($schools, fn ($a, $b) => strnatcasecmp($a['name'], $b['name']));
 
-        return ['years' => $years, 'schools' => array_values($schools), 'unscheduled' => $unscheduled];
+        return [
+            'current_year' => $today->year,
+            'current_month' => $today->month,
+            'years' => $years,
+            'schools' => array_values($schools),
+            'unscheduled' => $unscheduled,
+        ];
     }
 
     private function hasEnrolment(Lead $student, string $stage): bool
