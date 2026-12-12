@@ -68,6 +68,16 @@ class ImmigrationEmployer extends Model
         return $this->hasMany(ImmigrationJobCheck::class, 'employer_id');
     }
 
+    public function documentDrafts(): HasMany
+    {
+        return $this->hasMany(ImmigrationEmployerDocumentDraft::class, 'employer_id');
+    }
+
+    public function engagements(): HasMany
+    {
+        return $this->hasMany(ImmigrationEmployerEngagement::class, 'employer_id');
+    }
+
     public function portalAccount(): HasOne
     {
         return $this->hasOne(User::class, 'immigration_employer_id');

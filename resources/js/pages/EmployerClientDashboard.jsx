@@ -3,11 +3,32 @@ import { useState } from "react";
 import AgreementSignModal from "../components/AgreementSignModal";
 import { EmployerPagination } from "../components/immigration/EmployerDocuments";
 
-export default function EmployerClientDashboard({ employer, jobChecks, stages }) {
+function documentsUrl(id) {
+    return `/portal/employer/engagements/${id}`;
+}
+
+function EngagementLinks({ engagement, onSign }) {
+    if (!engagement) return null;
+    const url = documentsUrl(engagement.id);
+
+    return <div className="flex flex-wrap items-center gap-4 font-semibold text-teal-800">
+        <a href={url + "/agreement"} target="_blank" rel="noreferrer" className="underline">Review agreement</a>
+        {engagement.invoice_document_id && <a href={url + "/invoice"} target="_blank" rel="noreferrer" className="underline">View invoice</a>}
+        {engagement.signed_at
+            ? <a href={url + "/signed"} target="_blank" rel="noreferrer" className="underline">View signed agreement</a>
+            : <button type="button" className="rounded-lg bg-teal-800 px-3 py-2 text-white" onClick={() => onSign(engagement.id)}>Sign agreement</button>}
+    </div>;
+}
+
+function StandaloneInvoiceLink({ invoice }) {
+    return invoice && <a href={`/portal/employer/invoices/${invoice.id}`} target="_blank" rel="noreferrer"
+        className="font-semibold text-teal-800 underline">View invoice {invoice.number}</a>;
+}
+
+export default function EmployerClientDashboard({ employer, employerEngagement, employerInvoice, jobChecks, stages }) {
     const form = useForm({ current_password: "", password: "", password_confirmation: "" });
     const { flash } = usePage().props;
     const [signing, setSigning] = useState(null);
-    const documentsUrl = id => `/portal/employer/engagements/${id}`;
     const fields = { current_password: "Current password", password: "New password", password_confirmation: "Confirm new password" };
 
     return <main className="mx-auto max-w-4xl space-y-5 p-6">
@@ -17,20 +38,18 @@ export default function EmployerClientDashboard({ employer, jobChecks, stages })
             <Link href="/logout" method="post" as="button" className="text-sm font-semibold text-teal-800">Log out</Link>
         </header>
         {flash?.success && <p role="status" className="text-sm font-medium text-teal-800">{flash.success}</p>}
+        {(employerEngagement || employerInvoice) && <section className="space-y-3 rounded-xl border bg-white p-5 text-sm">
+            <h2 className="font-semibold">Your employer documents</h2>
+            <EngagementLinks engagement={employerEngagement} onSign={setSigning} />
+            <StandaloneInvoiceLink invoice={employerInvoice} />
+        </section>}
         <section className="rounded-xl border bg-white p-5">
             <h2 className="mb-3 font-semibold">Your Job Checks</h2>
             {jobChecks.data.length ? <ul className="divide-y">
                 {jobChecks.data.map(job => <li key={job.id} className="space-y-2 py-3 text-sm">
                     <div className="flex justify-between gap-3"><span className="font-semibold">{job.role_title}</span><span>{stages[job.stage]}</span></div>
-                    {job.engagement && <div className="flex flex-wrap items-center gap-4 font-semibold text-teal-800">
-                        <a href={`${documentsUrl(job.engagement.id)}/agreement`} target="_blank" rel="noreferrer" className="underline">Review agreement</a>
-                        {job.engagement.invoice_document_id && <a href={`${documentsUrl(job.engagement.id)}/invoice`} target="_blank" rel="noreferrer" className="underline">View invoice</a>}
-                        {job.engagement.signed_at
-                            ? <a href={`${documentsUrl(job.engagement.id)}/signed`} target="_blank" rel="noreferrer" className="underline">View signed agreement</a>
-                            : <button type="button" className="rounded-lg bg-teal-800 px-3 py-2 text-white" onClick={() => setSigning(job.engagement.id)}>Sign agreement</button>}
-                    </div>}
-                    {job.standalone_invoice && <a href={`/portal/employer/invoices/${job.standalone_invoice.id}`} target="_blank" rel="noreferrer"
-                        className="font-semibold text-teal-800 underline">View invoice {job.standalone_invoice.number}</a>}
+                    <EngagementLinks engagement={job.engagement} onSign={setSigning} />
+                    <StandaloneInvoiceLink invoice={job.standalone_invoice} />
                 </li>)}
             </ul> : <p className="text-sm text-gray-600">No Job Checks on file.</p>}
             <EmployerPagination collection={jobChecks} />

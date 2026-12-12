@@ -2168,7 +2168,7 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/employers/documents/{section}', [$employerCases, 'documentIndex'])
                 ->whereIn('section', array_keys(\App\Models\ImmigrationEmployerDocument::SECTIONS))->name('employers.documents.index');
             Route::get('/employers/composer/{kind}/jobs', [$employerCases, 'composerSearch'])->whereIn('kind', ['engagement', 'invoice']);
-            Route::group(['prefix' => '/employers/composer/{kind}/{jobCheck}', 'where' => ['kind' => 'engagement|invoice', 'jobCheck' => '[0-9]+']], function () use ($employerCases) {
+            Route::group(['prefix' => '/employers/composer/{kind}/{targetKey}', 'where' => ['kind' => 'engagement|invoice', 'targetKey' => '(?:employer-)?[0-9]+']], function () use ($employerCases) {
                 Route::get('/', [$employerCases, 'composerDraft']);
                 Route::put('/', [$employerCases, 'saveComposerDraft']);
                 Route::post('/preview', [$employerCases, 'previewComposerDocument']);
