@@ -4,7 +4,7 @@ import { chromium, expect } from '@playwright/test';
 
 const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
+const page = await browser.newPage({ viewport: { width: 1600, height: 1150 } });
 const button = (locator, name) => locator.getByRole('button', { name, exact: true });
 
 mkdirSync('proof', { recursive: true });
@@ -17,7 +17,8 @@ try {
     await page.waitForURL(url => url.pathname !== '/login');
     await page.goto(fixture.origin + '/portal/education/programs');
     const search = page.getByPlaceholder('Search by title or institution...');
-    await search.fill(fixture.longTitle);
+    await search.fill(fixture.prefix);
+    await expect(page.getByRole('row').filter({ hasText: fixture.prefix })).toHaveCount(10);
     const row = page.getByRole('row').filter({ hasText: fixture.longTitle });
     const title = row.getByText(fixture.longTitle, { exact: true });
     await expect(title).toBeVisible();
@@ -29,18 +30,20 @@ try {
     await row.getByText('Program overview', { exact: true }).click();
     await expect(row.getByText('Second paragraph', { exact: false })).toBeVisible();
     assert.equal(await row.getByText('Second paragraph', { exact: false }).textContent(), fixture.overview);
-    await title.locator('..').screenshot({ path: 'proof/full-title-and-overview.png', animations: 'disabled' });
+    await row.evaluate(element => element.scrollIntoView({ block: 'center' }));
+    await page.screenshot({ path: 'proof/programmes-full-screen.png', animations: 'disabled' });
+    await row.getByText('Program overview', { exact: true }).click();
 
-    await search.fill(fixture.prefix);
-    await page.setViewportSize({ width: 960, height: 690 });
     const actions = () => page.getByRole('button', { name: 'Actions', exact: true });
     const menu = page.getByRole('group', { name: 'Program actions' });
     for (const [index, count] of [10, 10, 1].entries()) {
+        await page.setViewportSize(index === 1 ? { width: 1600, height: 1000 } : { width: 960, height: 690 });
         await expect(actions()).toHaveCount(count);
         const trigger = actions().last();
         await trigger.scrollIntoViewIfNeeded();
-        const rowTitle = await trigger.locator('xpath=ancestor::tr').locator('td:first-child p').first().textContent();
-        assert.ok(rowTitle.includes(fixture.prefix));
+        const actionRow = trigger.locator('xpath=ancestor::tr');
+        const rowTitle = await actionRow.locator('td:first-child p').first().textContent();
+        await expect(actionRow).toContainText(fixture.prefix);
         await trigger.click();
         await expect(menu).toBeVisible();
         for (const item of await menu.locator('button, a').all()) {
@@ -50,7 +53,7 @@ try {
                 return element.contains(hit);
             }), true);
         }
-        if (index === 1) await menu.screenshot({ path: 'proof/last-row-actions.png', animations: 'disabled' });
+        if (index === 1) await page.screenshot({ path: 'proof/last-row-actions-full-screen.png', animations: 'disabled' });
         if (index === 2) {
             await button(menu, 'Edit').click();
             await expect(page.getByText('Edit Program', { exact: true })).toBeVisible();

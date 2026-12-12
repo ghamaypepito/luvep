@@ -17,7 +17,16 @@ if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseNa
     || !preg_match('/^\d+-\d+$/D', $run ?: '')) exit(1);
 
 $prefix = 'QA EA6WLR '.$run;
-$longTitle = $prefix.' Bachelor of Engineering Technology – Mechanical and Advanced Manufacturing Engineering';
+$longTitle = 'Bachelor of Engineering Technology – Mechanical and Advanced Manufacturing Engineering';
+$titles = [
+    $longTitle,
+    'Bachelor of Engineering Technology – Civil Infrastructure and Structural Engineering',
+    'Bachelor of Engineering Technology – Electrical Power and Renewable Energy Systems',
+    'Graduate Diploma in Applied Management – Supply Chain and Logistics Management',
+    'Postgraduate Diploma in Information Technology – Cybersecurity and Digital Forensics',
+    'Graduate Diploma in Teaching – Early Childhood Education and Professional Practice',
+    'Bachelor of Construction – Quantity Surveying and Construction Cost Management',
+];
 $overview = "First paragraph of the synthetic programme overview.\n\nSecond paragraph with the final programme description.";
 $email = 'qa-ea6wlr-education-'.$run.'@example.test';
 
@@ -27,7 +36,7 @@ try {
             $user->forceFill(['is_active' => false, 'remember_token' => null, 'password' => Str::random(56)])->saveQuietly();
             DB::table('sessions')->where('user_id', $user->id)->delete();
         }
-        Program::withoutEvents(fn () => Program::where('title', 'like', $prefix.' %')->delete());
+        Program::withoutEvents(fn () => Program::where('institution', $prefix)->where('status', 'draft')->delete());
         echo "Synthetic programmes removed and staging login disabled.\n";
         exit(0);
     }
@@ -37,17 +46,21 @@ try {
     }
 
     $password = Str::random(48);
-    DB::transaction(function () use ($email, $password, $longTitle, $overview, $prefix) {
+    DB::transaction(function () use ($email, $password, $titles, $overview, $prefix) {
         User::withoutEvents(fn () => User::create([
             'name' => 'Education Programs QA', 'email' => $email, 'password' => $password,
             'role' => 'education', 'is_active' => true,
         ]));
         for ($index = 1; $index <= 21; $index++) {
-            Program::create([
-                'title' => $index === 1 ? $longTitle : sprintf('%s Programme %02d', $prefix, $index),
+            $program = Program::create([
+                'title' => $index <= count($titles) ? $titles[$index - 1] : sprintf('%s – pathway %02d', $titles[($index - 1) % count($titles)], $index),
+                'slug' => Str::slug($prefix).'-'.$index,
+                'institution' => $prefix,
+                'location' => 'Auckland',
                 'description' => $index === 1 ? $overview : null,
                 'level' => 7, 'category' => 'bachelors', 'status' => 'draft',
             ]);
+            $program->forceFill(['created_at' => now()->subSeconds($index)])->saveQuietly();
         }
     });
 
