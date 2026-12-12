@@ -198,6 +198,8 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
         assert.ok(date.parentElement.classList.contains(tone), `Expected ${tone} at ${days} days`);
         assert.match(date.parentElement.parentElement.parentElement.textContent, days === 0 ? /Today/ : new RegExp(`${days} days ago`));
     }
+    await render(LeadStatStrip, { overview: { student_last_contact: { at, days: 1, activity: 'Contact Attempted' } } });
+    assert.match(document.body.textContent, /Contact Attempted · 1 day ago/);
     await render(LeadStatStrip, { overview: { student_last_contact: null } });
     assert.match(document.body.textContent, /No contact recorded/);
     await render(LeadStatStrip, { overview: { last_contact: { label: 'Email sent', at, replied: true } } });
@@ -206,7 +208,7 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
 
     const LeadDetails = await load('resources/js/pages/admin/LeadDetails.jsx');
     const profileProps = {
-        lead: { id: 108, first_name: 'Legacy', last_name: 'Student', created_at: '2026-06-01T00:00:00Z' },
+        lead: { id: 108, first_name: 'Legacy', last_name: 'Student', created_at: '2026-06-01T00:00:00Z', residence_city: 'Lower Hutt', email: 'synthetic@example.test', phone: '5550100' },
         currentUser: { id: 71, role: 'education' },
         overview: { programs: { count: 0, titles: [] } },
         programOptions: [{ id: 45, title: 'Historic Program', school: 'Example School' }],
@@ -216,7 +218,11 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
     window.requestAnimationFrame = action => { nextFrame = action; return 1; };
     for (const query of ['?tab=documents&nav=students', '?tab=documents']) {
         pageUrl = '/portal/education/leads/108' + query;
-        await render(LeadDetails, { ...profileProps, key: query, portalBase: '/portal/education' });
+        await render(LeadDetails, { ...profileProps, key: query, portalBase: '/portal/education', isEducationStudentProfile: true });
+        assert.equal(document.querySelector('[aria-label="Profile summary"]').children.length, 1);
+        assert.match(document.querySelector('[aria-label="Profile summary"]').textContent, /Applied On/);
+        assert.match(document.querySelector('a[href="mailto:synthetic@example.test"]').parentElement.textContent, /5550100.*Lower Hutt/);
+        assert.doesNotMatch(document.body.textContent, /Record readiness/);
         const picker = document.querySelector('input[aria-label="Add a program"]');
         assert.ok(picker.closest('.hidden'), 'Overview starts hidden on a Documents deep link');
         const beforeShortlist = posts.length;
@@ -239,6 +245,8 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
     await render(LeadDetails, { ...profileProps, key: 'agent', portalBase: '/portal/agent', writeBase: '/portal/agent' });
     assert.equal([...document.querySelectorAll('button')].some(node => node.textContent.startsWith('Programs shortlisted')), false);
     assert.equal(document.querySelector('input[aria-label="Add a program"]'), null);
+    assert.equal(document.querySelector('[aria-label="Profile summary"]').children.length, 4);
+    assert.match(document.body.textContent, /Record readiness/);
 
     await act(async () => root.unmount());
     dom.window.close();

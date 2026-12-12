@@ -78,7 +78,7 @@ function StudentLastContactTile({ contact }) {
         return <Tile label="Last contact" value="No contact recorded" valueTone="text-gray-600" />;
     }
 
-    const { at, days } = contact;
+    const { at, days, activity } = contact;
     const bands = [
         [28, 'bg-red-200 text-red-950'],
         [21, 'bg-red-50 text-red-800'],
@@ -91,28 +91,28 @@ function StudentLastContactTile({ contact }) {
         timeZone: 'Pacific/Auckland', day: 'numeric', month: 'short', year: 'numeric',
     });
 
+    const age = days === 0 ? 'Today' : `${days} ${days === 1 ? 'day' : 'days'} ago`;
+
     return (
         <Tile
             label="Last contact"
             value={<time dateTime={at}>{date}</time>}
             valueTone={`rounded px-1.5 py-0.5 ${tone}`}
-            caption={days === 0 ? 'Today' : `${days} ${days === 1 ? 'day' : 'days'} ago`}
+            caption={activity ? `${activity} · ${age}` : age}
         />
     );
 }
 
 /**
- * The five-tile bar: stage, owner, readiness, programs, last contact.
+ * Profile stat bar for stage, owner, readiness, programs and last contact.
  *
  * Renders the grid only — no card of its own. It is mounted inside the profile
  * header's card so the two read as one block, which is also why the top border
  * lives here rather than as a gap between two cards.
  *
- * Always five across, scrolling sideways when the column is too narrow, rather
- * than reflowing. A breakpoint here kept collapsing the row into two ragged
- * ones — and five facts read as a row or not at all.
+ * Keeps the stats on one row, scrolling horizontally on narrow screens.
  */
-export function LeadStatStrip({ overview, showShortlistNames = false, onEditShortlist }) {
+export function LeadStatStrip({ overview, showShortlistNames = false, hideReadiness = false, onEditShortlist }) {
     if (!overview) return null;
     const { stage, owner, readiness, programs, last_contact: lastContact } = overview;
 
@@ -131,7 +131,7 @@ export function LeadStatStrip({ overview, showShortlistNames = false, onEditShor
 
     return (
         <div className="border-t border-gray-100 overflow-x-auto">
-        <div className="grid grid-cols-5 divide-x divide-gray-100 min-w-[720px]">
+        <div className={`grid divide-x divide-gray-100 ${hideReadiness ? "grid-cols-4 min-w-[580px]" : "grid-cols-5 min-w-[720px]"}`}>
             <Tile
                 label="Stage"
                 value={stage?.label}
@@ -143,12 +143,12 @@ export function LeadStatStrip({ overview, showShortlistNames = false, onEditShor
                 value={owner?.name}
                 caption={owner?.assigned_at ? `assigned ${fmtDateTime(owner.assigned_at)}` : 'not assigned yet'}
             />
-            <Tile
+            {!hideReadiness && <Tile
                 label="Record readiness"
                 value={readiness ? `${readiness.percent}%` : null}
                 chip={blockingCount > 0 && <Chip tone="amber">{blockingCount} blocking</Chip>}
                 caption={readiness ? `${readiness.filled} of ${readiness.total} fields filled` : null}
-            />
+            />}
             {showShortlistNames ? (
                 <div className="min-w-0 px-4 py-3">
                     <p className="text-[9.5px] font-bold uppercase tracking-[0.12em] text-gray-400">{shortlistLabel}</p>

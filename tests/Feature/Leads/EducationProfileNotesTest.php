@@ -116,9 +116,53 @@ class EducationProfileNotesTest extends TestCase
             'at' => '2026-10-04T00:30:00+13:00', 'days' => 0,
         ], $overview()['student_last_contact']);
 
-        $shared = $this->get($path)->assertOk()->inertiaProps()['overview'];
-        $this->assertArrayNotHasKey('student_last_contact', $shared);
-        $this->assertNotNull($shared['last_contact']);
+        $direct = $this->get($path)->assertOk()->inertiaProps();
+        $this->assertTrue($direct['isEducationStudentProfile']);
+        $this->assertSame($overview()['student_last_contact'], $direct['overview']['student_last_contact']);
+
+        $leadRecord = Lead::create(['first_name' => 'Pipeline', 'last_name' => 'Lead']);
+        $shared = $this->get("/portal/education/leads/{$leadRecord->id}")->assertOk()->inertiaProps();
+        $this->assertFalse($shared['isEducationStudentProfile']);
+        $this->assertArrayNotHasKey('student_last_contact', $shared['overview']);
+    }
+
+    public function test_student_last_contact_reads_contact_actions_from_the_activity_log(): void
+    {
+        $this->withoutVite();
+        $this->travelTo(\Illuminate\Support\Carbon::parse('2026-10-03 11:30:00', 'UTC'));
+        $this->actingAs(User::factory()->create(['role' => 'education']));
+        $student = Lead::create(['first_name' => 'Synthetic', 'last_name' => 'Student', 'is_student' => true]);
+        $other = Lead::create(['first_name' => 'Other', 'last_name' => 'Lead']);
+        $path = "/portal/education/leads/{$student->id}";
+        $writeLog = function (Lead $lead, array $changes, string $at): void {
+            $log = new \App\Models\ActivityLog([
+                'action' => 'lead.updated',
+                'properties' => ['subject_type' => 'Lead', 'subject_id' => $lead->id, 'changes' => $changes],
+            ]);
+            $log->created_at = $at;
+            $log->save();
+        };
+
+        $writeLog($student, ['status' => ['old' => 'New Leads', 'new' => 'Contact Attempted']], '2026-10-02 01:00:00');
+        $writeLog($student, ['phone' => ['old' => null, 'new' => '5550100']], '2026-10-03 10:30:00');
+        $writeLog($student, ['status' => ['old' => 'Contact Attempted', 'new' => 'Contacted for Booking']], '2026-10-05 10:00:00');
+        $writeLog($other, ['status' => ['old' => 'New Leads', 'new' => 'Contacted for Booking']], '2026-10-03 10:00:00');
+
+        $props = $this->get($path.'?tab=personal')->assertOk()->inertiaProps();
+        $this->assertTrue($props['isEducationStudentProfile']);
+        $this->assertSame([
+            'at' => '2026-10-02T14:00:00+13:00', 'days' => 2, 'activity' => 'Contact Attempted',
+        ], $props['overview']['student_last_contact']);
+
+        $writeLog($student, ['status' => ['old' => 'Contact Attempted', 'new' => 'Contacted for Booking']], '2026-10-03 10:45:00');
+        $this->assertSame([
+            'at' => '2026-10-03T23:45:00+13:00', 'days' => 1, 'activity' => 'Contacted for Booking',
+        ], $this->get($path.'?nav=students')->assertOk()->inertiaProps()['overview']['student_last_contact']);
+
+        $student->notes()->create(['kind' => 'client_contact', 'body' => 'Recorded a later call.']);
+        $this->assertSame([
+            'at' => '2026-10-04T00:30:00+13:00', 'days' => 0,
+        ], $this->get($path)->assertOk()->inertiaProps()['overview']['student_last_contact']);
     }
 
     public function test_shared_recent_activity_loads_existing_notes_across_staff_portals(): void
