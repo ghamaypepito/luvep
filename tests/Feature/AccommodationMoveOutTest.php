@@ -100,6 +100,8 @@ class AccommodationMoveOutTest extends TestCase
         $this->action($manual, 'check_in')->assertSessionHasNoErrors();
         $this->patch(self::URL.'/automation', ['enabled' => true])->assertSessionHasNoErrors();
         $this->action($changed, 'confirm_move', ['move_out_on' => '2026-12-07', 'notes' => 'Tenant called.'])->assertSessionHasNoErrors();
+        $this->get(self::URL.'/'.$changed->id)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('actions', ['renew', 'confirm_move', 'remind', 'inspect']));
         $this->action($changed, 'renew', ['notes' => 'Tenant renewed instead.'])->assertSessionHasNoErrors();
 
         $this->artisan('accommodation:send-move-out-emails')->assertSuccessful();
