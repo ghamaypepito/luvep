@@ -18,13 +18,17 @@ const built = buildSync({
     external: ['react', 'react-dom', 'lucide-react', '@inertiajs/react', 'sonner', '@/components/ui/Avatar', '@/components/immigration/CaseFilesModal'],
 }).outputFiles[0].text;
 const empty = () => null;
+const stagePosts = [];
 const moduleFixture = new Module(path.resolve('case-list-order.cjs'), module);
 moduleFixture.filename = path.resolve('case-list-order.cjs');
 moduleFixture.paths = module.paths;
 moduleFixture.require = (name) => {
-    if (name === '@inertiajs/react') return { Head: empty, Link: ({ children, ...props }) => React.createElement('a', props, children) };
+    if (name === '@inertiajs/react') return {
+        Head: empty, Link: ({ children, ...props }) => React.createElement('a', props, children),
+        router: { post: (url, data, options) => { stagePosts.push({ url, data }); options.onSuccess(); } },
+    };
     if (name === 'lucide-react') return new Proxy({}, { get: () => empty });
-    if (name === 'sonner') return { toast: {} };
+    if (name === 'sonner') return { toast: { success: empty } };
     if (name.startsWith('@/')) return { __esModule: true, default: empty, AvatarPhoto: empty };
     return module.require(name);
 };
@@ -102,6 +106,29 @@ const root = createRoot(document.getElementById('root'));
         assert.deepEqual(options.slice(0, 6), stages.slice(0, 6));
         await act(async () => trigger.click());
     }
+
+    const trigger = [...document.querySelectorAll('tbody button')].find((button) => button.textContent.trim() === 'Agreement Sent');
+    const selectStage = async (label) => {
+        await act(async () => trigger.click());
+        const item = [...document.querySelectorAll('[role=listbox] button')].find((button) => button.textContent.trim() === label);
+        await act(async () => item.click());
+        return document.querySelector('[role=dialog]');
+    };
+    const submitButton = (dialog, stage) => [...dialog.querySelectorAll('button')].find((button) => button.textContent.trim() === 'Move to ' + stage);
+    for (const [label, notify] of [['Send Email', true], ['Do Not Send Email', false]]) {
+        const dialog = await selectStage('Visa Lodged');
+        const submit = submitButton(dialog, 'Visa Lodged');
+        assert.equal(submit.disabled, true, 'Visa Lodged requires an explicit email choice');
+        const option = [...dialog.querySelectorAll('label')].find((item) => item.textContent.trim() === label);
+        await act(async () => option.querySelector('input').click());
+        assert.equal(submit.disabled, false);
+        await act(async () => submit.click());
+        assert.deepEqual(stagePosts.at(-1), { url: '/portal/immigration/cases/1/stage', data: { immigration_stage: 'Visa Lodged', stage_note: '', notify } });
+    }
+    const requestDialog = await selectStage('Request to Lodge');
+    assert.equal(requestDialog.querySelector('fieldset'), null);
+    await act(async () => submitButton(requestDialog, 'Request to Lodge').click());
+    assert.equal(Object.hasOwn(stagePosts.at(-1).data, 'notify'), false);
 
     await act(async () => root.unmount());
     dom.window.close();

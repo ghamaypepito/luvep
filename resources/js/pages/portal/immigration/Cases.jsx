@@ -1796,7 +1796,9 @@ function StagePicker({ caseId, stages, value, fallback, open, onToggle, onClose,
 function StageNoteModal({ caseId, stage, onClose }) {
     const [note, setNote] = useState("");
     const [effectiveOn, setEffectiveOn] = useState("");
+    const [notify, setNotify] = useState(null);
     const [saving, setSaving] = useState(false);
+    const needsEmailChoice = stage === "Visa Lodged";
 
     useEffect(() => {
         const onKey = (e) => { if (e.key === "Escape") onClose(); };
@@ -1805,11 +1807,15 @@ function StageNoteModal({ caseId, stage, onClose }) {
     }, [onClose]);
 
     const submit = () => {
-        if (saving) return;
+        if (saving || (needsEmailChoice && notify === null)) return;
         setSaving(true);
         router.post(
             `${immBase()}/cases/${caseId}/stage`,
-            { immigration_stage: stage, stage_note: note, ...(effectiveOn ? { effective_on: effectiveOn } : {}) },
+            {
+                immigration_stage: stage, stage_note: note,
+                ...(effectiveOn ? { effective_on: effectiveOn } : {}),
+                ...(needsEmailChoice ? { notify } : {}),
+            },
             {
                 preserveScroll: true,
                 preserveState: true,
@@ -1835,6 +1841,19 @@ function StageNoteModal({ caseId, stage, onClose }) {
 
                 <div className="px-5 py-4 space-y-3">
                     {stage !== "Request to Lodge" && <VisaEffectiveDateField value={effectiveOn} onChange={setEffectiveOn} />}
+                    {needsEmailChoice && (
+                        <fieldset className="space-y-2 text-xs text-gray-700">
+                            <legend className="text-[11px] font-semibold uppercase tracking-wider mb-1.5">Client email notification</legend>
+                            <label className="flex items-center gap-2">
+                                <input type="radio" name="visa-lodged-notify" checked={notify === true} onChange={() => setNotify(true)} />
+                                Send Email
+                            </label>
+                            <label className="flex items-center gap-2">
+                                <input type="radio" name="visa-lodged-notify" checked={notify === false} onChange={() => setNotify(false)} />
+                                Do Not Send Email
+                            </label>
+                        </fieldset>
+                    )}
                     <label className="block text-[11px] font-semibold text-gray-700 uppercase tracking-wider mb-1.5">Note (optional)</label>
                     <textarea
                         autoFocus
@@ -1852,7 +1871,7 @@ function StageNoteModal({ caseId, stage, onClose }) {
                     <button
                         type="button"
                         onClick={submit}
-                        disabled={saving}
+                        disabled={saving || (needsEmailChoice && notify === null)}
                         className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-semibold bg-gray-900 text-white hover:bg-black disabled:opacity-50"
                     >
                         {saving ? <Loader2 size={12} className="animate-spin" /> : null}
