@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { chromium } from '@playwright/test';
@@ -14,7 +15,7 @@ const bundle=await build({stdin:{contents:`import React from 'react'; import {cr
     import {router} from '@inertiajs/react'; import {ProgramModal} from './resources/js/pages/admin/Programs.jsx';
     router.post=(url,data)=>{window.saved={url,data}};
     window.renderProgram=p=>createRoot(document.getElementById('root')).render(React.createElement(ProgramModal,{open:true,editing:p,onClose(){}}));`,
-    resolveDir:process.cwd(),loader:'jsx'},bundle:true,write:false,format:'iife',jsx:'automatic'});
+    resolveDir:process.cwd(),loader:'jsx'},alias:{'@':path.resolve('resources/js'),'@assets':path.resolve('resources/assets')},loader:{'.png':'empty'},bundle:true,write:false,format:'iife',jsx:'automatic'});
 
 test('editing only the title preserves every other populated program detail in the submitted form',async()=>{
     const browser=await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_CHANNEL?{channel:process.env.PLAYWRIGHT_CHANNEL}:{})});
