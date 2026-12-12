@@ -1,4 +1,5 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId, useLayoutEffect, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Head, router, useForm } from '@inertiajs/react';
 import FeaturedProgrammeEditor from '@/components/programs/FeaturedProgrammeEditor';
 import {
@@ -885,6 +886,97 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
     );
 }
 
+function ProgramActions({ program, open, onToggle, onClose, onEdit, onDelete }) {
+    const menuId = useId();
+    const triggerRef = useRef(null);
+    const menuRef = useRef(null);
+    const [position, setPosition] = useState({ top: 0, left: 0 });
+
+    useLayoutEffect(() => {
+        if (!open) return;
+        const trigger = triggerRef.current;
+        const menu = menuRef.current;
+        const place = () => {
+            const anchor = trigger.getBoundingClientRect();
+            const { width, height } = menu.getBoundingClientRect();
+            const margin = 8;
+            const spaceBelow = window.innerHeight - anchor.bottom;
+            const spaceAbove = anchor.top;
+            const top = spaceBelow >= height + margin || spaceBelow >= spaceAbove
+                ? anchor.bottom + 4
+                : anchor.top - height - 4;
+            setPosition({
+                top: Math.max(margin, Math.min(top, window.innerHeight - height - margin)),
+                left: Math.max(margin, Math.min(anchor.right - width, window.innerWidth - width - margin)),
+            });
+        };
+        const dismissOnScroll = (event) => {
+            if (!menu.contains(event.target instanceof Node ? event.target : null)) onClose();
+        };
+        const dismissOutside = (event) => {
+            if (!menu.contains(event.target) && !trigger.contains(event.target)) onClose();
+        };
+        const dismissOnEscape = (event) => {
+            if (event.key !== 'Escape') return;
+            onClose();
+            trigger.focus({ preventScroll: true });
+        };
+
+        place();
+        menu.querySelector('button')?.focus({ preventScroll: true });
+        window.addEventListener('resize', place);
+        window.addEventListener('scroll', dismissOnScroll, true);
+        document.addEventListener('pointerdown', dismissOutside);
+        document.addEventListener('keydown', dismissOnEscape);
+        return () => {
+            window.removeEventListener('resize', place);
+            window.removeEventListener('scroll', dismissOnScroll, true);
+            document.removeEventListener('pointerdown', dismissOutside);
+            document.removeEventListener('keydown', dismissOnEscape);
+        };
+    }, [open, onClose]);
+
+    const itemClass = 'flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm hover:bg-gray-50 focus-visible:bg-gray-50';
+    return (
+        <>
+            <button
+                ref={triggerRef}
+                type="button"
+                aria-expanded={open}
+                aria-controls={open ? menuId : undefined}
+                onClick={onToggle}
+                className="inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors shadow-sm"
+            >
+                Actions <ChevronDown size={14} className="text-gray-500" />
+            </button>
+            {open && createPortal(
+                <div
+                    id={menuId}
+                    ref={menuRef}
+                    role="group"
+                    aria-label="Program actions"
+                    style={position}
+                    onBlur={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget) && event.relatedTarget !== triggerRef.current) onClose();
+                    }}
+                    className="fixed z-[60] w-48 max-w-[calc(100vw-16px)] max-h-[calc(100vh-16px)] overflow-y-auto rounded-xl border border-gray-100 bg-white py-2 shadow-xl"
+                >
+                    <button type="button" onClick={onEdit} className={itemClass + ' text-gray-700'}>
+                        <Edit2 size={16} className="text-gray-500" /> Edit
+                    </button>
+                    <a href={'/program-details/' + program.slug} target="_blank" rel="noreferrer" onClick={onClose} className={itemClass + ' text-gray-700'}>
+                        <ArrowUpRight size={16} className="text-gray-500" /> View Public
+                    </a>
+                    <button type="button" onClick={onDelete} className={itemClass + ' text-red-600 hover:bg-red-50'}>
+                        <Trash2 size={16} /> Delete
+                    </button>
+                </div>,
+                document.body
+            )}
+        </>
+    );
+}
+
 export default function Programs({ programs = [], schools = [], portalBase = '/admin', featuredCatalog = null }) {
     const [showFeaturedEditor, setShowFeaturedEditor] = useState(false);
     const [search, setSearch] = useState('');
@@ -892,6 +984,7 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
     const [categoryFilter, setCategoryFilter] = useState('all');
     const [levelFilter, setLevelFilter] = useState('all');
     const [activeDropdown, setActiveDropdown] = useState(null);
+    const closeDropdown = useCallback(() => setActiveDropdown(null), []);
 
     const [showModal, setShowModal] = useState(false);
     const [editing, setEditing] = useState(null);
@@ -927,6 +1020,8 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
     useEffect(() => {
         setCurrentPage(1);
     }, [search, statusFilter, categoryFilter, levelFilter, pageSize]);
+
+    useEffect(closeDropdown, [closeDropdown, currentPage, search, statusFilter, categoryFilter, levelFilter, pageSize]);
 
     useEffect(() => {
         if (currentPage > totalPages) setCurrentPage(totalPages);
@@ -1091,7 +1186,7 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
                             ) : pageItems.map(program => (
                                 <tr key={program.id} className="hover:bg-blue-50/30 transition-colors">
                                     <td className="px-6 py-4">
-                                        <div className="flex items-center gap-3">
+                                        <div className="flex items-start gap-3">
                                             <div className="w-10 h-10 rounded-lg bg-gray-100 overflow-hidden flex-shrink-0">
                                                 {program.image_url ? (
                                                     <img src={program.image_url} alt="" className="w-full h-full object-cover" />
@@ -1099,10 +1194,10 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
                                                     <div className="w-full h-full flex items-center justify-center text-gray-300"><GraduationCap size={18} /></div>
                                                 )}
                                             </div>
-                                            <div className="flex flex-col">
-                                                <span className="font-bold text-gray-900 text-sm max-w-[280px] truncate">{program.title}</span>
-                                                <div className="flex items-center gap-2 mt-0.5">
-                                                    <span className="text-xs text-gray-600">{program.institution}</span>
+                                            <div className="w-[clamp(12rem,23vw,22rem)] whitespace-normal [overflow-wrap:anywhere]">
+                                                <p className="font-bold text-gray-900 text-sm leading-snug">{program.title}</p>
+                                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
+                                                    {program.institution && <span className="text-xs text-gray-600">{program.institution}</span>}
                                                     <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 rounded">Level {program.level}</span>
                                                 </div>
                                             </div>
@@ -1121,40 +1216,15 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
                                     <td className="px-6 py-4">
                                         <span className={`inline-flex px-2.5 py-1 rounded-full text-xs font-bold border capitalize ${getStatusStyle(program.status)}`}>{program.status}</span>
                                     </td>
-                                    <td className="px-6 py-4 text-right pr-6 relative">
-                                        <button
-                                            onClick={() => setActiveDropdown(activeDropdown === program.id ? null : program.id)}
-                                            className="inline-flex items-center gap-2 px-3 py-1.5 bg-white border border-gray-200 rounded-lg text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors shadow-sm"
-                                        >
-                                            Actions <ChevronDown size={14} className="text-gray-500" />
-                                        </button>
-                                        {activeDropdown === program.id && (
-                                            <>
-                                                <div className="fixed inset-0 z-40" onClick={() => setActiveDropdown(null)} />
-                                                <div className="absolute right-6 top-14 w-48 bg-white rounded-xl shadow-xl border border-gray-100 z-50 py-2">
-                                                    <button
-                                                        onClick={() => { openEdit(program); setActiveDropdown(null); }}
-                                                        className="flex w-full items-center gap-3 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
-                                                    >
-                                                        <Edit2 size={16} className="text-gray-500" /> Edit
-                                                    </button>
-                                                    <a
-                                                        href={'/program-details/' + program.slug}
-                                                        target="_blank"
-                                                        rel="noreferrer"
-                                                        className="flex w-full items-center gap-3 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
-                                                    >
-                                                        <ArrowUpRight size={16} className="text-gray-500" /> View Public
-                                                    </a>
-                                                    <button
-                                                        onClick={() => handleDelete(program)}
-                                                        className="flex w-full items-center gap-3 px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg transition-colors"
-                                                    >
-                                                        <Trash2 size={16} /> Delete
-                                                    </button>
-                                                </div>
-                                            </>
-                                        )}
+                                    <td className="px-6 py-4 text-right pr-6">
+                                        <ProgramActions
+                                            program={program}
+                                            open={activeDropdown === program.id}
+                                            onToggle={() => setActiveDropdown(activeDropdown === program.id ? null : program.id)}
+                                            onClose={closeDropdown}
+                                            onEdit={() => { closeDropdown(); openEdit(program); }}
+                                            onDelete={() => handleDelete(program)}
+                                        />
                                     </td>
                                 </tr>
                             ))}
