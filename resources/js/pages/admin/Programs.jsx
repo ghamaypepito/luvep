@@ -1200,12 +1200,6 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
                                                     {program.institution && <span className="text-xs text-gray-600">{program.institution}</span>}
                                                     <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 rounded">Level {program.level}</span>
                                                 </div>
-                                                {program.description?.trim() && (
-                                                    <details className="mt-1.5 text-xs text-gray-600">
-                                                        <summary className="w-fit cursor-pointer font-medium text-gray-700 hover:text-gray-900">Program overview</summary>
-                                                        <p className="mt-2 whitespace-pre-wrap leading-relaxed">{program.description}</p>
-                                                    </details>
-                                                )}
                                             </div>
                                         </div>
                                     </td>

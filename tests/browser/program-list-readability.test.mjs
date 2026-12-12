@@ -49,7 +49,7 @@ const bundle = await build({
     jsx: 'automatic',
 });
 
-test('programme titles wrap and overviews reveal complete text without editing', async () => {
+test('programme titles wrap without adding descriptions to the list', async () => {
     const browser = await launch();
     try {
         const page = await mount(browser, { width: 900, height: 720 });
@@ -64,13 +64,8 @@ test('programme titles wrap and overviews reveal complete text without editing',
         assert.ok(layout.lines > 1);
         assert.equal(layout.overflow, false);
 
-        const text = row.getByText('Second paragraph', { exact: false });
-        assert.equal(await text.isVisible(), false);
-        await row.getByText('Program overview', { exact: true }).click();
-        assert.equal(await text.isVisible(), true);
-        assert.equal(await text.textContent(), overview);
-        await row.getByText('Program overview', { exact: true }).click();
-        assert.equal(await text.isVisible(), false);
+        assert.equal(await row.getByText('Program overview', { exact: true }).count(), 0);
+        assert.equal(await row.getByText(overview, { exact: true }).count(), 0);
     } finally {
         await browser.close();
     }
