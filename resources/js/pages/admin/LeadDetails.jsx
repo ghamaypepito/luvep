@@ -1,7 +1,7 @@
 import MediaAttachButton from '@/components/media/MediaAttachButton';
 import { educationDocumentSections } from '@/components/education/educationDocumentSections';
 import EducationAge from '@/components/education/EducationAge';
-import StudentEnrolmentProfile from '@/components/education/StudentEnrolmentProfile';
+import StudentEnrolmentProfile, { schoolEndDateLabel } from '@/components/education/StudentEnrolmentProfile';
 import EducationNoteReportControl, { educationNoteSubmission } from '@/components/education/EducationNoteReportControl';
 import EducationNoteDocuments from '@/components/education/EducationNoteDocuments';
 import ImmigrationLeadFollowUpForm from '@/components/immigration/LeadFollowUpForm';
@@ -1043,7 +1043,10 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                 <div className="rounded-b-2xl overflow-hidden">
                     <LeadStatStrip overview={overview}
                         showShortlistNames={isEducationStudentProfile}
-                        hideReadiness={isEducationStudentProfile}
+                        studentDates={isEducationStudentProfile ? {
+                            schoolEnd: schoolEndDateLabel(studentEnrolmentProfile?.records),
+                            appliedOn: lead.submittedAt,
+                        } : undefined}
                         onEditShortlist={canEditShortlistFromHeader ? editShortlist : undefined} />
                 </div>
             </div>
@@ -1184,8 +1187,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
             {/* ── Personal Info tab — full profile sections below ── */}
             <div className={activeTab === 'personal' ? 'space-y-6' : 'hidden'}>
 
-            <section aria-label="Profile summary" className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                {!isEducationStudentProfile && <>
+            {!isEducationStudentProfile && <section aria-label="Profile summary" className="grid grid-cols-1 md:grid-cols-4 gap-4">
                     <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
                         <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
                             <Phone size={18} />
@@ -1213,7 +1215,6 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                             <p className="text-sm font-semibold text-gray-900 truncate">{lead.country}</p>
                         </div>
                     </div>
-                </>}
                 <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
                     <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
                         <Calendar size={18} />
@@ -1223,7 +1224,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                         <p className="text-sm font-semibold text-gray-900 truncate">{lead.submittedAt}</p>
                     </div>
                 </div>
-            </section>
+            </section>}
 
             {/* Event Registration Form — shown when this lead came in via
                 an event registration. Rebuilt server-side from wherever
