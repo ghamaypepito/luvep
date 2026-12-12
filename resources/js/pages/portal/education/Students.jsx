@@ -1,7 +1,7 @@
 import { Head, Link, router } from "@inertiajs/react";
 import { EDUCATION_DISPOSITIONS } from "../../../lib/educationDispositions";
 import { createPortal } from "react-dom";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
     BookOpen, ChevronRight, ChevronLeft, Clock, FileCheck, FolderOpen,
@@ -16,6 +16,7 @@ import AddEditStudentModal from "./AddEditStudentModal";
 import { studentReferralLabel } from "../../../lib/studentReferral";
 import ProgramIntakeDates from "../../../components/education/ProgramIntakeDates";
 import { buildProgramIntakes } from "../../../lib/programIntakes";
+import { getJson } from "../../../lib/http";
 import CaseFilesModal from "@/components/immigration/CaseFilesModal";
 import { priorityRing } from "@/utils/priority";
 
@@ -484,11 +485,12 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
     canManageEnglishArchive = false, englishDetailsOptions = null, initialStudentView = "education" }) {
     // Add / edit student modal — null = closed, {} = new, object = edit.
     const [editingStudent, setEditingStudent] = useState(null);
+    const [studyDetailsOnly, setStudyDetailsOnly] = useState(false);
     const [studentModalOpen, setStudentModalOpen] = useState(false);
     const [filesStudent, setFilesStudent] = useState(null); // student whose file history is open
 
-    const openNewStudent = () => { setEditingStudent(null); setStudentModalOpen(true); };
-    const openEditStudent = (s) => { setEditingStudent(s); setStudentModalOpen(true); };
+    const openNewStudent = () => { setStudyDetailsOnly(false); setEditingStudent(null); setStudentModalOpen(true); };
+    const openEditStudent = (s, detailsOnly = false) => { setStudyDetailsOnly(detailsOnly); setEditingStudent(s); setStudentModalOpen(true); };
     const closeStudentModal = () => { setStudentModalOpen(false); setEditingStudent(null); };
 
     const deleteStudent = (s) => {
@@ -1154,7 +1156,7 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
                                             <tr className="bg-indigo-50/20 border-t border-indigo-100/60">
                                                 <td colSpan={columnCount} className="px-6 py-4">
                                                     {!readOnly && hasEnglishDetails && <EnglishStudentDetails student={s} options={englishDetailsOptions} />}
-                                                    <StudentDashboardPanel student={s} />
+                                                    <StudentDashboardPanel student={s} canEditEducationDetails={!readOnly && view === "education" && portalBase() === "/portal/education"} onEditStudyDetails={() => openEditStudent(s, true)} />
                                                 </td>
                                             </tr>
                                         )}
@@ -1199,6 +1201,7 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
             <AddEditStudentModal
                 open={studentModalOpen}
                 student={editingStudent}
+                detailsOnly={studyDetailsOnly}
                 onClose={closeStudentModal}
                 schoolOptions={schoolOptions}
                 programOptions={programOptions}
@@ -1287,17 +1290,18 @@ function EnglishStudentDetails({ student, options }) {
     );
 }
 
-function StudentDashboardPanel({ student: s }) {
-    const pct       = fmtPct(s.docs_approved, s.docs_total);
-    const hasDocs   = (s.docs_total || 0) > 0;
-    const docsDone  = hasDocs && s.docs_approved >= s.docs_total;
+function StudentDashboardPanel({ student: s, canEditEducationDetails, onEditStudyDetails }) {
+    const total = canEditEducationDetails ? s.checklist_total : s.docs_total;
+    const submitted = canEditEducationDetails ? s.checklist_submitted : s.docs_approved;
+    const pct = fmtPct(submitted, total);
+    const hasDocs = (total || 0) > 0;
+    const docsDone = hasDocs && submitted >= total;
+    const documentsUrl = portalBase() + "/leads/" + s.id + "?tab=documents&nav=students";
     const barColor  = docsDone ? "bg-emerald-500" : pct >= 50 ? "bg-amber-500" : "bg-gray-400";
 
-    // Prefer the school FK lookup; fall back to the legacy free-text
-    // column on older rows that haven't been re-linked yet.
-    const schoolDisplay = s.school_name || s.school;
+    const schoolDisplay = canEditEducationDetails ? s.school || s.school_name : s.school_name || s.school;
     const englishTest   = s.english_test
-        ? `${s.english_test}${s.english_test_score ? ` · ${s.english_test_score}` : ""}${s.english_test_taken ? "" : " · pending"}`
+        ? `${s.english_test}${s.english_test_score != null && s.english_test_score !== "" ? ` · ${s.english_test_score}` : ""}${s.english_test_taken ? "" : " · pending"}`
         : null;
 
     return (
@@ -1358,7 +1362,11 @@ function StudentDashboardPanel({ student: s }) {
                 (Override)" tile are gone — the School FK supersedes the
                 legacy free-text column. */}
             <section>
-                <PanelTitle>Student details</PanelTitle>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+                    <PanelTitle>Student details</PanelTitle>
+                    {canEditEducationDetails && <button type="button" onClick={onEditStudyDetails}
+                        className="text-xs font-semibold text-indigo-700 hover:underline">Edit study details</button>}
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                     {/* Row 1 — academic */}
                     <ReadOnlyField icon={BookOpen}  label="Program"     value={s.program ? `${s.program}${s.level ? ` · ${s.level}` : ""}` : null} />
@@ -1371,8 +1379,8 @@ function StudentDashboardPanel({ student: s }) {
 
                     {/* Row 2 — operations */}
                     <EditableField leadId={s.id} fieldKey="payment" icon={CreditCard} label="Payment" value={s.payment} placeholder="e.g. PhP 150,000" />
-                    <EditableField leadId={s.id} fieldKey="coop"    icon={FileCheck}  label="COOP"    value={s.coop}    placeholder="Yes / No / Date" />
-                    <EditableField leadId={s.id} fieldKey="oop"     icon={FileCheck}  label="OOP"     value={s.oop}     placeholder="Yes / No / Date" />
+                    <EditableField leadId={s.id} fieldKey="coop"    icon={FileCheck}  label="COOP"    value={s.coop}    placeholder="Yes / No / Date" suggestions={canEditEducationDetails ? ["Yes", "No", "Pending"] : undefined} />
+                    <EditableField leadId={s.id} fieldKey="oop"     icon={FileCheck}  label="OOP"     value={s.oop}     placeholder="Yes / No / Date" suggestions={canEditEducationDetails ? ["Yes", "No", "Pending"] : undefined} />
 
                     {/* Documents progress slotted into the 4th column
                         of row 2 — keeps the grid tight and surfaces the
@@ -1383,13 +1391,15 @@ function StudentDashboardPanel({ student: s }) {
                                 <FileCheck size={10} /> Documents
                             </span>
                             <span className="text-[11px] tabular-nums font-semibold text-gray-700">
-                                {s.docs_approved || 0} / {s.docs_total || 0}
+                                {submitted || 0} / {total || 0}
                                 {hasDocs && <span className="ml-1 text-gray-400">· {pct}%</span>}
                             </span>
                         </div>
                         <div className="h-1.5 w-full rounded-full bg-gray-100 overflow-hidden mt-2">
                             <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
                         </div>
+                        {canEditEducationDetails && <Link href={documentsUrl}
+                            className="mt-2 text-xs font-semibold text-indigo-700 hover:underline">Manage documents</Link>}
                     </div>
                 </div>
             </section>
@@ -1399,7 +1409,7 @@ function StudentDashboardPanel({ student: s }) {
                 <PanelTitle>Notes &amp; links</PanelTitle>
                 <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
                     <div className="lg:col-span-2">
-                        <EditableField
+                        {canEditEducationDetails ? <StudentComments key={s.id} leadId={s.id} legacyComment={s.comments} /> : <EditableField
                             leadId={s.id}
                             fieldKey="comments"
                             icon={ClipboardList}
@@ -1407,7 +1417,7 @@ function StudentDashboardPanel({ student: s }) {
                             value={s.comments}
                             placeholder="Latest update / next action…"
                             multiline
-                        />
+                        />}
                     </div>
                     <EditableField
                         leadId={s.id}
@@ -2118,28 +2128,103 @@ function StagePicker({ leadId, field, stages, styler, heading, value, fallbackLa
     );
 }
 
+function StudentComments({ leadId, legacyComment }) {
+    const [notes, setNotes] = useState(null);
+    const [draft, setDraft] = useState("");
+    const [loading, setLoading] = useState(false);
+    const [saving, setSaving] = useState(false);
+    const [error, setError] = useState("");
+
+    const loadComments = async () => {
+        setLoading(true);
+        setError("");
+        try {
+            const { ok, data } = await getJson("/admin/leads/" + leadId + "/notes");
+            if (!ok || !Array.isArray(data?.notes)) throw new Error();
+            setNotes(data.notes);
+        } catch {
+            setError("Could not load comments. Try again.");
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const save = event => {
+        event.preventDefault();
+        const body = draft.trim();
+        if (!body || saving || loading) return;
+        setSaving(true);
+        setError("");
+        router.post("/portal/education/leads/" + leadId + "/notes", { body }, {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                setDraft(current => current.trim() === body ? "" : current);
+                loadComments();
+            },
+            onError: errors => setError(Object.values(errors)[0] || "Could not save the comment."),
+            onFinish: () => setSaving(false),
+        });
+    };
+
+    return <section aria-label="Student comments" className="space-y-2 rounded-lg border border-gray-200 bg-white px-3 py-2">
+        <h3 className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-gray-500">
+            <ClipboardList size={11} /> Comments
+        </h3>
+        {legacyComment && <p className="whitespace-pre-wrap break-words text-xs text-gray-700">{legacyComment}</p>}
+        <button type="button" onClick={loadComments} disabled={loading || saving}
+            className="text-xs font-semibold text-indigo-700 hover:underline">
+            {loading ? "Loading…" : notes === null ? "Show comments" : "Refresh comments"}
+        </button>
+        {notes !== null && (notes.length ? <ul className="max-h-56 divide-y divide-gray-100 overflow-auto">
+            {notes.map(note => <li key={note.id} className="space-y-1 py-2">
+                <p className="break-words whitespace-pre-wrap text-xs text-gray-900">{note.body}</p>
+                <p className="text-[11px] text-gray-500">{[note.author_name, fmtDate(note.created_at)].filter(Boolean).join(" · ")}</p>
+            </li>)}
+        </ul> : <p className="text-xs text-gray-500">No comments recorded.</p>)}
+        <form onSubmit={save} className="space-y-2">
+            <textarea aria-label="Add a comment" rows={2} maxLength={2000} value={draft} disabled={saving}
+                onChange={event => setDraft(event.target.value)}
+                className="w-full resize-y rounded-md border border-gray-300 px-2 py-1.5 text-xs" />
+            <button type="submit" disabled={saving || loading || !draft.trim()}
+                className="rounded-md bg-indigo-600 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50">
+                {saving ? "Saving…" : "Add comment"}
+            </button>
+        </form>
+        {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
+    </section>;
+}
+
 // Inline-editable cell — click value to switch into an input, Save posts to
 // /portal/education/students/{id}/dashboard-field and refreshes the page so
 // the latest props come back from the server.
-function EditableField({ leadId, fieldKey, icon: Icon, label, value, placeholder, multiline = false, isLink = false }) {
+function EditableField({ leadId, fieldKey, icon: Icon, label, value, placeholder, multiline = false, isLink = false, suggestions }) {
     const readOnly = useReadOnly();
     const [editing, setEditing] = useState(false);
+    const listId = useId();
+    const [error, setError] = useState("");
     const [draft, setDraft]     = useState(value || "");
     const [saving, setSaving]   = useState(false);
 
     const save = () => {
+        if (saving) return;
+        setError("");
         setSaving(true);
         router.post(
             `${portalBase()}/students/${leadId}/dashboard-field`,
             { [fieldKey]: draft || null },
             {
                 preserveScroll: true,
-                onFinish: () => { setSaving(false); setEditing(false); },
+                onSuccess: () => setEditing(false),
+                onError: errors => setError(Object.values(errors)[0] || "Could not save this field."),
+                onFinish: () => setSaving(false),
             }
         );
     };
 
-    const cancel = () => { setDraft(value || ""); setEditing(false); };
+    const cancel = () => { setDraft(value || ""); setError(""); setEditing(false); };
+
+    if (readOnly) return <ReadOnlyField icon={Icon} label={label} value={value} />;
 
     return (
         <div className="bg-white rounded-lg border border-gray-200 px-3 py-2 group">
@@ -2151,9 +2236,10 @@ function EditableField({ leadId, fieldKey, icon: Icon, label, value, placeholder
                 {!editing && (
                     <button
                         type="button"
-                        onClick={() => setEditing(true)}
+                        onClick={() => { setDraft(value || ""); setEditing(true); }}
                         className="text-gray-300 hover:text-indigo-600 opacity-0 group-hover:opacity-100 transition-opacity"
-                        title="Edit"
+                        aria-label={"Edit " + label}
+                        title={"Edit " + label}
                     >
                         <Edit2 size={11} />
                     </button>
@@ -2173,6 +2259,8 @@ function EditableField({ leadId, fieldKey, icon: Icon, label, value, placeholder
                         />
                     ) : (
                         <input
+                            aria-label={label}
+                            list={suggestions ? listId : undefined}
                             type={isLink ? "url" : "text"}
                             value={draft}
                             onChange={(e) => setDraft(e.target.value)}
@@ -2185,6 +2273,8 @@ function EditableField({ leadId, fieldKey, icon: Icon, label, value, placeholder
                             }}
                         />
                     )}
+                    {suggestions && <datalist id={listId}>{suggestions.map(option => <option key={option} value={option} />)}</datalist>}
+                    {error && <p role="alert" className="text-xs text-rose-700">{error}</p>}
                     <div className="flex items-center gap-1.5">
                         <button
                             type="button"
@@ -2221,7 +2311,7 @@ function EditableField({ leadId, fieldKey, icon: Icon, label, value, placeholder
             ) : (
                 <button
                     type="button"
-                    onClick={() => setEditing(true)}
+                    onClick={() => { setDraft(value || ""); setEditing(true); }}
                     className="text-xs text-gray-300 italic hover:text-indigo-600"
                 >
                     {placeholder || "—"}

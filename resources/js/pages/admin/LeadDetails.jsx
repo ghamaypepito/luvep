@@ -2,6 +2,7 @@ import MediaAttachButton from '@/components/media/MediaAttachButton';
 import { educationDocumentSections } from '@/components/education/educationDocumentSections';
 import EducationAge from '@/components/education/EducationAge';
 import StudentEnrolmentProfile from '@/components/education/StudentEnrolmentProfile';
+import { buildProgramIntakes } from '@/lib/programIntakes';
 import EducationNoteReportControl, { educationNoteSubmission } from '@/components/education/EducationNoteReportControl';
 import EducationNoteDocuments from '@/components/education/EducationNoteDocuments';
 import ImmigrationLeadFollowUpForm from '@/components/immigration/LeadFollowUpForm';
@@ -550,6 +551,39 @@ function ProgramReviewModal({ program, leadId, writeBase, onClose }) {
  */
 const WriteBaseContext = React.createContext('/admin');
 const useWriteBase = () => useContext(WriteBaseContext);
+
+function EducationStudentTracking({ lead, plan }) {
+    const intakes = buildProgramIntakes(plan.preferred_course, plan.program_intakes, plan.preferred_intake);
+    const recordedIntakes = intakes.filter(row => row.intake);
+    const test = [plan.english_test_type, plan.score_overall, plan.english_test_type && !plan.english_test_taken ? "Pending" : null]
+        .filter(value => value != null && value !== "" && value !== false).join(" · ");
+    const fields = [
+        ["Planned intakes", recordedIntakes.length
+            ? recordedIntakes.map(row => row.program + " · " + row.intake).join("\n") : plan.preferred_intake],
+        ["PTE / IELTS", test],
+        ["Actual course start", lead.education_notes?.actual_course_started_on],
+        ["Payment", lead.student_payment],
+        ["COOP", lead.student_coop],
+        ["OOP", lead.student_oop],
+        ["Previous comment", lead.student_comments],
+    ].filter(([, value]) => value);
+    const drive = /^https?:\/\//i.test(lead.student_gdrive_link ?? "") ? lead.student_gdrive_link : null;
+    if (!fields.length && !drive) return null;
+
+    return <section aria-label="Student tracking details" className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm sm:p-5">
+        <h2 className="mb-3 text-sm font-bold text-gray-900">Student tracking details</h2>
+        <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {fields.map(([label, value]) => <div key={label} className="min-w-0">
+                <dt className="text-xs text-gray-600">{label}</dt>
+                <dd className="whitespace-pre-line break-words text-sm font-semibold text-gray-900">{value}</dd>
+            </div>)}
+            {drive && <div>
+                <dt className="text-xs text-gray-600">GDrive link</dt>
+                <dd><a href={drive} target="_blank" rel="noopener noreferrer" className="text-sm text-indigo-700 underline">Open GDrive</a></dd>
+            </div>}
+        </dl>
+    </section>;
+}
 
 export default function LeadDetails({ lead: backendLead, proposal = null, activity = [], showRecentActivity = false, canAddRecentNote = false, recentCommunications = [], stageTimeline = [], checklistFiles = {}, documentThreads = [], programOptions = [], documentOrphans = [], statuses = [], stageLists = {}, notes = [], tags = [], allTags = [], tasks = [], staffOptions = [], eventRegistration = null, currentUser = null, portalBase = '/admin', writeBase = '/admin', overview = null, ageReferenceDate = null, studentEnrolmentProfile = null, isEducationStudentProfile = false }) {
     // Derive the "Back to Leads" URL from the current path so sales users
@@ -1175,6 +1209,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                     onViewProgram={setViewProgramId} cardRef={canEditShortlistFromHeader ? shortlistCard : undefined} />
                 {immigrationFollowUp && <ImmigrationLeadFollowUpForm key={backendLead.id} leadId={backendLead.id} options={immigrationFollowUp} />}
                 <EnrolmentProgramsCard programText={studyPlan.preferred_course} programSchools={studyPlan.program_schools} unionSchools={backendLead.student_school} programOptions={programOptions} onViewProgram={setViewProgramId} planned={Boolean(studentEnrolmentProfile)} />
+                {isEducationStudentProfile && <EducationStudentTracking lead={backendLead} plan={studyPlan} />}
                 <AICapabilityHero lead={backendLead} />
                 <TagsPanel leadId={backendLead.id} tags={tags} allTags={allTags} />
 
