@@ -1,0 +1,63 @@
+name: Verify TKT-0XESGM Education Intake Report on staging
+on:
+  push:
+    branches: [codex/verify-0xesgm-staging]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install browser runner and Chromium
+        run: |
+          npm --prefix /tmp/0xesgm-browser install --no-save --package-lock=false @playwright/test@1.59.1
+          /tmp/0xesgm-browser/node_modules/.bin/playwright install --with-deps chromium
+          ln -s /tmp/0xesgm-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - name: Confirm staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 48920943719 --exit-status --interval 10
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Reconcile the report with Intake Monitoring
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          hash=$(sha256sum app/Services/Reports/EducationIntakeReport.php | cut -d' ' -f1)
+          run_fixture() {
+            for attempt in 1 2 3; do
+              if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+                "cd /var/www/epathways-staging && QA_MODE=$1 QA_RUN=$QA_RUN INTAKE_HASH=$hash php" < .github/staging-tests/0xesgm.php; then
+                return 0
+              else
+                code=$?
+                if [ "$code" -ne 255 ]; then return "$code"; fi
+              fi
+              sleep 4
+            done
+            return 255
+          }
+          cleanup() {
+            status=$?
+            run_fixture cleanup || status=1
+            rm -f -- "$fixture"
+            exit "$status"
+          }
+          trap cleanup EXIT
+          run_fixture setup > "$fixture"
+          node .github/staging-tests/0xesgm.mjs "$fixture"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: education-intake-report-staging
+          path: proof/*.png
+          if-no-files-found: error
+          retention-days: 14
