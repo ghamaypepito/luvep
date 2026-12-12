@@ -551,7 +551,7 @@ function ProgramReviewModal({ program, leadId, writeBase, onClose }) {
 const WriteBaseContext = React.createContext('/admin');
 const useWriteBase = () => useContext(WriteBaseContext);
 
-export default function LeadDetails({ lead: backendLead, proposal = null, activity = [], showRecentActivity = false, canAddRecentNote = false, recentCommunications = [], stageTimeline = [], checklistFiles = {}, documentThreads = [], programOptions = [], documentOrphans = [], statuses = [], stageLists = {}, notes = [], tags = [], allTags = [], tasks = [], staffOptions = [], eventRegistration = null, currentUser = null, portalBase = '/admin', writeBase = '/admin', overview = null, ageReferenceDate = null, studentEnrolmentProfile = null }) {
+export default function LeadDetails({ lead: backendLead, proposal = null, activity = [], showRecentActivity = false, canAddRecentNote = false, recentCommunications = [], stageTimeline = [], checklistFiles = {}, documentThreads = [], programOptions = [], documentOrphans = [], statuses = [], stageLists = {}, notes = [], tags = [], allTags = [], tasks = [], staffOptions = [], eventRegistration = null, currentUser = null, portalBase = '/admin', writeBase = '/admin', overview = null, ageReferenceDate = null, studentEnrolmentProfile = null, isEducationStudentProfile = false }) {
     // Derive the "Back to Leads" URL from the current path so sales users
     // return to /portal/sales/leads, education users to /portal/education/leads,
     // and admins to /admin/leads — never a 403.
@@ -1042,7 +1042,8 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                     dropdown above (in the now overflow-visible card) isn't cut off. */}
                 <div className="rounded-b-2xl overflow-hidden">
                     <LeadStatStrip overview={overview}
-                        showShortlistNames={portalBase === '/portal/education' && backNavHint === 'students'}
+                        showShortlistNames={isEducationStudentProfile}
+                        hideReadiness={isEducationStudentProfile}
                         onEditShortlist={canEditShortlistFromHeader ? editShortlist : undefined} />
                 </div>
             </div>
@@ -1183,35 +1184,36 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
             {/* ── Personal Info tab — full profile sections below ── */}
             <div className={activeTab === 'personal' ? 'space-y-6' : 'hidden'}>
 
-            {/* Quick Contact & Summary Bar */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                        <Phone size={18} />
+            <section aria-label="Profile summary" className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                {!isEducationStudentProfile && <>
+                    <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
+                        <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                            <Phone size={18} />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-xs text-gray-600 font-medium">Phone</p>
+                            <p className="text-sm font-semibold text-gray-900 truncate">{lead.personal.phone}</p>
+                        </div>
                     </div>
-                    <div className="min-w-0">
-                        <p className="text-xs text-gray-600 font-medium">Phone</p>
-                        <p className="text-sm font-semibold text-gray-900 truncate">{lead.personal.phone}</p>
+                    <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
+                        <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                            <Mail size={18} />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-xs text-gray-600 font-medium">Email</p>
+                            <p className="text-sm font-semibold text-gray-900 truncate">{lead.personal.email}</p>
+                        </div>
                     </div>
-                </div>
-                <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                        <Mail size={18} />
+                    <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
+                        <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                            <MapPin size={18} />
+                        </div>
+                        <div className="min-w-0">
+                            <p className="text-xs text-gray-600 font-medium">Location</p>
+                            <p className="text-sm font-semibold text-gray-900 truncate">{lead.country}</p>
+                        </div>
                     </div>
-                    <div className="min-w-0">
-                        <p className="text-xs text-gray-600 font-medium">Email</p>
-                        <p className="text-sm font-semibold text-gray-900 truncate">{lead.personal.email}</p>
-                    </div>
-                </div>
-                <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-                        <MapPin size={18} />
-                    </div>
-                    <div className="min-w-0">
-                        <p className="text-xs text-gray-600 font-medium">Location</p>
-                        <p className="text-sm font-semibold text-gray-900 truncate">{lead.country}</p>
-                    </div>
-                </div>
+                </>}
                 <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex items-center gap-4">
                     <div className="w-10 h-10 rounded-full bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
                         <Calendar size={18} />
@@ -1221,7 +1223,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                         <p className="text-sm font-semibold text-gray-900 truncate">{lead.submittedAt}</p>
                     </div>
                 </div>
-            </div>
+            </section>
 
             {/* Event Registration Form — shown when this lead came in via
                 an event registration. Rebuilt server-side from wherever
