@@ -22,8 +22,8 @@ export default function MoveOutIndex({ records, filters, stages, owners, automat
     const [search, setSearch] = useState(filters.search || '');
     const [savingOwner, setSavingOwner] = useState(null);
     const [assignmentError, setAssignmentError] = useState('');
-    const view = filters.view || 'table';
     const renewalView = filters.renewals;
+    const view = filters.view || (renewalView === 'pipeline' ? 'pipeline' : 'table');
     const apply = (changes = {}) => router.get(root, { ...filters, search: search.trim() || undefined, ...changes }, { preserveState: true, preserveScroll: true, replace: true });
     const ownerName = (id) => owners.find((owner) => owner.id === id && id)?.name || (id ? 'Former assignee' : 'Unassigned');
     const assign = (row, value) => {

@@ -77,6 +77,7 @@ class MoveOutController extends Controller
             $query->whereNull('closed_at')->where(fn ($records) => $records
                 ->where('stage', 'check_in')->orWhere('decision', 'renewal'))
                 ->whereHas('tenant', fn ($tenant) => $tenant
+                    ->whereNull('deleted_at')
                     ->whereIn('current_status', Tenant::ACTIVE_STATUSES)
                     ->whereColumn('accommodation_tenants.property_id', 'accommodation_move_outs.property_id'));
         }
