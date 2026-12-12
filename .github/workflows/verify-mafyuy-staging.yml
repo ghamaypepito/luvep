@@ -22,4 +22,5 @@ jobs:
           controller=$(sha256sum app/Http/Controllers/Portal/ImmigrationController.php | cut -d' ' -f1)
           ui=$(sha256sum resources/js/pages/portal/immigration/Cases.jsx | cut -d' ' -f1)
           remote='set -euo pipefail; cd /var/www/epathways-staging; for i in $(seq 1 90); do if test "$(sha256sum app/Http/Controllers/Portal/ImmigrationController.php | cut -d" " -f1)" = "$CONTROLLER" && test "$(sha256sum resources/js/pages/portal/immigration/Cases.jsx | cut -d" " -f1)" = "$UI"; then exec php; fi; sleep 5; done; echo "Expected version did not deploy to staging."; exit 1'
-          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$STAGING_USER@$STAGING_HOST" "CONTROLLER=$controller UI=$ui bash -c '$remote'" < .github/staging-tests/mafyuy.php
+          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "$STAGING_USER@$STAGING_HOST" "CONTROLLER=$controller UI=$ui bash -c '$remote'" < .github/staging-tests/mafyuy.php | tee staging-proof.log
+          test "$(grep -c '^PASS:' staging-proof.log)" -eq 4

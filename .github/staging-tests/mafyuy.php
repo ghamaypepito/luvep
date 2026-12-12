@@ -9,6 +9,7 @@ use App\Models\Lead;
 use App\Models\MessageTemplate;
 use App\Models\User;
 use App\Services\Immigration\CaseStepService;
+use Database\Seeders\CaseStepTemplateSeeder;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -33,7 +34,6 @@ check(rtrim((string) config('app.url'), '/') === 'https://staging.epathways.co.n
 
 Mail::fake();
 Bus::fake([EvaluateCaseFindings::class]);
-check(CaseStepTemplate::where('stage', 'Visa Lodged')->exists(), 'Staging process chain template unavailable.');
 $key = 'mafyuy_'.strtolower(Str::random(10));
 
 function moveCase(Lead $lead, User $actor, bool $notify): void
@@ -56,6 +56,9 @@ function moveCase(Lead $lead, User $actor, bool $notify): void
 
 DB::beginTransaction();
 try {
+    if (! CaseStepTemplate::where('stage', 'Visa Lodged')->exists()) {
+        (new CaseStepTemplateSeeder)->run();
+    }
     // Isolate the configured event inside the transaction. It is rolled back below.
     EmailAutomationMessage::where('event_key', 'immigration.stage.visa_lodged')->update(['enabled' => false]);
     MessageTemplate::create([
