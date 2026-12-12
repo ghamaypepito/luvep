@@ -14,6 +14,7 @@ class EducationIntakeReportTest extends TestCase
 
     public function test_intake_year_totals_reconcile_with_monitoring_and_enrolment_records(): void
     {
+        $this->travelTo(now('Pacific/Auckland')->setDate(2026, 12, 12));
         $this->withoutVite();
         $school = School::create(['name' => 'Example Polytechnic']);
         $started = $this->student('Started Course', '2025-01-10', 'Old school name', ['school_id' => $school->id]);
@@ -42,15 +43,17 @@ class EducationIntakeReportTest extends TestCase
         $report = $this->get('/portal/education/reports?preset=today')->assertOk()->inertiaProps()['intakeReport'];
         $this->assertSame($report, $this->get('/portal/education/reports?preset=all')->assertOk()->inertiaProps()['intakeReport']);
 
-        $this->assertSame([2025, 2026], array_keys($report['years']));
+        $this->assertSame(2026, $report['current_year']);
+        $this->assertSame(12, $report['current_month']);
+        $this->assertSame([2025, 2026, 2027], array_keys($report['years']));
         foreach ($report['years'] as $year => $counts) {
             $this->assertCount(12, $counts['months']);
             foreach ($counts['months'] as $month => $count) {
                 $bucket = sprintf('%d-%02d', $year, $month + 1);
                 $this->assertSame($monitoring->where('month_key', $bucket)->where('status', 'Started Course')->pluck('id')->unique()->count(), $count);
             }
-            $this->assertSame(2, $counts['started']);
-            $this->assertSame(3, $counts['enrolled']);
+            $this->assertSame($year === 2027 ? 1 : 2, $counts['started']);
+            $this->assertSame($year === 2027 ? 1 : 3, $counts['enrolled']);
         }
         $this->assertSame(2, $report['years'][2025]['months'][0]);
         $this->assertSame(1, $report['years'][2026]['months'][1]);
@@ -59,12 +62,26 @@ class EducationIntakeReportTest extends TestCase
         $this->assertSame(1, $report['years'][2025]['missing_school']);
         $this->assertSame(0, $report['years'][2026]['missing_school']);
         $this->assertSame([
-            ['name' => 'Example Polytechnic', 'enrolled' => [2025 => 2, 2026 => 1]],
-            ['name' => 'Harbour College', 'enrolled' => [2025 => 0, 2026 => 2]],
-            ['name' => 'Offers Only College', 'enrolled' => [2025 => 0, 2026 => 0]],
+            ['name' => 'Example Polytechnic', 'enrolled' => [2025 => 2, 2026 => 1, 2027 => 1]],
+            ['name' => 'Harbour College', 'enrolled' => [2026 => 2]],
+            ['name' => 'Offers Only College', 'enrolled' => [2025 => 0]],
         ], $report['schools']);
         $this->assertSame(3, $monitoring->where('month_key', '9999-99')->where('status', 'Started Course')->count());
         $this->assertSame(['started' => 3, 'enrolled' => 3], $report['unscheduled']);
+    }
+
+    public function test_new_calendar_year_is_available_before_it_has_intakes(): void
+    {
+        $this->travelTo(\Carbon\CarbonImmutable::parse('2026-12-31T11:01:00Z'));
+        $this->withoutVite();
+        $this->actingAs(User::factory()->create(['role' => 'education']));
+
+        $report = $this->get('/portal/education/reports')->assertOk()->inertiaProps()['intakeReport'];
+
+        $this->assertSame(2027, $report['current_year']);
+        $this->assertSame(1, $report['current_month']);
+        $this->assertSame([2025, 2026, 2027], array_keys($report['years']));
+        $this->assertSame(0, $report['years'][2027]['started']);
     }
 
     private function student(string $stage, ?string $intake, ?string $school = null, array $extra = []): Lead
