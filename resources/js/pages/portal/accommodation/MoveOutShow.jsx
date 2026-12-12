@@ -6,8 +6,6 @@ const root = portal + '/move-out';
 const field = 'w-full rounded-lg border-gray-300 text-sm';
 const primary = 'rounded-lg bg-[#1C5685] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50';
 const actionLabels = {
-    check_in: 'Send renewal or move-out check-in',
-    renew: 'Record renewal request and email tenancy form',
     resend_renewal: 'Email a replacement renewal form link',
     confirm_move: 'Confirm move-out and send handover checklist',
     complete_renewal: 'Save signed agreement and complete renewal',
@@ -24,18 +22,19 @@ const eventLabels = {
     started: 'Record started', assignment: 'Assignment changed', agreement_linked: 'Agreement linked', automation: 'Scheduled email setting changed',
     check_in: 'Check-in email sent', renew: 'Renewal requested and form sent', confirm_move: 'Move-out confirmed and checklist sent',
     resend_renewal: 'Replacement renewal form link sent', renewal_form_submitted: 'Pre-Tenancy Form submitted',
+    send_renewal_agreement: 'Renewal agreement sent for signature',
     complete_renewal: 'Renewal completed', remind: 'Move-out reminder sent', inspect: 'Final inspection recorded',
     feedback: 'Inspection feedback sent', resolve: 'Inspection items resolved', statement: 'Bond refund statement sent',
     accept: 'Tenant confirmed statement', refund: 'Bond refund recorded', close_move: 'Final email sent and record closed',
 };
-const sendsEmail = ['check_in', 'renew', 'resend_renewal', 'confirm_move', 'remind', 'feedback', 'statement', 'close_move'];
+const sendsEmail = ['check_in', 'renew', 'resend_renewal', 'send_renewal_agreement', 'confirm_move', 'remind', 'feedback', 'statement', 'close_move'];
 const nzd = (cents) => new Intl.NumberFormat('en-NZ', { style: 'currency', currency: 'NZD', currencyDisplay: 'code' }).format(cents / 100);
 
 function Field({ label, children }) {
     return <label className="block space-y-1"><span className="block text-sm font-medium">{label}</span>{children}</label>;
 }
 
-function ActionForm({ action, record, events, onDone }) {
+function ActionForm({ action, label, record, events, onDone }) {
     const form = useForm({ action, notes: '', move_out_on: '', reference: '', files: [], work_needed: false, return_at: '', proposed_charge: '', response: '', resolution: '', bond: record.bond ?? '', deductions: [] });
     const { data, setData } = form;
     const refund = events.find((event) => event.action === 'statement')?.details.refund_cents;
@@ -57,6 +56,10 @@ function ActionForm({ action, record, events, onDone }) {
             break;
         case 'confirm_move':
             fields = <>{text('move_out_on', 'Confirmed move-out date', true, 'date')}{notes('notes', 'How the decision was received', needsDecisionNote)}</>;
+            break;
+        case 'send_renewal_agreement':
+            fields = <><p>Attach the prepared renewal agreement for the tenant to review and sign.</p>
+                {files('Agreement for signing (PDF)', '.pdf', true)}</>;
             break;
         case 'complete_renewal':
             fields = <><p>Save the new term using <Link className="text-[#1C5685] underline" href={portal + '/tenants/' + record.tenantId}>Renew on the tenant record</Link>, then upload the fully signed PDF. It will be filed under the tenant’s Tenancy Agreement documents.</p>
@@ -105,7 +108,7 @@ function ActionForm({ action, record, events, onDone }) {
         event.preventDefault();
         form.post(root + '/' + record.id + '/advance', { preserveScroll: true, onSuccess: onDone });
     }}>
-        <h3 className="font-semibold">{actionLabels[action]}</h3>
+        <h3 className="font-semibold">{label}</h3>
         {sendsEmail.includes(action) && <p className="text-sm">{record.tenantEmail ? 'Email recipient ' + record.tenantEmail : 'Add a valid email to the tenant record before sending.'}</p>}
         {fields}
         {Object.entries(form.errors).map(([key, message]) => <p key={key} role="alert" className="text-sm text-red-700">{message}</p>)}
@@ -143,22 +146,37 @@ function History({ events }) {
     </ol>;
 }
 
-export default function MoveOutShow({ record, stages, events, owners, agreements, actions, today, pipelineAutomation }) {
+export default function MoveOutShow({ record, stages, events, owners, agreements, actions, today, pipelineAutomation, renewalView, renewalLabels = {} }) {
     const automation = useForm({});
     const [selected, select] = useState(null);
     const owner = useForm({ assignee_id: record.assigneeId ?? '' });
     const agreement = useForm({ agreement_id: record.agreementId ?? '' });
     const base = root + '/' + record.id;
     const checkInDue = today >= record.checkInOn && today <= record.ends;
+    const labels = { ...actionLabels, ...renewalLabels };
+    const renewalStep = record.renewalFormId ? 'send_renewal_agreement' : record.decision === 'renewal' ? 'renew' : 'check_in';
+    const stageLabel = renewalView ? labels[renewalStep] : stages[record.stage];
+    const showRenewalSteps = renewalView && !record.closed && !record.tenantArchived && record.tenantId && record.decision !== 'move_out';
+    const mainActions = showRenewalSteps ? Object.keys(renewalLabels) : actions;
+    const followUpActions = showRenewalSteps ? actions.filter(action => !(action in renewalLabels)) : [];
     const reminderDue = today >= record.reminderOn && today <= record.moveOut;
+    const actionButton = (action) => <button className="rounded-lg border px-3 py-2 text-sm text-[#1C5685] disabled:text-gray-500" key={action} type="button"
+        disabled={!actions.includes(action) || (action === 'check_in' && !checkInDue) || (action === 'remind' && !reminderDue)}
+        onClick={() => select(action)}>{labels[action]}</button>;
 
     return <>
-        <Head title={'Move-Out · ' + record.tenant} />
+        <Head title={(renewalView ? 'Tenant Renewal · ' : 'Move-Out · ') + record.tenant} />
         <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
-            <Link className="text-[#1C5685]" href={root}>Back to Move-Out Pipeline</Link>
+            <Link className="text-[#1C5685]" href={renewalView ? root + '?renewals=' + renewalView : root}>
+                {renewalView ? 'Back to Tenant Renewal Pipeline' : 'Back to Move-Out Pipeline'}
+            </Link>
+            {!record.closed && (renewalView || record.stage === 'check_in' || record.decision === 'renewal') && <Link
+                className="ml-4 text-sm text-[#1C5685] underline" href={renewalView ? base : base + '?renewals=pipeline'}>
+                {renewalView ? 'Open in Move-Out Pipeline' : 'Open in Tenant Renewal Pipeline'}
+            </Link>}
             <section className="space-y-3 rounded-xl border bg-white p-5">
                 <h1 className="text-2xl font-bold">{record.tenant}</h1>
-                <p>{stages[record.stage]}{record.closed ? ' · Closed' : ''}</p>
+                <p>{stageLabel}{record.closed ? ' · Closed' : record.renewalAgreementSent && renewalView ? ' · Email sent' : ''}</p>
                 <div className="flex flex-wrap gap-4 text-sm text-[#1C5685]">
                     {record.tenantId && !record.tenantArchived && <Link href={portal + '/tenants/' + record.tenantId}>Tenant record</Link>}
                     {record.propertyId ? <Link href={portal + '/properties/' + record.propertyId}>{record.property}</Link> : <span>{record.property}</span>}
@@ -204,13 +222,15 @@ export default function MoveOutShow({ record, stages, events, owners, agreements
                     {agreement.errors.agreement_id && <p role="alert" className="text-sm text-red-700">{agreement.errors.agreement_id}</p>}
                 </form>}
             </section>
-            {actions.length > 0 && <section className="space-y-3 rounded-xl border bg-white p-5">
+            {mainActions.length > 0 && <section className="space-y-3 rounded-xl border bg-white p-5">
                 <h2 className="text-lg font-semibold">Available actions</h2>
-                <div className="flex flex-wrap gap-2">{actions.map((action) => <button className="rounded-lg border px-3 py-2 text-sm text-[#1C5685] disabled:text-gray-500" key={action} type="button"
-                    disabled={(action === 'check_in' && !checkInDue) || (action === 'remind' && !reminderDue)}
-                    onClick={() => select(action)}>{actionLabels[action]}</button>)}</div>
+                <div className="flex flex-wrap gap-2">{mainActions.map(actionButton)}</div>
+                {followUpActions.length > 0 && <div className="space-y-2 border-t pt-3">
+                    <h3 className="text-sm font-semibold">Renewal follow-up</h3>
+                    <div className="flex flex-wrap gap-2">{followUpActions.map(actionButton)}</div>
+                </div>}
                 {actions.includes('feedback') && <p className="text-sm text-gray-600">Send feedback on the inspection day.</p>}
-                {selected && actions.includes(selected) && <ActionForm key={selected} action={selected} record={record} events={events} onDone={() => select(null)} />}
+                {selected && actions.includes(selected) && <ActionForm key={selected} action={selected} record={record} events={events} label={labels[selected]} onDone={() => select(null)} />}
             </section>}
             <section className="rounded-xl border bg-white p-5">
                 <h2 className="text-lg font-semibold">Assignment and stage history</h2>

@@ -18,6 +18,7 @@ class MoveOutWorkflow
         'renew' => ['check_in', 'decision', 'reminded'],
         'resend_renewal' => ['decision'],
         'confirm_move' => ['check_in', 'decision', 'reminded'],
+        'send_renewal_agreement' => ['decision'],
         'complete_renewal' => ['decision'],
         'remind' => ['decision'],
         'inspect' => ['decision', 'reminded'],
@@ -39,6 +40,7 @@ class MoveOutWorkflow
 
         $details = array_intersect_key($input, array_flip(['notes', 'response', 'return_at', 'resolution', 'reference']));
         $subject = $body = null;
+        $attachments = [];
 
         switch ($action) {
             case 'check_in':
@@ -47,8 +49,8 @@ class MoveOutWorkflow
                 $require(! $record->tenant->trashed() && $record->property_id && $record->tenant->property_id === $record->property_id
                     && $record->tenant->contract_end?->toDateString() === $record->agreement_ends_on->toDateString()
                     && in_array($record->tenant->current_status, Tenant::ACTIVE_STATUSES, true), 'The tenant or agreement has changed. Review the current tenancy before sending.');
-                $subject = 'Would you like to renew your Exalt agreement?';
-                $body = "Your current agreement ends on {$record->agreement_ends_on->toDateString()}. Please reply to let us know whether you would like to renew for another 12 months or move out.";
+                $subject = RenewalMessages::SUBJECTS['check_in'];
+                $body = RenewalMessages::checkIn($record->agreement_ends_on->format('j F Y'));
                 break;
 
             case 'renew':
@@ -82,6 +84,14 @@ class MoveOutWorkflow
                 $require($record->decision === 'renewal' && ! $record->renewal_form_id, 'This renewal is no longer awaiting a form.');
                 $require(! $record->events()->whereIn('action', ['renew', 'resend_renewal'])
                     ->where('created_at', '>', now()->subMinutes(2))->exists(), 'Wait two minutes before sending a replacement link.');
+                break;
+
+            case 'send_renewal_agreement':
+                $require($record->decision === 'renewal' && $record->renewal_form_id, 'Wait for the tenant to submit the Pre-Tenancy Form before sending the agreement.');
+                $require(! $record->renewalAgreementSent(), 'The new agreement has already been sent for this renewal form.');
+                $details['renewal_form_id'] = $record->renewal_form_id;
+                $subject = RenewalMessages::SUBJECTS[$action];
+                $body = RenewalMessages::AGREEMENT_BODY;
                 break;
 
             case 'complete_renewal':
@@ -173,6 +183,7 @@ class MoveOutWorkflow
             case 'close_move':
                 $refund = $record->events()->where('action', 'refund')->firstOrFail()->details;
                 $record->closed_at = now();
+                $attachments = $refund['files'] ?? [];
                 $subject = 'Your Exalt move-out is complete';
                 $body = $refund['refund_cents'] > 0
                     ? 'Your bond refund of '.$this->nzd($refund['refund_cents']).' has been processed. Proof of the refund is attached.'
@@ -183,7 +194,7 @@ class MoveOutWorkflow
         }
 
         $renewalUrl = null;
-        if (in_array($action, ['renew', 'resend_renewal'], true)) {
+        if (in_array($action, ['renew', 'resend_renewal', 'send_renewal_agreement'], true)) {
             $tenant = Tenant::whereKey($record->tenant_id)->lockForUpdate()->first();
             $require($tenant && $tenant->property_id === $record->property_id && $record->property_id
                 && in_array($tenant->current_status, Tenant::ACTIVE_STATUSES, true)
@@ -193,20 +204,25 @@ class MoveOutWorkflow
                 ->where('decision', 'renewal')->whereNull('closed_at')->exists(),
                 'This tenant already has an open renewal. Complete it or record the change of decision first.');
             $record->setRelation('tenant', $tenant);
-            $token = Str::random(64);
-            $record->renewal_token_hash = hash('sha256', $token);
-            $record->renewal_token_expires_at = now()->addDays(30);
-            $renewalUrl = route('pre-tenancy.renewal', $token);
-            $subject = 'Your Exalt tenancy renewal';
-            $body = 'Please complete this tenancy form so we can prepare the renewal agreement: '.$renewalUrl
-                ."\n\nPlease continue your regular payments. Your existing bond will carry over.";
+            if ($action !== 'send_renewal_agreement') {
+                $token = Str::random(64);
+                $record->renewal_token_hash = hash('sha256', $token);
+                $record->renewal_token_expires_at = now()->addDays(30);
+                $renewalUrl = route('pre-tenancy.renewal', $token);
+                $subject = RenewalMessages::SUBJECTS['renew'];
+                $body = RenewalMessages::form($renewalUrl);
+            }
         }
 
         foreach ($input['files'] ?? [] as $file) {
             /** @var UploadedFile $file */
             $path = $file->store('move-out/'.$record->id, 'tenant_private');
+            $require((bool) $path, 'The attachment could not be stored.');
             $stored[] = $path;
             $details['files'][] = ['path' => $path, 'name' => $file->getClientOriginalName()];
+            if ($action === 'send_renewal_agreement') {
+                $attachments = $details['files'];
+            }
         }
 
         if ($subject !== null) {
@@ -214,11 +230,10 @@ class MoveOutWorkflow
             $require(filter_var((string) $tenant->email, FILTER_VALIDATE_EMAIL) !== false, 'Add a valid email to the tenant record before sending.');
             $property = $record->property?->address ?: ($record->property?->name ?? $record->property_label);
             $body = "Hi {$tenant->display_name},\n\nProperty: {$property}\n\n{$body}\n\nExalt Property Management";
-            $proof = $refund['files'] ?? [];
             try {
-                $sent = Mail::raw($body, function ($message) use ($tenant, $subject, $proof) {
+                $sent = Mail::raw($body, function ($message) use ($tenant, $subject, $attachments) {
                     $message->to($tenant->email)->subject($subject);
-                    foreach ($proof as $file) {
+                    foreach ($attachments as $file) {
                         $message->attach(Storage::disk('tenant_private')->path($file['path']), ['as' => $file['name']]);
                     }
                 });
