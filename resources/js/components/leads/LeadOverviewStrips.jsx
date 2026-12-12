@@ -112,7 +112,7 @@ function StudentLastContactTile({ contact }) {
  *
  * Keeps the stats on one row, scrolling horizontally on narrow screens.
  */
-export function LeadStatStrip({ overview, showShortlistNames = false, hideReadiness = false, onEditShortlist }) {
+export function LeadStatStrip({ overview, showShortlistNames = false, studentDates, onEditShortlist }) {
     if (!overview) return null;
     const { stage, owner, readiness, programs, last_contact: lastContact } = overview;
 
@@ -131,19 +131,19 @@ export function LeadStatStrip({ overview, showShortlistNames = false, hideReadin
 
     return (
         <div className="border-t border-gray-100 overflow-x-auto">
-        <div className={`grid divide-x divide-gray-100 ${hideReadiness ? "grid-cols-4 min-w-[580px]" : "grid-cols-5 min-w-[720px]"}`}>
-            <Tile
+        <div className="grid grid-cols-5 divide-x divide-gray-100 min-w-[720px]">
+            {studentDates ? <Tile label="End of school" value={studentDates.schoolEnd} /> : <Tile
                 label="Stage"
                 value={stage?.label}
                 chip={stage?.day != null && <Chip>Day {stage.day}</Chip>}
                 caption={stageSince ? `in this stage ${stageSince}` : null}
-            />
+            />}
             <Tile
                 label="Owner"
                 value={owner?.name}
                 caption={owner?.assigned_at ? `assigned ${fmtDateTime(owner.assigned_at)}` : 'not assigned yet'}
             />
-            {!hideReadiness && <Tile
+            {studentDates ? <Tile label="Applied On" value={studentDates.appliedOn} /> : <Tile
                 label="Record readiness"
                 value={readiness ? `${readiness.percent}%` : null}
                 chip={blockingCount > 0 && <Chip tone="amber">{blockingCount} blocking</Chip>}

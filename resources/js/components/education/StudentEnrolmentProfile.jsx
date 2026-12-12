@@ -11,6 +11,15 @@ function dateLabel(value) {
         : value;
 }
 
+export function schoolEndDateLabel(records = []) {
+    let latest = "";
+    for (const { status, ends_on: endsOn } of records) {
+        if (!["Enrolled", "Currently Studying"].includes(status) || !datePattern.test(endsOn ?? "")) continue;
+        if (endsOn > latest) latest = endsOn;
+    }
+    return dateLabel(latest);
+}
+
 function EnrolmentDetails({ record, planned }) {
     return <dl className="grid gap-x-5 gap-y-2 sm:grid-cols-2 lg:grid-cols-5">
         {[
