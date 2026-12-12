@@ -19,7 +19,7 @@ try {
     const search = page.getByPlaceholder('Search by title or institution...');
     await search.fill(fixture.prefix);
     await expect(page.getByRole('row').filter({ hasText: fixture.prefix })).toHaveCount(10);
-    const row = page.getByRole('row').filter({ hasText: fixture.longTitle });
+    const row = page.getByRole('row').filter({ has: page.getByText(fixture.longTitle, { exact: true }) });
     const title = row.getByText(fixture.longTitle, { exact: true });
     await expect(title).toBeVisible();
     assert.equal(await title.evaluate((element) => {
