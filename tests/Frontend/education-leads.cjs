@@ -221,7 +221,7 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
         await render(LeadDetails, { ...profileProps, key: query, portalBase: '/portal/education', isEducationStudentProfile: true });
         assert.equal(document.querySelector('[aria-label="Profile summary"]'), null);
         assert.match(document.body.textContent, /Applied OnJun 1, 2026/);
-        assert.match(document.body.textContent, /End of schoolNot set/);
+        assert.doesNotMatch(document.body.textContent, /End of school/);
         assert.match(document.querySelector('a[href="mailto:synthetic@example.test"]').parentElement.textContent, /5550100.*Lower Hutt/);
         assert.doesNotMatch(document.body.textContent, /Record readiness/);
         const picker = document.querySelector('input[aria-label="Add a program"]');
@@ -253,7 +253,9 @@ const render = (Page, props) => act(async () => root.render(React.createElement(
             { id: 4, status: 'Enrolled', ends_on: null },
         ], plan: {}, schools: [], programs: [], statuses: [] },
     });
-    assert.match(document.body.textContent, /End of school8 May 2027/);
+    assert.doesNotMatch(document.body.textContent, /End of school/);
+    const enrolment = document.querySelector('[aria-label="School enrolment"]');
+    assert.match(enrolment.textContent, /End date8 May 2027/);
     assert.match(document.querySelector('button[title="Change Education stage"]').textContent, /Pre-Screening Done/);
     assert.doesNotMatch(document.body.textContent, /StageContact Attempted/);
 

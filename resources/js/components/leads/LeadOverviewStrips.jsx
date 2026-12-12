@@ -112,10 +112,11 @@ function StudentLastContactTile({ contact }) {
  *
  * Keeps the stats on one row, scrolling horizontally on narrow screens.
  */
-export function LeadStatStrip({ overview, showShortlistNames = false, studentDates, onEditShortlist }) {
+export function LeadStatStrip({ overview, showShortlistNames = false, studentAppliedOn, onEditShortlist }) {
     if (!overview) return null;
     const { stage, owner, readiness, programs, last_contact: lastContact } = overview;
 
+    const isStudentProfile = studentAppliedOn !== undefined;
     const blockingCount = readiness?.blocking?.length || 0;
     const stageSince = sinceLabel(stage?.since);
     const shortlistedPrograms = (programs?.titles || []).filter((program) => program.title);
@@ -131,8 +132,8 @@ export function LeadStatStrip({ overview, showShortlistNames = false, studentDat
 
     return (
         <div className="border-t border-gray-100 overflow-x-auto">
-        <div className="grid grid-cols-5 divide-x divide-gray-100 min-w-[720px]">
-            {studentDates ? <Tile label="End of school" value={studentDates.schoolEnd} /> : <Tile
+        <div className={`grid divide-x divide-gray-100 ${isStudentProfile ? "grid-cols-4 min-w-[580px]" : "grid-cols-5 min-w-[720px]"}`}>
+            {!isStudentProfile && <Tile
                 label="Stage"
                 value={stage?.label}
                 chip={stage?.day != null && <Chip>Day {stage.day}</Chip>}
@@ -143,7 +144,7 @@ export function LeadStatStrip({ overview, showShortlistNames = false, studentDat
                 value={owner?.name}
                 caption={owner?.assigned_at ? `assigned ${fmtDateTime(owner.assigned_at)}` : 'not assigned yet'}
             />
-            {studentDates ? <Tile label="Applied On" value={studentDates.appliedOn} /> : <Tile
+            {isStudentProfile ? <Tile label="Applied On" value={studentAppliedOn} /> : <Tile
                 label="Record readiness"
                 value={readiness ? `${readiness.percent}%` : null}
                 chip={blockingCount > 0 && <Chip tone="amber">{blockingCount} blocking</Chip>}
