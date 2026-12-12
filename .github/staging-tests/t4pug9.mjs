@@ -141,11 +141,14 @@ try {
     await documents.click();
     await page.waitForURL(url => url.origin === f.origin && url.pathname === profilePath
         && url.searchParams.get('nav') === 'students' && url.searchParams.get('tab') === 'documents');
+    const personalDocuments = page.getByRole('button', { name: /^Personal Documents\b/i });
+    await personalDocuments.click();
     const passport = page.getByRole('row').filter({ has: page.getByText('Valid Passport (Original & Copy)', { exact: true }) });
     const status = passport.getByRole('combobox');
     await expect(status).toBeVisible();
     await post(profilePath + '/documents/checklist', () => status.selectOption('under_review'));
     await page.reload();
+    await personalDocuments.click();
     await expect(status).toHaveValue('under_review');
     await passport.scrollIntoViewIfNeeded();
     await capture('04-documents-checklist-editable');
