@@ -113,10 +113,36 @@ class ComposeEmailTest extends TestCase
         $this->post($educationPath, ['body' => $payload['body']] + $validCc)->assertInvalid('error');
         $this->post($educationPath, $payload + $validCc + ['partner_id' => $affiliate->id])->assertInvalid('cc');
         $this->actingAs($affiliate)->post($educationPath, $payload + $validCc)->assertInvalid('cc');
-        $this->actingAs(User::factory()->create(['role' => 'accommodation']))
-            ->post('/portal/accommodation/compose/send', $payload + $validCc)->assertInvalid('cc');
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->post('/admin/email/compose/send', $payload + $validCc)->assertInvalid('cc');
         Mail::assertNothingOutgoing();
         $this->assertDatabaseCount('message_logs', 0);
+    }
+
+    public function test_immigration_compose_copies_distinct_addresses_across_selected_and_typed_recipients(): void
+    {
+        Mail::fake();
+        $this->actingAs(User::factory()->create(['role' => 'immigration']));
+        $lead = Lead::create(['first_name' => 'QA', 'last_name' => 'Lead', 'email' => 'lead@example.test']);
+        $path = '/portal/immigration/compose';
+        $this->get($path)->assertOk()->assertInertia(fn ($page) => $page->where('canCc', true));
+        $payload = ['emails' => ['to@example.test'], 'body' => '<p>QA</p>'];
+
+        $this->post($path.'/send', $payload + ['cc' => ['invalid-address']])->assertInvalid('cc.0');
+        Mail::assertNothingOutgoing();
+        $this->post($path.'/send', $payload + ['subject' => 'Without CC'])->assertSessionHasNoErrors();
+        $this->post($path.'/send', $payload + [
+            'lead_ids' => [$lead->id], 'subject' => 'With CC',
+            'cc' => ['COPY@example.test', 'copy@example.test', 'extra@example.test', 'TO@example.test', 'LEAD@example.test'],
+        ])->assertSessionHasNoErrors();
+
+        Mail::assertQueuedCount(3);
+        Mail::assertQueued(TemplatedMessage::class, fn ($mail) => $mail->hasTo('to@example.test')
+            && $mail->envelope()->subject === 'Without CC' && $mail->envelope()->cc === []);
+        foreach (['to@example.test', 'lead@example.test'] as $to) {
+            Mail::assertQueued(TemplatedMessage::class, fn ($mail) => $mail->hasTo($to)
+                && array_column($mail->envelope()->cc, 'address') === ['copy@example.test', 'extra@example.test']);
+        }
     }
 
     public function test_compose_requires_at_least_one_recipient(): void

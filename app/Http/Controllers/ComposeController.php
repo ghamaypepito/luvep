@@ -122,9 +122,6 @@ class ComposeController extends Controller
 
         $leadIds = $data['lead_ids'] ?? [];
         $emails = array_values(array_unique(array_map('strtolower', $data['emails'] ?? [])));
-        $cc = collect($data['cc'] ?? [])->map(fn (string $address) => strtolower(trim($address)))->unique();
-        // Each primary recipient gets their own message with its existing merge fields.
-        $ccFor = fn (string $to) => $cc->reject(fn (string $address) => $address === strtolower(trim($to)))->implode(', ') ?: null;
         $keys = $data['contact_keys'] ?? [];
         $contacts = $accommodation ? app(ComposeContacts::class)->resolve($keys) : collect();
         $confirmedAddresses = $data['contact_addresses'] ?? [];
@@ -139,6 +136,15 @@ class ComposeController extends Controller
 
         $leads = $this->recipientLeads($request)->whereIn('id', $leadIds)->get();
         abort_unless($leads->count() === count(array_unique($leadIds)), 403, 'You do not have access to one or more recipients.');
+
+        $cc = collect($data['cc'] ?? [])->map(fn (string $address) => strtolower(trim($address)))->unique();
+        if ($cc->isNotEmpty() && ! $request->routeIs('portal.education.compose.send')) {
+            $toAddresses = collect($emails)->merge($leads->pluck('email'))->merge($contacts->pluck('email'))
+                ->filter()->map(fn (string $address) => strtolower(trim($address)));
+            $cc = $cc->diff($toAddresses);
+        }
+        // Each primary recipient gets their own message with its existing merge fields.
+        $ccFor = fn (string $to) => $cc->reject(fn (string $address) => $address === strtolower(trim($to)))->implode(', ') ?: null;
 
         $partner = $this->partnerRecipient($request);
         if ($partner && ($leadIds || count($emails) !== 1 || $emails[0] !== mb_strtolower(trim($partner->email)))) {
@@ -185,7 +191,7 @@ class ComposeController extends Controller
             $recipients = $contacts->pluck('name', 'email')->union(array_fill_keys($emails, null));
             foreach ($recipients as $email => $name) {
                 $comms->sendComposedEmail($email, $strip($subject), $strip($body), $attachments, $rawHtml,
-                    accommodation: ['recipient_name' => $name]);
+                    cc: $ccFor($email), accommodation: ['recipient_name' => $name]);
             }
 
             return back()->with('success', 'Email queued for '.$recipients->count().' recipient'.($recipients->count() === 1 ? '' : 's').'.');
@@ -390,7 +396,11 @@ class ComposeController extends Controller
     {
         $user = $request->user();
 
-        return $request->routeIs('portal.education.compose', 'portal.education.compose.send')
+        return $request->routeIs(
+            'portal.education.compose', 'portal.education.compose.send',
+            'portal.immigration.compose', 'portal.immigration.compose.send',
+            'portal.accommodation.compose', 'portal.accommodation.compose.send',
+        )
             && $user->is_active && in_array($user->role, config('hr.internal_roles'), true)
             && ! $request->filled('partner_id');
     }
