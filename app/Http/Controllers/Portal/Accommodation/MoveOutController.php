@@ -180,6 +180,7 @@ class MoveOutController extends Controller
             'actions' => $moveOut->closed_at || ! $moveOut->tenant ? [] : $actions->filter(fn ($action) => match ($action) {
                 'renew' => $moveOut->decision !== 'renewal',
                 'resend_renewal' => $moveOut->decision === 'renewal' && ! $moveOut->renewal_form_id,
+                'confirm_move' => true,
                 'send_renewal_agreement' => $moveOut->decision === 'renewal' && $moveOut->renewal_form_id && ! $agreementSent,
                 'complete_renewal' => $moveOut->decision === 'renewal' && (! $moveOut->renewal_token_hash || $moveOut->renewal_form_id),
                 'remind', 'inspect' => $moveOut->decision === 'move_out',
