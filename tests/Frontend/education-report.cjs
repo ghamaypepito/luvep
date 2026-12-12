@@ -50,6 +50,14 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
             ...props.departments.education.stages,
             { stage: 'No stage set', count: 3, clients: [] },
         ] } },
+        intakeReport: {
+            years: {
+                2025: { months: [2, ...Array(11).fill(0)], started: 2, enrolled: 2, missing_school: 1 },
+                2026: { months: [1, 2, ...Array(10).fill(0)], started: 3, enrolled: 2, missing_school: 0 },
+            },
+            schools: [{ name: 'Example Polytechnic', enrolled: { 2025: 1, 2026: 2 } }],
+            unscheduled: { started: 1, enrolled: 2 },
+        },
         weeklyReport: { from: '2026-11-02', to: '2026-11-04', note: '' },
         personalReport: { notes: {}, contacts: {
             'Contact Attempted': [{ id: 14, name: 'My contact', date: '2026-11-01T00:00:00Z' }],
@@ -76,16 +84,19 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
     const accomplishments = document.querySelector('[aria-label="My Education accomplishments"]');
     const weeklyNotes = [...document.querySelectorAll('h2')].find(heading => heading.textContent === 'Weekly notes');
     const noteActivity = document.getElementById('education-note-activity');
-    assert.ok(accomplishments && weeklyNotes, 'Both supporting sections remain available');
-    assert.ok(noteActivity && accomplishments.nextElementSibling === noteActivity,
-        'Automatic note activity follows My Education accomplishments directly');
-    assert.ok(noteActivity.compareDocumentPosition(weeklyNotes) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
-        'Keep the accomplishments and automatic activity above Weekly notes');
-    assert.ok(periodFilters.compareDocumentPosition(cards) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
-    assert.ok(cards.compareDocumentPosition(weeklyNotes) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
-        'Show the main Education cards before Weekly notes');
-    assert.ok(cards.compareDocumentPosition(accomplishments) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING,
-        'Show the main Education cards before My Education accomplishments');
+    const intakeReport = [...document.querySelectorAll('h2')].find(heading => heading.textContent === 'Intake Report');
+    const catalogue = document.querySelector('[aria-label="Program totals"]');
+    const order = [periodFilters, cards, noteActivity, intakeReport, catalogue, weeklyNotes, accomplishments];
+    assert.ok(order.every(Boolean), 'The requested and existing report sections remain available');
+    for (const [index, node] of order.entries()) {
+        if (index) assert.ok(order[index - 1].compareDocumentPosition(node) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+    }
+    const monthTable = document.querySelector('[aria-label="Started Course by intake month"]');
+    assert.equal(monthTable.querySelectorAll('tbody tr').length, 12);
+    assert.deepEqual([...monthTable.querySelectorAll('tbody tr:first-child td')].map(node => node.textContent), ['2', '1']);
+    assert.deepEqual([...monthTable.querySelectorAll('tfoot td')].map(node => node.textContent), ['2', '3']);
+    const enrolmentTable = document.querySelector('[aria-label="Enrolled students by school and intake year"]');
+    assert.deepEqual([...enrolmentTable.querySelectorAll('tbody tr:first-child td')].map(node => node.textContent), ['1', '2']);
     const additionalStages = document.querySelector('details[aria-label="Other Education stages"]');
     assert.ok(additionalStages, 'Supplemental stages remain available outside the sixteen-card grid');
     await click(additionalStages.querySelector('summary'));
@@ -197,6 +208,7 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
     await change(notes.querySelector('textarea'), 'Follow up with Education');
     await act(async () => window.dispatchEvent(new Event('focus')));
     assert.ok(reloads.at(-1).only.includes('weeklyReport'));
+    assert.ok(reloads.at(-1).only.includes('intakeReport'));
     await render({ ...props, range: { ...props.range, preset: 'this_week', label: 'This week' }, weeklyReport: { from: '2026-11-02', to: '2026-11-05', note: '' } });
     assert.equal(notes.querySelector('textarea').value, 'Follow up with Education');
     await act(async () => notes.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));

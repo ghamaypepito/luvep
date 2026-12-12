@@ -5,6 +5,7 @@ import { Head, router } from "@inertiajs/react";
 import { BookOpen, CheckCircle2, FileText, PencilLine, Save, X, RefreshCw } from "lucide-react";
 import EducationReportInsights from "../../../components/EducationReportInsights";
 import EducationNoteActivityReport from "../../../components/education/EducationNoteActivityReport";
+import IntakeReport from "../../../components/education/IntakeReport";
 
 // Public report presets. Legacy URL aliases are resolved by the server.
 const PRESETS = [
@@ -44,7 +45,7 @@ export default function EducationReports(props) {
     return <EducationReportContent {...(displayed || { range: props.range })} error={props.error} hasTrustedData={Boolean(displayed)} />;
 }
 
-function EducationReportContent({ range = {}, pipeline = [], summary = {}, summaryLists = {}, totalRegister = 0, movements = 0, register = {}, departments = {}, programs = {}, conclusion = {}, generated_at = null, generated_by = null, error = null, errors = {}, pipeline_history = {}, weeklyReport, personalReport, hasTrustedData = false }) {
+function EducationReportContent({ range = {}, pipeline = [], summary = {}, summaryLists = {}, totalRegister = 0, movements = 0, register = {}, departments = {}, programs = {}, conclusion = {}, generated_at = null, generated_by = null, error = null, errors = {}, pipeline_history = {}, weeklyReport, personalReport, intakeReport, hasTrustedData = false }) {
     const [customFrom, setCustomFrom] = useState(range.from || "");
     const [customTo, setCustomTo] = useState(range.to || "");
     const [customOpen, setCustomOpen] = useState(range.preset === "custom");
@@ -103,7 +104,7 @@ function EducationReportContent({ range = {}, pipeline = [], summary = {}, summa
     useEffect(() => {
         const refresh = () => router.reload({
             ...visitOptions(),
-            only: ["range", "pipeline", "pipeline_history", "summary", "summaryLists", "register", "departments", "totalRegister", "movements", "programs", "conclusion", "weeklyReport", "personalReport", "generated_at", "generated_by", "error", "errors"],
+            only: ["range", "pipeline", "pipeline_history", "summary", "summaryLists", "register", "departments", "totalRegister", "movements", "programs", "conclusion", "weeklyReport", "personalReport", "intakeReport", "generated_at", "generated_by", "error", "errors"],
         });
         const onVisible = () => { if (document.visibilityState === "visible") refresh(); };
         const id = setInterval(refresh, 20000);
@@ -179,17 +180,13 @@ function EducationReportContent({ range = {}, pipeline = [], summary = {}, summa
 
             {hasTrustedData && (
                 <>
-                    <EducationPersonalReport data={personalReport} />
                     <div id="education-note-activity"><EducationNoteActivityReport data={summary.note_activity} /></div>
-                </>
-            )}
 
-            {!customOpen && <WeeklyReport report={weeklyReport} saveUrl="/portal/education/reports/note" />}
+                    <Section n="02" title="Intake Report">
+                        <IntakeReport data={intakeReport} />
+                    </Section>
 
-            {hasTrustedData && (
-                <>
-                    {/* Section 02 — ePortal Programs */}
-                    <Section n="02" title="ePortal Programs">
+                    <Section n="03" title="ePortal Programs">
                         <p className="text-[11px] text-gray-500 mb-3">Current catalogue totals apply across all report periods.</p>
                         <div role="group" aria-label="Program totals" className="grid grid-cols-3 gap-3">
                             <Stat icon={BookOpen} value={programs.total ?? "—"} label="Total programs" sub="In the catalogue" />
@@ -198,8 +195,7 @@ function EducationReportContent({ range = {}, pipeline = [], summary = {}, summa
                         </div>
                     </Section>
 
-                    {/* Section 03 — Conclusion */}
-                    <Section n="03" title="Conclusion">
+                    <Section n="04" title="Conclusion">
                         <ConclusionCard conclusion={conclusion} />
                     </Section>
 
@@ -234,6 +230,8 @@ function EducationReportContent({ range = {}, pipeline = [], summary = {}, summa
                     </p>
                 </>
             )}
+            {!customOpen && <WeeklyReport report={weeklyReport} saveUrl="/portal/education/reports/note" />}
+            {hasTrustedData && <EducationPersonalReport data={personalReport} />}
         </div>
     );
 }
