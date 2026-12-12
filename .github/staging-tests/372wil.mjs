@@ -52,6 +52,11 @@ try {
     await expect(summary.getByText('Applied On', { exact: true })).toBeVisible();
     await header.screenshot({ path: 'proof/TKT-372WIL-student-profile.png', animations: 'disabled' });
     await summary.screenshot({ path: 'proof/TKT-372WIL-profile-summary.png', animations: 'disabled' });
+    await page.setViewportSize({ width: 1700, height: 1050 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await expect(page.getByRole('heading', { name: fixture.name, exact: true })).toBeInViewport();
+    await expect(summary).toBeInViewport();
+    await page.screenshot({ path: 'proof/TKT-372WIL-full-profile.png', animations: 'disabled' });
 
     step = 'unchanged Education pipeline profile';
     await page.goto(fixture.origin + '/portal/education/leads/' + fixture.ids.pipeline + '?tab=personal');
