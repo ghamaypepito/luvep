@@ -8,6 +8,7 @@ use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 require 'vendor/autoload.php';
@@ -55,11 +56,18 @@ function compose(string $portal, User $staff, bool $send, array $payload = []): 
 DB::beginTransaction();
 try {
     foreach (['immigration', 'accommodation'] as $portal) {
-        $staff = User::factory()->create(['role' => $portal]);
+        $staff = User::create([
+            'name' => 'STAGING QA Compose',
+            'email' => 'compose-qa-'.strtolower(Str::random(12)).'@example.test',
+            'role' => $portal, 'is_active' => true, 'password' => Str::random(40),
+        ]);
         $controller = app(ComposeController::class);
         $comms = app(CommunicationService::class);
         $index = compose($portal, $staff, false);
-        expect($controller->index($index)->toResponse($index)->getStatusCode() === 200, "{$portal} Compose failed to render");
+        $index->headers->set('X-Inertia', 'true');
+        $response = $controller->index($index)->toResponse($index);
+        expect($response->getStatusCode() === 200 && $response->getData(true)['props']['canCc'] === true,
+            "{$portal} Compose did not enable CC");
 
         $payload = ['emails' => ['compose-qa-to@example.test'], 'body' => '<html><body>Staging QA only</body></html>'];
         try {
@@ -76,6 +84,10 @@ try {
             expect($log?->status === MessageLog::STATUS_SENT, "{$portal} {$case}: mail transport did not record delivery");
         }
     }
+} catch (Throwable $exception) {
+    fwrite(STDERR, get_class($exception).": ".$exception->getMessage().PHP_EOL);
+    $failed = true;
 } finally {
     DB::rollBack();
 }
+exit(empty($failed) ? 0 : 1);
