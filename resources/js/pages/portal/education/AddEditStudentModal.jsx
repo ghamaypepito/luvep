@@ -117,6 +117,7 @@ export default function AddEditStudentModal({
     schoolOptions  = [],
     programOptions = [],
     agentOptions   = [],
+    detailsOnly = false,
 }) {
     const editing = !! student;
     const refereeOptionsId = useId();
@@ -202,6 +203,8 @@ export default function AddEditStudentModal({
             coop:            student.coop                               ?? "",
             oop:             student.oop                                ?? "",
             english_test:    student.english_test                       ?? "",
+            english_test_taken: Boolean(student.english_test_taken),
+            english_test_score: student.english_test_score ?? "",
         });
         setSchoolByProgram(buildSchoolMap(student.program || "", student.program_schools, programOptions, schoolOptions, student.school || student.school_name || ""));
         setErrors({});
@@ -291,7 +294,7 @@ export default function AddEditStudentModal({
             const entries = buildProgramIntakes(titles.join(PROGRAM_DELIM), f.program_intakes);
             // A new first selection may use an explicitly entered unassigned
             // intake; adding later programs never copies the first date.
-            if (!f.program_text && titles.length && f.intake) entries[0].intake = f.intake;
+            if (!f.program_text && titles.length && f.intake && (!detailsOnly || isIntakeDate(f.intake))) entries[0].intake = f.intake;
             return { ...f, program_text: titles.join(PROGRAM_DELIM), program_intakes: entries, intake: titles.length ? entries[0].intake : "" };
         });
         setSchoolByProgram((prev) => {
@@ -328,7 +331,7 @@ export default function AddEditStudentModal({
         // pick are sent as null so a department switch in edit mode
         // clears the previous track's stage, except during a hold edit.
         const cfg = STAGES_BY_DEPARTMENT[form.department] || STAGES_BY_DEPARTMENT.education;
-        const { department, stage, assignee, program_intakes, ...rest } = form;
+        const { department, stage, assignee, program_intakes, english_test_taken, english_test_score, ...rest } = form;
         const payload = {
             ...rest,
             education_stage:   cfg.field === "education_stage"   ? (stage || null) : null,
@@ -375,7 +378,41 @@ export default function AddEditStudentModal({
         // Linking an existing person → tell the server which lead to flag.
         if (linking) payload.lead_id = linkedLead.id;
 
-        router.post(url, payload, {
+        const studyPayload = {};
+        if (detailsOnly) {
+            const originalIntakes = buildProgramIntakes(student.program, student.program_intakes, student.intake);
+            const originalSchools = buildSchoolMap(student.program, student.program_schools, programOptions, schoolOptions, student.school || student.school_name || "");
+            const programmesChanged = (student.program ?? "") !== form.program_text;
+            const schoolsChanged = programTitles.some((title, index) => programSchools[index] !== (originalSchools[title] || ""));
+            const standaloneSchool = schoolOptions.find(school => String(school.id) === String(form.school_id));
+            if (programmesChanged || schoolsChanged) {
+                Object.assign(studyPayload, {
+                    program_text: payload.program_text || null,
+                    program_schools: programSchools,
+                    school_id: programTitles.length
+                        ? payload.school_id ?? (firstSchool === student.school_name ? student.school_id : null)
+                        : standaloneSchool?.id ?? null,
+                    school_text: programTitles.length ? payload.school_text : standaloneSchool?.name ?? null,
+                });
+            } else if (!programTitles.length && String(form.school_id ?? "") !== String(student.school_id ?? "")) {
+                studyPayload.school_id = standaloneSchool?.id ?? null;
+                studyPayload.school_text = standaloneSchool?.name ?? null;
+            }
+            if (programmesChanged || JSON.stringify(program_intakes) !== JSON.stringify(originalIntakes)) {
+                studyPayload.program_intakes = payload.program_intakes ?? [];
+            }
+            if (form.intake !== (student.intake ?? "") || programmesChanged) {
+                studyPayload.intake = form.intake || null;
+            }
+            if (form.english_test !== (student.english_test ?? "")) studyPayload.english_test = form.english_test || null;
+            if (english_test_taken !== Boolean(student.english_test_taken)) studyPayload.english_test_taken = english_test_taken;
+            if (String(english_test_score) !== String(student.english_test_score ?? "")) studyPayload.english_test_score = english_test_score === "" ? null : english_test_score;
+            if ((form.actual_course_started_on || null) !== (student.actual_course_started_on || null)) {
+                studyPayload.actual_course_started_on = payload.actual_course_started_on;
+            }
+        }
+
+        router.post(detailsOnly ? "/portal/education/students/" + student.id + "/study-details" : url, detailsOnly ? studyPayload : payload, {
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
@@ -406,7 +443,7 @@ export default function AddEditStudentModal({
                         </div>
                         <div>
                             <h2 className="text-base font-bold text-gray-900 leading-none">
-                                {editing ? "Edit student" : "New student"}
+                                {detailsOnly ? "Edit study details" : editing ? "Edit student" : "New student"}
                             </h2>
                             <p className="text-[11px] text-gray-500 mt-0.5">
                                 {editing
@@ -546,6 +583,7 @@ export default function AddEditStudentModal({
                         details. Always shown for New person and edit. */}
                     {! (! editing && mode === "existing" && ! linkedLead) && (
                     <>
+                    {!detailsOnly && <>
                     {/* Identity */}
                     <Section title="Identity">
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -614,9 +652,10 @@ export default function AddEditStudentModal({
                         </div>
                     </Section>
 
-                    {/* Pipeline */}
-                    <Section title="Pipeline">
+                    </>}
+                    <Section title={detailsOnly ? "Study details" : "Pipeline"}>
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                            {!detailsOnly && <>
                             <Field label="Department" hint="Pick the team that owns this student right now">
                                 <select
                                     value={form.department}
@@ -656,6 +695,7 @@ export default function AddEditStudentModal({
                             <Field label="Date engaged" hint="When they became engaged · optional">
                                 <input type="date" value={form.date_of_engagement} onChange={set("date_of_engagement")} className={ICls} />
                             </Field>
+                            </>}
                             <Field label="Program offered" hint="Search or select one or more — each program gets its own school and planned intake below">
                                 <ProgramMultiSelect
                                     value={form.program_text}
@@ -673,12 +713,24 @@ export default function AddEditStudentModal({
                                     onChange={setProgramSchool}
                                     intakes={form.program_intakes}
                                     onIntakeChange={setProgramIntake}
+                                    catalogueOnly={detailsOnly}
                                 />
-                                <p className="mt-1 text-[10.5px] text-gray-400">Auto-filled from each program's catalogue school when it has one — type to set or change any.</p>
+                                <p className="mt-1 text-[10.5px] text-gray-400">Auto-filled from each program's catalogue school when it has one {detailsOnly ? " · choose a school from the list." : " — type to set or change any."}</p>
                                 {programTitles.length > 0 && <p className="mt-1 text-[10.5px] text-gray-400">Set each program's planned intake separately. The first program supplies the primary intake shown in existing monitoring views. Additional dates are not guessed.</p>}
                             </div>
+                            {detailsOnly && !programTitles.length && <Field label="School">
+                                <select aria-label="School" value={form.school_id} onChange={set("school_id")} className={ICls}>
+                                    <option value="">{student.school && !student.school_id ? student.school : "— Not set —"}</option>
+                                    {form.school_id && !schoolOptions.some(school => String(school.id) === String(form.school_id)) &&
+                                        <option value={form.school_id}>{student.school_name || student.school}</option>}
+                                    {schoolOptions.map(school => <option key={school.id} value={school.id}>{school.name}</option>)}
+                                </select>
+                            </Field>}
                             {programTitles.length === 0 && <Field label="Planned intake" hint="Scheduled course start · optional">
-                                <input type="date" aria-label="Planned intake" value={form.intake} onChange={set("intake")} className={ICls} />
+                                <input type="date" aria-label="Planned intake" value={detailsOnly && !isIntakeDate(form.intake) ? "" : form.intake} onChange={set("intake")} className={ICls} />
+                                {detailsOnly && form.intake && !isIntakeDate(form.intake) && <span className="text-xs text-gray-600">
+                                    Saved intake: {form.intake} <button type="button" onClick={() => setVal("intake", "")} className="text-blue-700 underline">Clear saved intake</button>
+                                </span>}
                             </Field>}
                             <Field label="Actual course start date" hint="When the student started · optional">
                                 <input type="date" aria-label="Actual course start date" value={form.actual_course_started_on} onChange={set("actual_course_started_on")} className={ICls} />
@@ -687,31 +739,47 @@ export default function AddEditStudentModal({
                     </Section>
 
                     {/* Finance & docs */}
-                    <Section title="Finance & documents">
+                    <Section title={detailsOnly ? "English test" : "Finance & documents"}>
                         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                            <Field label="Payment" hint="Optional">
+                            {!detailsOnly && <Field label="Payment" hint="Optional">
                                 <input type="text" value={form.payment} onChange={set("payment")} className={ICls} placeholder="e.g. PhP 150,000" maxLength={191} />
-                            </Field>
+                            </Field>}
                             <Field label="PTE / IELTS" hint="Optional">
-                                <select value={form.english_test} onChange={set("english_test")} className={ICls}>
+                                <select aria-label="PTE / IELTS" value={form.english_test} onChange={set("english_test")} className={ICls}>
                                     <option value="">— Not set —</option>
                                     <option>PTE</option>
                                     <option>IELTS</option>
                                     <option>TOEFL</option>
                                     <option>Other</option>
+                                    {detailsOnly && form.english_test && !["PTE", "IELTS", "TOEFL", "Other"].includes(form.english_test) &&
+                                        <option>{form.english_test}</option>}
                                 </select>
                             </Field>
+                            {detailsOnly ? <>
+                                <Field label="Test status">
+                                    <select aria-label="Test status" value={form.english_test_taken ? "taken" : "pending"}
+                                        onChange={event => setVal("english_test_taken", event.target.value === "taken")} className={ICls}>
+                                        <option value="pending">Pending</option>
+                                        <option value="taken">Taken</option>
+                                    </select>
+                                </Field>
+                                <Field label="Overall score">
+                                    <input aria-label="Overall score" type="number" min="0" max="100" step="any"
+                                        value={form.english_test_score ?? ""} onChange={set("english_test_score")} className={ICls} />
+                                </Field>
+                            </> : <>
                             <CoopOopField label="COOP" value={form.coop} onChange={(v) => setVal("coop", v)} />
                             <CoopOopField label="OOP"  value={form.oop}  onChange={(v) => setVal("oop",  v)} />
+                            </>}
                         </div>
                     </Section>
 
                     {/* Internal note */}
-                    <Section title="Notes">
+                    {!detailsOnly && <Section title="Notes">
                         <Field label="Internal note" hint="Optional · visible to staff only">
                             <textarea value={form.internal_note} onChange={set("internal_note")} rows={3} maxLength={5000} className={`${ICls} resize-y`} placeholder="Latest update, next action, blockers…" />
                         </Field>
-                    </Section>
+                    </Section>}
                     </>
                     )}
                 </form>
@@ -855,7 +923,7 @@ function ProgramMultiSelect({ value = "", delim = " · ", options = [], onChange
 // Per-program school editor — one row per selected program with an editable
 // school field (native datalist typeahead over the catalogue, free text
 // allowed). Values are held in the parent as a { programTitle: school } map.
-function SchoolsPerProgram({ programs = [], value = {}, options = [], onChange, intakes = [], onIntakeChange }) {
+function SchoolsPerProgram({ programs = [], value = {}, options = [], onChange, intakes = [], onIntakeChange, catalogueOnly = false }) {
     if (programs.length === 0) {
         return <p className="text-[12px] text-gray-400 rounded-xl border border-dashed border-gray-200 px-3 py-3">Add a program above to assign its school.</p>;
     }
@@ -867,7 +935,14 @@ function SchoolsPerProgram({ programs = [], value = {}, options = [], onChange, 
             {programs.map((t, i) => (
                 <div key={`${t}-${i}`} className="grid grid-cols-1 sm:grid-cols-3 items-start gap-2 px-3 py-2 bg-white">
                     <span className="text-[12.5px] font-semibold text-gray-800 min-w-0 break-words" title={t}>{t}</span>
-                    <input
+                    {catalogueOnly ? (
+                        <select aria-label={"School for " + t} className={ICls}
+                            value={value[t] || ""} onChange={event => onChange(t, event.target.value)}>
+                            <option value="">— Not set —</option>
+                            {value[t] && !options.some(school => school.name === value[t]) && <option>{value[t]}</option>}
+                            {options.map(school => <option key={school.id}>{school.name}</option>)}
+                        </select>
+                    ) : <input
                         aria-label={"School for " + t}
                         list="spp-school-options"
                         value={value[t] || ""}
@@ -875,7 +950,7 @@ function SchoolsPerProgram({ programs = [], value = {}, options = [], onChange, 
                         placeholder="School for this program…"
                         maxLength={191}
                         className="flex-1 rounded-lg border border-gray-200 px-2.5 py-1.5 text-sm text-gray-800 outline-none focus:border-[#436235] focus:ring-1 focus:ring-[#436235]"
-                    />
+                    />}
                     <label className="text-[10.5px] text-gray-500">Planned intake
                         <input type="date" aria-label={"Planned intake for " + t}
                             value={isIntakeDate(intakes.find(row => row.program === t)?.intake) ? intakes.find(row => row.program === t).intake : ""}

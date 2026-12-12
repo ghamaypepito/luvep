@@ -50,6 +50,77 @@ class StudentProgramIntakesTest extends TestCase
         return $lead;
     }
 
+    public function test_expanded_details_save_only_study_fields_and_share_them_with_the_profile(): void
+    {
+        $lead = $this->existing($this->payload()['program_intakes']);
+        $lead->updateQuietly([
+            'english_stage' => 'PTE Review',
+            'immigration_stage' => 'Visa Lodged',
+            'student_comments' => 'Original comment',
+            'student_payment' => 'NZD 450',
+        ]);
+        $school = \App\Models\School::create(['name' => 'Updated School']);
+        $url = "/portal/education/students/{$lead->id}/study-details";
+        $rows = [['program' => self::A, 'intake' => '2027-02-17'], ['program' => self::B, 'intake' => '2027-09-01']];
+        $this->post($url, [
+            'program_text' => self::A.' · '.self::B,
+            'program_schools' => ['Updated School', 'School B'],
+            'program_intakes' => $rows, 'school_id' => $school->id, 'school_text' => 'Updated School · School B',
+            'english_test' => 'IELTS', 'english_test_taken' => true, 'english_test_score' => 6.5,
+            'actual_course_started_on' => '2027-02-20',
+            'education_stage' => 'Endorsed to Immigration', 'first_name' => 'Must not change',
+            'comments' => 'Must not change', 'payment' => 'Must not change',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $fresh = $lead->fresh();
+        $this->assertSame('Synthetic', $fresh->first_name);
+        $this->assertSame('School Enrolment', $fresh->education_stage);
+        $this->assertSame('PTE Review', $fresh->english_stage);
+        $this->assertSame('Visa Lodged', $fresh->immigration_stage);
+        $this->assertSame($lead->stage_history, $fresh->stage_history);
+        $this->assertSame('NZD 450', $fresh->student_payment);
+        $this->assertSame('Original comment', $fresh->student_comments);
+        $this->assertSame(['keep' => 'original', 'actual_course_started_on' => '2027-02-20'], $fresh->education_notes);
+
+        $row = $this->get('/portal/education/students')->assertOk()->inertiaProps()['students'][0];
+        $this->assertSame($rows, $row['program_intakes']);
+        $this->assertSame('Updated School', $row['school_name']);
+        $this->assertSame('IELTS', $row['english_test']);
+        $this->assertTrue($row['english_test_taken']);
+        $this->assertSame('6.5', (string) $row['english_test_score']);
+
+        foreach (['First new comment', 'Second new comment'] as $comment) {
+            $this->post("/portal/education/leads/{$lead->id}/notes", ['body' => $comment])->assertSessionHasNoErrors();
+        }
+        $this->getJson("/admin/leads/{$lead->id}/notes")->assertOk()->assertJsonCount(2, 'notes');
+        $profile = $this->get("/portal/education/leads/{$lead->id}?nav=students")->assertOk()->inertiaProps();
+        $this->assertSame($rows, $profile['lead']['study_plans'][0]['program_intakes']);
+        $this->assertSame('IELTS', $profile['lead']['study_plans'][0]['english_test_type']);
+        $this->assertSame('Original comment', $profile['lead']['student_comments']);
+        $this->assertEqualsCanonicalizing(['First new comment', 'Second new comment'], array_column($profile['notes'], 'body'));
+        Mail::assertNothingSent();
+        Notification::assertNothingSent();
+        Bus::assertNothingDispatched();
+    }
+
+    public function test_expanded_details_reject_bad_dates_and_lead_roles_without_partial_writes(): void
+    {
+        $lead = $this->existing($this->payload()['program_intakes']);
+        $url = "/portal/education/students/{$lead->id}/study-details";
+        $before = $lead->studyPlans()->sole()->getAttributes();
+        $this->postJson($url, [
+            'english_test' => 'PTE', 'actual_course_started_on' => '2027-01-01',
+            'program_intakes' => [['program' => self::A, 'intake' => '2027-02-30'], ['program' => self::B, 'intake' => null]],
+        ])->assertUnprocessable();
+        $this->assertSame($before, $lead->studyPlans()->sole()->getAttributes());
+        $this->assertSame('2026-09-03', $lead->fresh()->education_notes['actual_course_started_on']);
+
+        $this->actingAs(User::factory()->create(['role' => 'lead', 'lead_id' => $lead->id]));
+        $response = $this->postJson($url, ['english_test' => 'PTE']);
+        $this->assertContains($response->getStatusCode(), [302, 403]);
+        $this->assertSame($before, $lead->studyPlans()->sole()->getAttributes());
+    }
+
     public function test_create_and_listing_round_trip_distinct_program_dates(): void
     {
         $this->post('/portal/education/students', $this->payload())->assertRedirect()->assertSessionHasNoErrors()->assertSessionMissing('error');

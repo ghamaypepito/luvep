@@ -130,6 +130,62 @@ const addProgram = async title => {
     await act(async () => root.render(React.createElement(Archive, { students: { data: [{ id: 22, name: 'Synthetic Student' }] } })));
     await click(tabs('Restore'));
     assert.deepEqual(patches[1], { url: '/portal/education/students/22/english-archive', data: { archived: false } });
+    const dashboardStudent = { ...student, name: "Synthetic Student", is_student: true, comments: "Existing comment",
+        english_test: "PTE", english_test_taken: false, checklist_submitted: 1, checklist_total: 2 };
+    await act(async () => root.render(React.createElement(Students, {
+        key: "study-dashboard", students: [dashboardStudent], initialStudentView: "education",
+        programOptions: [{ id: 31, title: C, school_id: 2 }],
+        schoolOptions: [{ id: 1, name: "School A" }, { id: 2, name: "School B" }],
+    })));
+    const exactButton = label => [...document.querySelectorAll("button")].find(node => node.textContent.trim() === label);
+    await click(document.querySelector('button[title="Expand details"]'));
+    assert.equal([...document.querySelectorAll("a")].find(node => node.textContent === "Manage documents").getAttribute("href"),
+        "/portal/education/leads/22?tab=documents&nav=students");
+    assert.match(control("Student comments").textContent, /Existing comment/);
+
+    const savedFetch = global.fetch;
+    const commentRequests = [];
+    global.fetch = async url => {
+        assert.equal(url, "/admin/leads/22/notes");
+        return { ok: true, json: async () => ({ notes: commentRequests.map((body, i) => ({ id: i, body })) }) };
+    };
+    try {
+        for (const body of ["First comment", "Second comment"]) {
+            await change(control("Add a comment"), body);
+            await click(exactButton("Add comment"));
+            assert.equal(posts.at(-1).url, "/portal/education/leads/22/notes");
+            assert.deepEqual(posts.at(-1).data, { body });
+            commentRequests.push(body);
+            await act(async () => { posts.at(-1).options.onSuccess(); posts.at(-1).options.onFinish(); });
+        }
+        assert.match(control("Student comments").textContent, /Existing comment.*First comment.*Second comment/);
+    } finally { global.fetch = savedFetch; }
+
+    await click(control("Edit Payment"));
+    await change(control("Payment"), "NZD 550");
+    await click(exactButton("Save"));
+    assert.equal(posts.at(-1).url, "/portal/education/students/22/dashboard-field");
+    assert.deepEqual(posts.at(-1).data, { payment: "NZD 550" });
+    await act(async () => { posts.at(-1).options.onError({ payment: "Check the amount" }); posts.at(-1).options.onFinish(); });
+    assert.equal(control("Payment").value, "NZD 550");
+    assert.match(document.body.textContent, /Check the amount/);
+
+    await click(exactButton("Edit study details"));
+    assert.equal(control("School for " + A).tagName, "SELECT");
+    await change(control("School for " + A), "School B");
+    await change(control("Planned intake for " + B), "2027-09-01");
+    await change(control("PTE / IELTS"), "IELTS");
+    await change(control("Test status"), "taken");
+    await change(control("Overall score"), "6.5");
+    await change(control("Actual course start date"), "2027-02-20");
+    await click(exactButton("Save changes"));
+    assert.equal(posts.at(-1).url, "/portal/education/students/22/study-details");
+    assert.deepEqual(posts.at(-1).data, {
+        program_text: A + " · " + B, program_schools: ["School B", "School B"], school_id: 2, school_text: "School B",
+        program_intakes: [{ program: A, intake: "2027-02-17" }, { program: B, intake: "2027-09-01" }],
+        english_test: "IELTS", english_test_taken: true, english_test_score: "6.5", actual_course_started_on: "2027-02-20",
+    });
+
     await act(async () => root.unmount());
     console.log('Student per-program intakes actual-modal tests passed: independent dates, legacy preservation/clear, retry/reopen, program identity after removal, new drafts, read display and actual-start isolation');
     console.log('English student archive UI passed: guarded archive action, shared student visibility and restore.');
