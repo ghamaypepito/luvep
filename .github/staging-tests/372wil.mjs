@@ -30,7 +30,9 @@ try {
     await expect(page.getByText('Record readiness', { exact: true })).toHaveCount(0);
     await expect(summary).toHaveCount(0);
     await expect(header.getByText('Applied On', { exact: true })).toBeVisible();
-    await expect(header.getByText('End of school', { exact: true }).locator('..')).toContainText('8 May 2027');
+    await expect(header.getByText('End of school', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'School enrolment' }).getByText('8 May 2027', { exact: true })).toBeVisible();
+    await expect(page.getByText('8 May 2027', { exact: true })).toHaveCount(1);
     await expect(header.getByText('Stage', { exact: true })).toHaveCount(0);
     const educationStage = header.getByRole('button', { name: 'Pre-Screening Done', exact: true });
     await educationStage.click();
@@ -54,7 +56,9 @@ try {
     await expect(shortlist.getByRole('listitem')).toHaveText(fixture.title);
     await expect(contact.locator('time')).toHaveText(fixture.date);
     await expect(header.getByText('Applied On', { exact: true })).toBeVisible();
-    await expect(header.getByText('End of school', { exact: true }).locator('..')).toContainText('8 May 2027');
+    await expect(header.getByText('End of school', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'School enrolment' }).getByText('8 May 2027', { exact: true })).toBeVisible();
+    await expect(page.getByText('8 May 2027', { exact: true })).toHaveCount(1);
     await header.screenshot({ path: 'proof/TKT-372WIL-student-profile.png', animations: 'disabled' });
     await page.setViewportSize({ width: 1700, height: 1050 });
     await page.evaluate(() => window.scrollTo(0, 0));
