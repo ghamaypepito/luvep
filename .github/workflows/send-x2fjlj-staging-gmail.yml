@@ -1,0 +1,34 @@
+name: Send TKT-X2FJLJ Compose sample mail from staging
+on:
+  push:
+    branches: [codex/send-x2fjlj-staging-gmail]
+permissions:
+  contents: read
+jobs:
+  staging-mail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      STAGING_HOST: ${{ secrets.VPS_HOST }}
+      STAGING_USER: ${{ secrets.VPS_USER }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Run one staging mail check
+        run: |
+          set -euo pipefail
+          host="$STAGING_USER@$STAGING_HOST"
+          ssh_options=(-o StrictHostKeyChecking=accept-new -o ConnectTimeout=18 -o ServerAliveInterval=15 -o ServerAliveCountMax=3)
+          qa_dir=/tmp/luvep-x2fjlj-gmail-8f1f51a46ae7d79b
+          if [[ ! -f .github/staging-tests/compose-cc-gmail.b64 ]]; then
+            ssh "${ssh_options[@]}" "$host" "set -eu; umask 077; mkdir -p '$qa_dir'; test ! -e '$qa_dir/sent'; if test ! -s '$qa_dir/private.pem'; then openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out '$qa_dir/private.pem' 2>/dev/null; fi; openssl pkey -in '$qa_dir/private.pem' -pubout"
+            exit 0
+          fi
+          payload=$(cat .github/staging-tests/compose-cc-gmail.b64)
+          [[ "$payload" =~ ^[a-zA-Z0-9+/=]+$ ]]
+          controller_sha=$(sha256sum app/Http/Controllers/ComposeController.php | cut -d' ' -f1)
+          ui_sha=$(sha256sum resources/js/components/email/ComposeView.jsx | cut -d' ' -f1)
+          remote='set -euo pipefail; umask 077; cd /var/www/epathways-staging; test "$(sha256sum app/Http/Controllers/ComposeController.php | cut -d" " -f1)" = "$CONTROLLER_SHA"; test "$(sha256sum resources/js/components/email/ComposeView.jsx | cut -d" " -f1)" = "$UI_SHA"; mkdir "$QA_DIR/sent"; trap "rm -f -- $QA_DIR/private.pem" EXIT; COMPOSE_QA_RECIPIENTS=$(printf %s "$PAYLOAD" | base64 -d | openssl pkeyutl -decrypt -inkey "$QA_DIR/private.pem" -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256); export COMPOSE_QA_RECIPIENTS; php'
+          ssh "${ssh_options[@]}" "$host" "CONTROLLER_SHA=$controller_sha UI_SHA=$ui_sha QA_DIR='$qa_dir' PAYLOAD='$payload' bash -c '$remote'" < .github/staging-tests/compose-cc-gmail.php
