@@ -2,12 +2,14 @@ import { Head, Link, useForm } from '@inertiajs/react';
 
 const root = '/portal/accommodation/move-out';
 
-export default function MoveOutStart({ tenants }) {
-    const form = useForm({ tenant_id: '' });
+export default function MoveOutStart({ tenants, renewalView = false }) {
+    const form = useForm({ tenant_id: '', ...(renewalView ? { renewals: 'pipeline' } : {}) });
     return <>
         <Head title="Start move-out record" />
         <main className="mx-auto max-w-2xl space-y-4 p-6">
-            <Link className="text-[#1C5685]" href={root}>Back to Move-Out Pipeline</Link>
+            <Link className="text-[#1C5685]" href={renewalView ? root + '?renewals=pipeline' : root}>
+                {renewalView ? 'Back to Tenant Renewal Pipeline' : 'Back to Move-Out Pipeline'}
+            </Link>
             <form className="space-y-4 rounded-xl border bg-white p-5" onSubmit={(event) => { event.preventDefault(); form.post(root); }}>
                 <h1 className="text-xl font-bold">Start a renewal or move-out record</h1>
                 {tenants.length ? <>

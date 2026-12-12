@@ -48,6 +48,14 @@ class AccommodationMoveOut extends Model
                 ->whereColumn('accommodation_tenants.property_id', 'accommodation_move_outs.property_id'));
     }
 
+    public function renewalAgreementSent(): bool
+    {
+        return $this->renewal_form_id && $this->events()
+            ->where('action', 'send_renewal_agreement')
+            ->where('details->renewal_form_id', (int) $this->renewal_form_id)
+            ->exists();
+    }
+
     public function tenant(): BelongsTo
     {
         return $this->belongsTo(Tenant::class)->withTrashed();

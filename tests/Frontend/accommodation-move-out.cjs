@@ -63,6 +63,33 @@ const change = async (control, value) => act(async () => {
     await render(page('MoveOutShow'), { record: { ...row, tenantId: 7, propertyId: 1, ends: '2026-12-20', checkInOn: '2026-11-20' }, stages, events: [], owners, agreements: [], actions: [], today: '2026-11-28', pipelineAutomation: false });
     assert.match(document.body.textContent, /Assignment and stage history/);
     assert.match(document.body.textContent, /Synthetic Tenant/);
+    const renewalLabels = {
+        check_in: 'Check in about your tenancy',
+        renew: 'Thank you for choosing to renew',
+        send_renewal_agreement: 'Your new agreement is ready to sign',
+    };
+    await render(page('MoveOutIndex'), { records: { data: [row], last_page: 1 }, filters: { renewals: 'pipeline', view: 'pipeline' }, renewalLabels, stages, owners, automaticEmail: false });
+    assert.deepEqual([...document.querySelectorAll('h2')].map(el => el.textContent), Object.values(renewalLabels));
+    assert.equal(document.querySelector('a[aria-label="View move-out record for Synthetic Tenant"]').getAttribute('href'), '/portal/accommodation/move-out/7?renewals=pipeline');
+    const sameRecord = { ...row, tenantId: 7, propertyId: 1, ends: '2026-12-20', checkInOn: '2026-11-20', tenantEmail: 'tenant@example.test' };
+    const shared = { stages, events: [], owners, agreements: [], today: '2026-11-28', pipelineAutomation: false, renewalLabels };
+    const findButton = (label) => [...document.querySelectorAll('button')].find(button => button.textContent === label);
+    await render(page('MoveOutShow'), { ...shared, record: sameRecord, actions: ['check_in', 'renew'], renewalView: 'pipeline' });
+    assert.equal(findButton(renewalLabels.check_in).disabled, false);
+    assert.equal(findButton(renewalLabels.send_renewal_agreement).disabled, true);
+    assert.equal(findButton('Confirm move-out and send handover checklist'), undefined);
+
+    await render(page('MoveOutShow'), { ...shared, record: { ...sameRecord, renewalFormId: 1, decision: 'renewal' }, actions: ['send_renewal_agreement', 'complete_renewal'], renewalView: 'pending' });
+    await act(async () => findButton(renewalLabels.send_renewal_agreement).click());
+    const send = [...document.querySelectorAll('form')].find(form => form.textContent.includes(renewalLabels.send_renewal_agreement));
+    assert.equal(send.querySelector('input[type=file]').accept, '.pdf');
+    assert.equal(send.querySelector('input[type=file]').required, true);
+    await act(async () => send.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    assert.equal(calls.at(-1).at(-1).action, 'send_renewal_agreement');
+    await render(page('MoveOutShow'), { ...shared, record: sameRecord, actions: ['check_in', 'renew', 'confirm_move'] });
+    assert.equal(findButton('Confirm move-out and send handover checklist').disabled, false);
+    assert.equal(findButton(renewalLabels.send_renewal_agreement), undefined);
+
     await act(async () => root.unmount());
     dom.window.close();
     console.log('Move-Out mounted checks passed: one portal shell, table/pipeline filters, owner write, record links, start form and detail history.');
