@@ -131,7 +131,7 @@ const addProgram = async title => {
     await click(tabs('Restore'));
     assert.deepEqual(patches[1], { url: '/portal/education/students/22/english-archive', data: { archived: false } });
     const dashboardStudent = { ...student, name: "Synthetic Student", is_student: true, comments: "Existing comment",
-        english_test: "PTE", english_test_taken: false, checklist_submitted: 1, checklist_total: 2 };
+        english_test: "PTE", english_test_taken: false, school: "School A · School B", school_name: "School A", checklist_submitted: 1, checklist_total: 2 };
     await act(async () => root.render(React.createElement(Students, {
         key: "study-dashboard", students: [dashboardStudent], initialStudentView: "education",
         programOptions: [{ id: 31, title: C, school_id: 2 }],
@@ -142,6 +142,7 @@ const addProgram = async title => {
     assert.equal([...document.querySelectorAll("a")].find(node => node.textContent === "Manage documents").getAttribute("href"),
         "/portal/education/leads/22?tab=documents&nav=students");
     assert.match(control("Student comments").textContent, /Existing comment/);
+    assert.equal([...document.querySelectorAll("p")].some(node => node.textContent === "School A · School B"), true);
 
     const savedFetch = global.fetch;
     const commentRequests = [];
@@ -153,12 +154,14 @@ const addProgram = async title => {
         for (const body of ["First comment", "Second comment"]) {
             await change(control("Add a comment"), body);
             await click(exactButton("Add comment"));
+            assert.equal(control("Add a comment").disabled, true);
             assert.equal(posts.at(-1).url, "/portal/education/leads/22/notes");
             assert.deepEqual(posts.at(-1).data, { body });
             commentRequests.push(body);
             await act(async () => { posts.at(-1).options.onSuccess(); posts.at(-1).options.onFinish(); });
         }
-        assert.match(control("Student comments").textContent, /Existing comment.*First comment.*Second comment/);
+        assert.match(control("Student comments").querySelector("ul").textContent, /First comment.*Second comment/);
+        assert.equal(control("Add a comment").disabled, false);
     } finally { global.fetch = savedFetch; }
 
     await click(control("Edit Payment"));
