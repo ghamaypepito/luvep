@@ -28,10 +28,14 @@ try {
     await expect(header.getByText(fixture.phone, { exact: true })).toHaveCount(1);
     await expect(header.getByText(fixture.location, { exact: true })).toBeVisible();
     await expect(page.getByText('Record readiness', { exact: true })).toHaveCount(0);
-    for (const name of ['Phone', 'Email', 'Location']) {
-        await expect(summary.getByText(name, { exact: true })).toHaveCount(0);
-    }
-    await expect(summary.getByText('Applied On', { exact: true })).toBeVisible();
+    await expect(summary).toHaveCount(0);
+    await expect(header.getByText('Applied On', { exact: true })).toBeVisible();
+    await expect(header.getByText('End of school', { exact: true }).locator('..')).toContainText('8 May 2027');
+    await expect(header.getByText('Stage', { exact: true })).toHaveCount(0);
+    const educationStage = header.getByRole('button', { name: 'Pre-Screening Done', exact: true });
+    await educationStage.click();
+    await expect(educationStage).toHaveAttribute('aria-expanded', 'true');
+    await educationStage.click();
     await expect(contact.locator('time')).toHaveText(fixture.date);
     await expect(contact.getByText('Contact Attempted · 7 days ago', { exact: true })).toBeVisible();
     assert.ok(await contact.locator('time').locator('..').evaluate(node => node.classList.contains('bg-orange-50')));
@@ -49,13 +53,13 @@ try {
     await page.goto(profile + '?tab=personal&nav=students');
     await expect(shortlist.getByRole('listitem')).toHaveText(fixture.title);
     await expect(contact.locator('time')).toHaveText(fixture.date);
-    await expect(summary.getByText('Applied On', { exact: true })).toBeVisible();
+    await expect(header.getByText('Applied On', { exact: true })).toBeVisible();
+    await expect(header.getByText('End of school', { exact: true }).locator('..')).toContainText('8 May 2027');
     await header.screenshot({ path: 'proof/TKT-372WIL-student-profile.png', animations: 'disabled' });
-    await summary.screenshot({ path: 'proof/TKT-372WIL-profile-summary.png', animations: 'disabled' });
     await page.setViewportSize({ width: 1700, height: 1050 });
     await page.evaluate(() => window.scrollTo(0, 0));
     await expect(page.getByRole('heading', { name: fixture.name, exact: true })).toBeInViewport();
-    await expect(summary).toBeInViewport();
+    await expect(header).toBeInViewport();
     await page.screenshot({ path: 'proof/TKT-372WIL-full-profile.png', animations: 'disabled' });
 
     step = 'unchanged Education pipeline profile';

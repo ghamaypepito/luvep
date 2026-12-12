@@ -1,6 +1,6 @@
 <?php
 
-use App\Models\{ActivityLog, Lead, MessageLog, Program, User};
+use App\Models\{ActivityLog, Lead, MessageLog, Program, School, SchoolWorkspaceRecord, User};
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -35,15 +35,17 @@ try {
             }
             foreach (Lead::whereIn('email', $addresses)->get() as $lead) {
                 ActivityLog::where('properties->subject_type', 'Lead')->where('properties->subject_id', $lead->id)->delete();
+                SchoolWorkspaceRecord::where('kind', 'enrolment')->where('lead_id', $lead->id)->delete();
                 Lead::withoutEvents(fn () => $lead->forceDelete());
             }
             Program::where('slug', $marker)->where('status', 'draft')->delete();
+            School::where('name', $marker)->delete();
         });
         echo "Synthetic profiles and programme removed. Temporary Education login disabled.\n";
         exit;
     }
 
-    if (! hash_equals(getenv('PROFILE_QA_HASH') ?: '', hash_file('sha256', 'app/Http/Controllers/LeadController.php'))) {
+    if (! hash_equals(getenv('PROFILE_QA_HASH') ?: '', hash_file('sha256', 'resources/js/components/leads/LeadOverviewStrips.jsx'))) {
         throw new RuntimeException('Staging controller mismatch');
     }
 
@@ -71,8 +73,9 @@ try {
             'name' => 'Education Profile QA', 'email' => $email, 'password' => $password,
             'role' => 'education', 'is_active' => true,
         ]));
-        Program::withoutEvents(fn () => Program::create([
-            'title' => $title, 'slug' => $marker, 'level' => 7, 'institution' => 'Staging QA School',
+        $school = School::withoutEvents(fn () => School::create(['name' => $marker]));
+        $programme = Program::withoutEvents(fn () => Program::create([
+            'title' => $title, 'slug' => $marker, 'level' => 7, 'school_id' => $school->id,
             'category' => 'bachelors', 'status' => 'draft',
         ]));
         $student = Lead::withoutEvents(fn () => Lead::create([
@@ -80,6 +83,11 @@ try {
             'phone' => $phone, 'residence_city' => 'Lower Hutt', 'residence_country' => 'New Zealand',
             'status' => 'Contact Attempted', 'is_student' => true, 'education_stage' => 'Pre-Screening Done',
         ]));
+        SchoolWorkspaceRecord::create([
+            'kind' => 'enrolment', 'lead_id' => $student->id, 'school_id' => $school->id,
+            'program_id' => $programme->id,
+            'data' => ['status' => 'Enrolled', 'intake' => 'January 2027', 'ends_on' => '2027-05-08'],
+        ]);
         $pipeline = Lead::withoutEvents(fn () => Lead::create([
             'first_name' => 'Profile QA', 'last_name' => 'Pipeline', 'email' => $addresses[1], 'status' => 'New Leads',
         ]));
