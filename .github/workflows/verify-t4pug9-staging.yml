@@ -18,7 +18,7 @@ jobs:
       - name: Confirm staging deployment
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 48984020764 --exit-status --interval 10
+        run: gh run watch 48984902613 --exit-status --interval 10
       - name: Install browser runner
         run: |
           npm --prefix /tmp/t4pug9-browser install --no-save --package-lock=false @playwright/test@1.59.1
@@ -33,10 +33,11 @@ jobs:
           umask 077
           fixture=$(mktemp)
           hash=$(sha256sum app/Http/Controllers/Portal/EducationController.php | cut -d' ' -f1)
+          list_hash=$(sha256sum resources/js/pages/portal/education/Students.jsx | cut -d' ' -f1)
           run_fixture() {
             for attempt in 1 2 3; do
               if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=18 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
-                "cd /var/www/epathways-staging && STUDENT_QA_MODE=$1 STUDENT_QA_RUN=$STUDENT_QA_RUN STUDENT_QA_HASH=$hash php" < .github/staging-tests/t4pug9.php; then
+                "cd /var/www/epathways-staging && STUDENT_QA_MODE=$1 STUDENT_QA_RUN=$STUDENT_QA_RUN STUDENT_QA_HASH=$hash STUDENT_QA_LIST_HASH=$list_hash php" < .github/staging-tests/t4pug9.php; then
                 return 0
               else
                 code=$?

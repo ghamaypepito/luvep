@@ -48,7 +48,8 @@ try {
         exit;
     }
 
-    if (! hash_equals(getenv('STUDENT_QA_HASH') ?: '', hash_file('sha256', 'app/Http/Controllers/Portal/EducationController.php'))) {
+    if (! hash_equals(getenv('STUDENT_QA_HASH') ?: '', hash_file('sha256', 'app/Http/Controllers/Portal/EducationController.php'))
+        || ! hash_equals(getenv('STUDENT_QA_LIST_HASH') ?: '', hash_file('sha256', 'resources/js/pages/portal/education/Students.jsx'))) {
         throw new RuntimeException('Staging revision mismatch');
     }
 

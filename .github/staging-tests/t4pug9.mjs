@@ -77,6 +77,7 @@ try {
     await page.getByLabel('Overall score', { exact: true }).fill('6.5');
     await page.getByLabel('Actual course start date', { exact: true }).fill('2027-02-16');
     await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toBeInViewport();
+    await page.getByText('Overall score', { exact: true }).click();
     await capture('01-study-details-editable-full-screen');
     await post(studentPath + '/study-details', () => page.getByRole('button', { name: 'Save changes', exact: true }).click());
     await expect(page.getByRole('button', { name: 'Save changes', exact: true })).toHaveCount(0);
@@ -115,7 +116,9 @@ try {
         await input.fill(comment);
         await expect(button).toBeEnabled();
         await post(profilePath + '/notes', () => button.click());
-        await expect(page.getByText(comment, { exact: true })).toBeVisible();
+        await expect(page.getByRole('region', { name: 'Student comments' }).getByRole('listitem').getByText(comment, { exact: true })).toBeVisible();
+        await expect(input).toHaveValue('');
+        await expect(input).toBeEnabled();
     }
     await page.reload();
     await expand();
@@ -125,14 +128,14 @@ try {
     }
 
     step = 'capture full Students view';
-    const details = page.getByRole('heading', { name: 'Students', exact: true });
+    await expect(page.getByText(f.schools.join(' · '), { exact: true })).toBeVisible();
     const documents = page.getByRole('link', { name: 'Manage documents', exact: true });
     await edit.scrollIntoViewIfNeeded();
     await expect(edit).toBeInViewport();
     await expect(documents).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Add comment', exact: true })).toBeInViewport();
     await capture('03-students-expanded-full-screen');
-    await expect(details).toBeVisible();
+
 
     step = 'open and edit the existing Documents checklist';
     await documents.click();
