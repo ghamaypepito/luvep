@@ -1052,30 +1052,7 @@ class EducationController extends Controller
                 $becameImmigrationCase = $handoff->prepare($lead, $data['education_stage'] ?? null);
                 $lead->save();
 
-                if (Arr::hasAny($data, ['program_text', 'intake', 'english_test', 'program_intakes'])) {
-                    $plan = $lead->studyPlans()->firstOrNew([], ['qualification_level' => '']);
-                    if (array_key_exists('program_text', $data)) {
-                        $plan->preferred_course = $data['program_text'] ?: null;
-                        $plan->program_schools = $data['program_schools'] ?? null;
-                        if (! empty($data['program_text'])) {
-                            $firstTitle = trim(explode(' · ', $data['program_text'])[0]);
-                            $match = $firstTitle ? \App\Models\Program::where('title', $firstTitle)->first() : null;
-                            if ($match && empty($plan->qualification_level)) {
-                                $plan->qualification_level = $match->level ?? '';
-                            }
-                        }
-                    }
-                    if (array_key_exists('intake', $data)) {
-                        $plan->preferred_intake = $data['intake'] ?: null;
-                    }
-                    if (array_key_exists('english_test', $data)) {
-                        $plan->english_test_type = $data['english_test'] ?: null;
-                    }
-                    \App\Services\StudentProgramIntakes::apply($plan, $data);
-                    if ($plan->isDirty() || ! $plan->exists) {
-                        $plan->save();
-                    }
-                }
+                $this->saveStudentStudyPlan($lead, $data);
 
                 $handoff->notify($lead, $becameImmigrationCase);
 
@@ -1114,6 +1091,64 @@ class EducationController extends Controller
         }
     }
 
+    public function updateStudentStudyDetails(Request $request, int $id)
+    {
+        $data = $request->validate($this->studentStudyRules() + [
+            'english_test_taken' => 'sometimes|boolean',
+            'english_test_score' => 'nullable|numeric|min:0|max:100',
+        ]);
+
+        return DB::transaction(function () use ($request, $id, $data) {
+            $lead = Lead::inStudentsRegister()->lockForUpdate()->findOrFail($id);
+            abort_unless(\App\Support\LeadDiscussionAccess::staffCanDiscuss($request->user(), $lead), 403);
+
+            $this->saveStudentStudyPlan($lead, $data);
+            $lead->fill(Arr::only($data, ['school_id']));
+            if (array_key_exists('school_text', $data)) {
+                $lead->student_school = $data['school_text'];
+            }
+            $this->mergeCourseStartDate($lead, $data);
+            if ($lead->isDirty()) {
+                $lead->save();
+            }
+
+            return back()->with('success', 'Student study details updated.');
+        });
+    }
+
+    private function saveStudentStudyPlan(Lead $lead, array $data): void
+    {
+        if (Arr::hasAny($data, ['program_text', 'intake', 'english_test', 'english_test_taken', 'english_test_score', 'program_intakes'])) {
+            $plan = $lead->studyPlans()->firstOrNew([], ['qualification_level' => '']);
+            if (array_key_exists('program_text', $data)) {
+                $plan->preferred_course = $data['program_text'] ?: null;
+                $plan->program_schools = $data['program_schools'] ?? null;
+                if (! empty($data['program_text'])) {
+                    $firstTitle = trim(explode(' · ', $data['program_text'])[0]);
+                    $match = $firstTitle ? \App\Models\Program::where('title', $firstTitle)->first() : null;
+                    if ($match && empty($plan->qualification_level)) {
+                        $plan->qualification_level = $match->level ?? '';
+                    }
+                }
+            }
+            if (array_key_exists('intake', $data)) {
+                $plan->preferred_intake = $data['intake'] ?: null;
+            }
+            if (array_key_exists('english_test', $data)) {
+                $plan->english_test_type = $data['english_test'] ?: null;
+            }
+            foreach (['english_test_taken' => 'english_test_taken', 'english_test_score' => 'score_overall'] as $input => $column) {
+                if (array_key_exists($input, $data)) {
+                    $plan->{$column} = $data[$input];
+                }
+            }
+            \App\Services\StudentProgramIntakes::apply($plan, $data);
+            if ($plan->isDirty() || ! $plan->exists) {
+                $plan->save();
+            }
+        }
+    }
+
     private function mergeCourseStartDate(Lead $lead, array $data): void
     {
         if (! array_key_exists('actual_course_started_on', $data)) {
@@ -1122,6 +1157,28 @@ class EducationController extends Controller
         $notes = $lead->education_notes ?? [];
         $notes['actual_course_started_on'] = $data['actual_course_started_on'];
         $lead->education_notes = $notes;
+    }
+
+    private function studentStudyRules(): array
+    {
+        return [
+            'actual_course_started_on' => 'nullable|date_format:Y-m-d',
+            'program_text' => 'nullable|string|max:1000',
+            'school_id' => 'nullable|integer|exists:schools,id',
+            // One or more school names joined by " · " — the de-duplicated union
+            // of the selected programs' schools. school_id keeps the first.
+            'school_text' => 'nullable|string|max:1000',
+            // Per-program school, index-aligned with the delimited program_text,
+            // so each program can show its own school on the profile.
+            'program_schools' => 'nullable|array|max:50',
+            'program_schools.*' => 'nullable|string|max:191',
+            'program_intakes' => 'sometimes|array|max:50',
+            'program_intakes.*' => 'required|array:program,intake',
+            'program_intakes.*.program' => 'required|string|max:1000',
+            'program_intakes.*.intake' => 'present|nullable|string|max:120',
+            'intake' => 'nullable|string|max:120',
+            'english_test' => 'nullable|string|max:32',
+        ];
     }
 
     private function validateStudentPayload(\Illuminate\Http\Request $request, ?int $leadId = null): array
@@ -1144,27 +1201,11 @@ class EducationController extends Controller
             'english_assignee' => ['nullable', \Illuminate\Validation\Rule::in(Lead::ENGLISH_STAGE_ASSIGNEES)],
             'immigration_assignee' => ['nullable', \Illuminate\Validation\Rule::in(Lead::IMMIGRATION_STAGE_ASSIGNEES)],
             'date_of_engagement' => 'nullable|date',
-            'actual_course_started_on' => 'nullable|date_format:Y-m-d',
-            'program_text' => 'nullable|string|max:1000',
-            'school_id' => 'nullable|integer|exists:schools,id',
-            // One or more school names joined by " · " — the de-duplicated union
-            // of the selected programs' schools. school_id keeps the first.
-            'school_text' => 'nullable|string|max:1000',
-            // Per-program school, index-aligned with the delimited program_text,
-            // so each program can show its own school on the profile.
-            'program_schools' => 'nullable|array|max:50',
-            'program_schools.*' => 'nullable|string|max:191',
-            'program_intakes' => 'sometimes|array|max:50',
-            'program_intakes.*' => 'required|array:program,intake',
-            'program_intakes.*.program' => 'required|string|max:1000',
-            'program_intakes.*.intake' => 'present|nullable|string|max:120',
             'internal_note' => 'nullable|string|max:5000',
             'payment' => 'nullable|string|max:191',
-            'intake' => 'nullable|string|max:120',
             'coop' => 'nullable|string|max:120',
             'oop' => 'nullable|string|max:120',
-            'english_test' => 'nullable|string|max:32',
-        ]);
+        ] + $this->studentStudyRules());
         // Reject mismatched/invalid dates before a Lead save can fire observers.
         if (array_key_exists('program_intakes', $data)) {
             $preview = $leadId ? \App\Models\LeadStudyPlan::where('lead_id', $leadId)->first() : null;
