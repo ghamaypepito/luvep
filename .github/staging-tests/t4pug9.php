@@ -57,9 +57,10 @@ try {
         $lead = Lead::where('email', $studentEmail)->firstOrFail();
         $plan = $lead->studyPlans()->sole();
         $expectedIntakes = [['program' => $titles[0], 'intake' => '2027-02-15'], ['program' => $titles[1], 'intake' => '2027-07-19']];
+        $savedIntakes = array_map(fn (array $row) => ['program' => $row['program'] ?? null, 'intake' => $row['intake'] ?? null], $plan->program_intakes ?? []);
         $checks = [
             'both programme and school assignments' => $plan->preferred_course === implode(' · ', $titles) && $plan->program_schools === $schools,
-            'independent planned intakes' => $plan->program_intakes === $expectedIntakes,
+            'independent planned intakes' => $savedIntakes === $expectedIntakes,
             'IELTS result' => $plan->english_test_type === 'IELTS' && $plan->english_test_taken && (string) $plan->score_overall === '6.5',
             'actual start' => data_get($lead->education_notes, 'actual_course_started_on') === '2027-02-16',
             'existing stage and contact' => $lead->education_stage === 'Pre-Screening Done' && $lead->email === $studentEmail,
