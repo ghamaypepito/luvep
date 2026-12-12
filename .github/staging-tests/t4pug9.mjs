@@ -12,6 +12,14 @@ try {
     page.setDefaultTimeout(16000);
     const browserErrors = [];
     page.on('pageerror', error => browserErrors.push(error.name));
+    page.on('request', request => {
+        if (request.method() === 'POST') {
+            const path = new URL(request.url()).pathname;
+            if (path.includes('/students/' + f.id + '/') || path.includes('/leads/' + f.id + '/')) {
+                console.log('Submitted ' + path.replace(String(f.id), '<synthetic>'));
+            }
+        }
+    });
     page.on('response', response => {
         if (response.url().startsWith(f.origin + '/') && response.status() >= 500) {
             browserErrors.push('HTTP ' + response.status());
@@ -19,9 +27,11 @@ try {
     });
     const capture = name => page.screenshot({ path: 'proof/' + name + '.png', animations: 'disabled' });
     const post = async (path, change) => {
-        const response = page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === path);
-        await change();
-        assert.ok((await response).status() < 400, 'POST failed');
+        const [response] = await Promise.all([
+            page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === path, { timeout: 30000 }),
+            change(),
+        ]);
+        assert.ok(response.status() < 400, 'POST failed: ' + response.status());
     };
     await page.goto(f.origin + '/login');
     await page.locator('#email').fill(f.email);
@@ -98,9 +108,13 @@ try {
     }
 
     step = 'append and reload two separate comments';
-    for (const comment of f.comments) {
-        await page.getByLabel('Add a comment', { exact: true }).fill(comment);
-        await post(profilePath + '/notes', () => page.getByRole('button', { name: 'Add comment', exact: true }).click());
+    for (const [index, comment] of f.comments.entries()) {
+        step = 'save comment ' + (index + 1);
+        const input = page.getByLabel('Add a comment', { exact: true });
+        const button = page.getByRole('button', { name: 'Add comment', exact: true });
+        await input.fill(comment);
+        await expect(button).toBeEnabled();
+        await post(profilePath + '/notes', () => button.click());
         await expect(page.getByText(comment, { exact: true })).toBeVisible();
     }
     await page.reload();
