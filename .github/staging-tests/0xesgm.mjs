@@ -64,7 +64,7 @@ try {
     await button('All').click();
     await page.waitForURL(url => url.searchParams.get('preset') === 'all');
     await expect(monthTable.locator('tfoot td')).toHaveText([String(report.years[2025].started), String(report.years[2026].started)]);
-    const intakeSection = page.getByRole('heading', { name: 'Intake Report', exact: true }).locator('xpath=ancestor::section');
+    const intakeSection = page.getByRole('heading', { name: 'Intake Report', exact: true }).locator('xpath=ancestor::div[3]');
     await intakeSection.screenshot({ path: 'proof/education-intake-report.png', animations: 'disabled' });
     console.log('PASS: Staging section order, every monthly count versus Intake Monitoring, annual totals, per-school counts and date-filter independence.');
 } finally {
