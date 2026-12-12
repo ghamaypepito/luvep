@@ -134,7 +134,9 @@ try {
     await expect(edit).toBeInViewport();
     await expect(documents).toBeInViewport();
     await expect(page.getByRole('button', { name: 'Add comment', exact: true })).toBeInViewport();
+    await page.setViewportSize({ width: 1740, height: 1680 });
     await capture('03-students-expanded-full-screen');
+    await page.setViewportSize({ width: 1740, height: 1300 });
 
 
     step = 'open and edit the existing Documents checklist';
@@ -146,7 +148,7 @@ try {
     const passport = page.getByRole('row').filter({ has: page.getByText('Valid Passport (Original & Copy)', { exact: true }) });
     const status = passport.getByRole('combobox');
     await expect(status).toBeVisible();
-    await post(profilePath + '/documents/checklist', () => status.selectOption('under_review'));
+    await post('/admin/leads/' + f.id + '/documents/checklist', () => status.selectOption('under_review'));
     await page.reload();
     await personalDocuments.click();
     await expect(status).toHaveValue('under_review');
