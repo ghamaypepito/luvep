@@ -67,7 +67,7 @@ try {
         await expect(enrolmentTotals.locator('dd').first()).toHaveText(String(schoolTotal));
     }
     for (const [i, school] of fixture.schools.entries()) {
-        const expected = [[2, 1, 1], [null, 2, null], [0, null, null]][i];
+        const expected = [[2, 1, 1], [null, 2, null], [null, 0, null]][i];
         for (const [index, year] of [2025, 2026, 2027].entries()) {
             await enrolmentYear.selectOption(String(year));
             if (expected[index] === null) {
