@@ -139,7 +139,8 @@ try {
 
     step = 'open and edit the existing Documents checklist';
     await documents.click();
-    await page.waitForURL(f.origin + profilePath + '?tab=documents&nav=students');
+    await page.waitForURL(url => url.origin === f.origin && url.pathname === profilePath
+        && url.searchParams.get('nav') === 'students' && url.searchParams.get('tab') === 'documents');
     const passport = page.getByRole('row').filter({ has: page.getByText('Valid Passport (Original & Copy)', { exact: true }) });
     const status = passport.getByRole('combobox');
     await expect(status).toBeVisible();
