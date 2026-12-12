@@ -1383,6 +1383,8 @@ class LeadController extends Controller
         }
 
         $viewer = auth()->user();
+        $isEducationStudentProfile = $portalBase === '/portal/education'
+            && ($lead->is_student || $lead->stage === 'English Pro' || $lead->english_stage !== null);
         $educationStudentProfile = ($lead->is_student || filled($lead->education_stage))
             && ($portalBase === '/portal/education' || ($portalBase === '/admin'
                 && ($viewer?->role === 'education' || request()->query('nav') === 'students')))
@@ -1709,6 +1711,7 @@ class LeadController extends Controller
 
         return inertia($page, [
             'portalBase' => $portalBase,
+            'isEducationStudentProfile' => $isEducationStudentProfile,
             ...($profileEnrolments !== null ? ['studentEnrolmentProfile' => $profileEnrolments] : []),
             ...($portalBase === '/portal/immigration' && LeadDiscussionAccess::staffCanDiscuss(auth()->user(), $lead)
                 && Lead::inLeadPipeline()->whereKey($lead->id)->exists()
@@ -1723,7 +1726,7 @@ class LeadController extends Controller
             'writeBase' => $writeBase,
             'overview' => [
                 ...$this->buildOverview($lead, $proposal, $notes),
-                ...($portalBase === '/portal/education' && request()->query('nav') === 'students' && $canDiscussLead
+                ...($isEducationStudentProfile && $canDiscussLead
                     ? ['student_last_contact' => $this->studentLastContact($lead, $notes)] : []),
             ],
             'lead' => $lead,
@@ -2113,8 +2116,23 @@ class LeadController extends Controller
             ->filter(fn ($date) => $date && $date->lte($now))
             ->max();
 
+        // A contact-stage change in the Activity Log can record a call or a booking follow-up.
+        // Filter before taking the latest entry so unrelated profile edits cannot hide it.
+        $contactActivity = \App\Models\ActivityLog::query()
+            ->where('action', 'lead.updated')
+            ->where('properties->subject_type', 'Lead')
+            ->where('properties->subject_id', $lead->id)
+            ->whereIn('properties->changes->status->new', ['Contact Attempted', 'Contacted', 'Contacted for Booking'])
+            ->where('created_at', '<=', $now)
+            ->latest()->orderByDesc('id')->first(['properties', 'created_at']);
+
         $at = collect([$message?->sent_at ?? $message?->created_at, $reply?->received_at ?? $reply?->created_at, $noteAt])
             ->filter()->max();
+        $activityAt = $contactActivity?->created_at;
+        $activityIsLatest = $activityAt && (! $at || $activityAt->gt($at));
+        if ($activityIsLatest) {
+            $at = $activityAt;
+        }
         if (! $at) {
             return null;
         }
@@ -2125,6 +2143,7 @@ class LeadController extends Controller
         return [
             'at' => $local->toIso8601String(),
             'days' => $local->copy()->startOfDay()->diff($today)->days,
+            ...($activityIsLatest ? ['activity' => data_get($contactActivity->properties, 'changes.status.new')] : []),
         ];
     }
 
