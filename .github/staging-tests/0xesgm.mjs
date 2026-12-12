@@ -30,29 +30,58 @@ try {
 
     await page.goto(fixture.origin + '/portal/education/reports?preset=today');
     const report = (await initialProps()).intakeReport;
-    const monthTable = page.getByRole('table', { name: 'Started Course by intake month' });
-    const schoolTable = page.getByRole('table', { name: 'Enrolled students by school and intake year' });
-    await expect(monthTable.locator('tbody tr')).toHaveCount(12);
-    for (const [column, year] of [2025, 2026].entries()) {
+    const startYear = page.getByLabel('Course start year', { exact: true });
+    const startMonth = page.getByLabel('Intake month', { exact: true });
+    const enrolmentYear = page.getByLabel('Enrolment year', { exact: true });
+    const schoolFilter = page.getByLabel('School', { exact: true });
+    const startsPanel = page.getByRole('region', { name: 'Started Course counts' });
+    const enrolmentsPanel = page.getByRole('region', { name: 'Enrolment counts' });
+    const startCount = startsPanel.locator('[aria-live] strong');
+    const enrolmentCount = enrolmentsPanel.locator('[aria-live] strong');
+    const startTotals = startsPanel.locator('dl');
+    const enrolmentTotals = enrolmentsPanel.locator('dl');
+    await expect(startYear).toHaveValue(String(report.current_year));
+    await expect(startMonth).toHaveValue(String(report.current_month - 1));
+    await expect(enrolmentYear).toHaveValue(String(report.current_year));
+
+    for (const year of [2025, 2026, 2027]) {
+        await startYear.selectOption(String(year));
         let total = 0;
         for (let month = 1; month <= 12; month++) {
             const key = year + '-' + String(month).padStart(2, '0');
             const count = starts.get(key)?.size ?? 0;
             assert.equal(report.years[year].months[month - 1], count);
-            await expect(monthTable.locator('tbody tr').nth(month - 1).locator('td').nth(column)).toHaveText(String(count));
+            await startMonth.selectOption(String(month - 1));
+            await expect(startCount).toHaveText(String(count));
             total += count;
         }
         assert.equal(report.years[year].started, total);
-        await expect(monthTable.locator('tfoot td').nth(column)).toHaveText(String(total));
-        const schoolTotal = report.schools.reduce((sum, school) => sum + school.enrolled[year], report.years[year].missing_school);
+        await expect(startTotals.locator('dt').first()).toHaveText(year + ' total');
+        await expect(startTotals.locator('dd').first()).toHaveText(String(total));
+        assert.ok(await startTotals.locator('dd').count() <= 2);
+        await enrolmentYear.selectOption(String(year));
+        await expect(schoolFilter).toHaveValue('');
+        const schoolTotal = report.schools.reduce((sum, school) => sum + (school.enrolled[year] ?? 0), report.years[year].missing_school);
         assert.equal(schoolTotal, report.years[year].enrolled);
-        await expect(schoolTable.locator('tfoot td').nth(column)).toHaveText(String(schoolTotal));
+        await expect(enrolmentCount).toHaveText(String(schoolTotal));
+        await expect(enrolmentTotals.locator('dd').first()).toHaveText(String(schoolTotal));
     }
     for (const [i, school] of fixture.schools.entries()) {
-        const expected = [[2, 1], [0, 2], [0, 0]][i];
-        const schoolRow = schoolTable.getByRole('row').filter({ has: page.getByRole('rowheader', { name: school, exact: true }) });
-        await expect(schoolRow.locator('td')).toHaveText(expected.map(String));
+        const expected = [[2, 1, 1], [null, 2, null], [0, null, null]][i];
+        for (const [index, year] of [2025, 2026, 2027].entries()) {
+            await enrolmentYear.selectOption(String(year));
+            if (expected[index] === null) {
+                await expect(schoolFilter.locator('option').filter({ hasText: school })).toHaveCount(0);
+                continue;
+            }
+            await schoolFilter.selectOption('school:' + school);
+            await expect(enrolmentCount).toHaveText(String(expected[index]));
+        }
     }
+    await startYear.selectOption('2026');
+    await startMonth.selectOption('1');
+    await enrolmentYear.selectOption('2026');
+    await schoolFilter.selectOption('school:' + fixture.schools[0]);
 
     const titles = await page.locator('h2, [aria-label="My Education accomplishments"]').evaluateAll(nodes =>
         nodes.map(node => node.getAttribute('aria-label') ?? node.textContent.trim()));
@@ -63,9 +92,16 @@ try {
 
     await button('All').click();
     await page.waitForURL(url => url.searchParams.get('preset') === 'all');
-    await expect(monthTable.locator('tfoot td')).toHaveText([String(report.years[2025].started), String(report.years[2026].started)]);
+    await expect(startTotals.locator('dd')).toHaveText([String(report.years[2026].started), String(report.years[2025].started)]);
+    await expect(startYear).toHaveValue('2026');
+    await expect(startMonth).toHaveValue('1');
+    await expect(schoolFilter).toHaveValue('school:' + fixture.schools[0]);
     const intakeSection = page.getByRole('heading', { name: 'Intake Report', exact: true }).locator('xpath=ancestor::div[3]');
-    await intakeSection.screenshot({ path: 'proof/education-intake-report.png', animations: 'disabled' });
+    await intakeSection.screenshot({ path: 'proof/education-intake-filters.png', animations: 'disabled' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    const intakeWidth = await intakeSection.evaluate(node => ({ scroll: node.scrollWidth, client: node.clientWidth }));
+    assert.ok(intakeWidth.scroll <= intakeWidth.client + 1, 'Intake report has no horizontal overflow on mobile');
+    await intakeSection.screenshot({ path: 'proof/education-intake-filters-mobile.png', animations: 'disabled' });
     console.log('PASS: Staging section order, every monthly count versus Intake Monitoring, annual totals, per-school counts and date-filter independence.');
 } finally {
     await browser.close();
