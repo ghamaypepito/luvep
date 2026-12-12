@@ -1,7 +1,7 @@
 import MediaAttachButton from '@/components/media/MediaAttachButton';
 import { educationDocumentSections } from '@/components/education/educationDocumentSections';
 import EducationAge from '@/components/education/EducationAge';
-import StudentEnrolmentProfile, { schoolEndDateLabel } from '@/components/education/StudentEnrolmentProfile';
+import StudentEnrolmentProfile from '@/components/education/StudentEnrolmentProfile';
 import EducationNoteReportControl, { educationNoteSubmission } from '@/components/education/EducationNoteReportControl';
 import EducationNoteDocuments from '@/components/education/EducationNoteDocuments';
 import ImmigrationLeadFollowUpForm from '@/components/immigration/LeadFollowUpForm';
@@ -1043,10 +1043,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                 <div className="rounded-b-2xl overflow-hidden">
                     <LeadStatStrip overview={overview}
                         showShortlistNames={isEducationStudentProfile}
-                        studentDates={isEducationStudentProfile ? {
-                            schoolEnd: schoolEndDateLabel(studentEnrolmentProfile?.records),
-                            appliedOn: lead.submittedAt,
-                        } : undefined}
+                        studentAppliedOn={isEducationStudentProfile ? lead.submittedAt : undefined}
                         onEditShortlist={canEditShortlistFromHeader ? editShortlist : undefined} />
                 </div>
             </div>
