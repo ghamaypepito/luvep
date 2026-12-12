@@ -73,7 +73,7 @@ try {
             'name' => 'Education Profile QA', 'email' => $email, 'password' => $password,
             'role' => 'education', 'is_active' => true,
         ]));
-        $school = School::withoutEvents(fn () => School::create(['name' => $marker]));
+        $school = School::withoutEvents(fn () => School::create(['name' => $marker, 'slug' => $marker]));
         $programme = Program::withoutEvents(fn () => Program::create([
             'title' => $title, 'slug' => $marker, 'level' => 7, 'school_id' => $school->id,
             'category' => 'bachelors', 'status' => 'draft',
