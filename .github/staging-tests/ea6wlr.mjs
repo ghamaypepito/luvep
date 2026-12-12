@@ -27,13 +27,10 @@ try {
         range.selectNodeContents(element);
         return range.getClientRects().length > 1 && element.scrollWidth <= element.clientWidth;
     }), true);
-    await row.getByText('Program overview', { exact: true }).click();
-    await expect(row.getByText('Second paragraph', { exact: false })).toBeVisible();
-    assert.equal(await row.getByText('Second paragraph', { exact: false }).textContent(), fixture.overview);
+    await expect(row.getByText('Program overview', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Second paragraph with the final programme description.', { exact: true })).toHaveCount(0);
     await row.evaluate(element => element.scrollIntoView({ block: 'center' }));
-    await page.screenshot({ path: 'proof/programmes-full-screen.png', animations: 'disabled' });
-    await row.getByText('Program overview', { exact: true }).click();
-
+    await page.screenshot({ path: 'proof/programmes-titles-only.png', animations: 'disabled' });
     const actions = () => page.getByRole('button', { name: 'Actions', exact: true });
     const menu = page.getByRole('group', { name: 'Program actions' });
     for (const [index, count] of [10, 10, 1].entries()) {
@@ -65,7 +62,7 @@ try {
             await button(page, 'Next').click();
         }
     }
-    console.log('PASS: Education staging title wrapping, full overview, and hit-tested Actions on all three pages.');
+    console.log('PASS: Education staging title wrapping, no descriptions in the list, and hit-tested Actions on all three pages.');
 } finally {
     await browser.close();
 }
