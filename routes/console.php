@@ -90,6 +90,11 @@ Schedule::command('tasks:overdue-digest')
     ->name('tasks-overdue-digest')
     ->withoutOverlapping();
 
+Schedule::command('personal-calendar:remind')
+    ->dailyAt('08:00')
+    ->timezone(\App\Models\PersonalCalendarTask::TIMEZONE)
+    ->withoutOverlapping();
+
 Schedule::command('hr:dispatch-notifications')->everyMinute()->withoutOverlapping();
 
 Schedule::command('hr:auto-clock-out')->everyMinute()->withoutOverlapping();
