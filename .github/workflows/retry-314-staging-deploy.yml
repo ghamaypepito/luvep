@@ -1,0 +1,167 @@
+name: Retry PR 314 staging deployment on Ubuntu 24.04
+
+on:
+  push:
+    branches:
+      - codex/retry-314-staging-deploy
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          ref: 3c66b0b7a40891f68ebaacd3b74e0215ad0636ae
+
+      - name: Setup PHP 8.3
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, mysql, redis, zip, gd, intl
+          coverage: none
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Install Composer dependencies
+        run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Build frontend assets
+        run: npm run build
+
+      - name: Setup SSH agent
+        uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+
+      - name: Add VPS to known hosts (best-effort)
+        run: |
+          mkdir -p ~/.ssh
+          ssh-keyscan -T 20 ${{ secrets.VPS_HOST }} >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Verify staging database isolation
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} 'bash -s' <<'REMOTE'
+          set -eu
+          database_name() {
+            (
+              cd "$1"
+              php -r 'require "vendor/autoload.php"; $app = require "bootstrap/app.php"; $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap(); echo $app->make("db")->connection()->getDatabaseName();'
+            )
+          }
+          staging_db=$(database_name /var/www/epathways-staging)
+          production_db=$(database_name /var/www/epathways-production)
+          if [ -z "$staging_db" ] || [ -z "$production_db" ] || [ "$staging_db" = "$production_db" ]; then
+            echo "Staging database isolation could not be verified. Deployment stopped before syncing or migrating."
+            exit 1
+          fi
+          echo "Staging and production use distinct database names."
+          REMOTE
+
+      - name: Rsync code to VPS
+        run: |
+          sync_to_vps() {
+            rsync -rlptvz -e "ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4" --delete --no-owner --no-group \
+              --filter='P /public/build/assets/***' \
+              --exclude='.git' \
+              --exclude='.github' \
+              --exclude='.env' \
+              --exclude='node_modules' \
+              --exclude='storage/logs/*' \
+              --exclude='storage/backups' \
+              --exclude='storage/framework/cache/*' \
+              --exclude='storage/framework/sessions/*' \
+              --exclude='storage/framework/views/*' \
+              --exclude='storage/app/public/*' \
+              --exclude='storage/app/private/*' \
+              --exclude='storage/app/hr-private' \
+              --exclude='storage/app/google' \
+              --exclude='storage/app/inz-forms' \
+              --exclude='storage/app/inz-generated' \
+              ./ ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/var/www/epathways-staging/
+          }
+          for attempt in 1 2 3; do
+            echo "rsync attempt $attempt/3..."
+            sync_to_vps && exit 0
+            echo "rsync attempt $attempt failed (SSH/network); retrying in 20s..." && sleep 20
+          done
+          echo "rsync failed after 3 attempts — VPS unreachable on port 22" >&2
+          exit 1
+
+      - name: Run post-deploy commands on VPS
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} '
+            cd /var/www/epathways-staging &&
+            sudo chown -R deploy:www-data storage bootstrap/cache &&
+            sudo find storage bootstrap/cache -type d -exec chmod 2775 {} \; &&
+            sudo find storage bootstrap/cache -type f -exec chmod 664 {} \; &&
+            php artisan storage:link &&
+            php artisan migrate --force &&
+            php artisan db:seed --class=OfficialInzFormsSeeder --force &&
+            php artisan config:cache &&
+            php artisan view:cache &&
+            php artisan queue:restart
+          '
+
+  verify:
+    needs: deploy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 16
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Chromium test runner
+        run: |
+          npm --prefix /tmp/follow-ups-314-browser install --no-save --package-lock=false @playwright/test@1.59.1
+          /tmp/follow-ups-314-browser/node_modules/.bin/playwright install chromium
+          ln -s /tmp/follow-ups-314-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify Immigration note classification and capture screenshots
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          source_hash=$(sha256sum app/Http/Controllers/Immigration/LeadFollowUpController.php | cut -d' ' -f1)
+          run_fixture() {
+            for attempt in 1 2 3; do
+              if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+                "cd /var/www/epathways-staging && QA_MODE=$1 QA_RUN=$QA_RUN QA_SOURCE_HASH=$source_hash php" < .github/staging-tests/314-follow-ups.php; then
+                return 0
+              else
+                code=$?
+                if [ "$code" -ne 255 ]; then return "$code"; fi
+              fi
+              sleep 4
+            done
+            return 255
+          }
+          cleanup() {
+            status=$?
+            run_fixture cleanup || status=1
+            rm -f -- "$fixture"
+            exit "$status"
+          }
+          trap cleanup EXIT
+          run_fixture setup > "$fixture"
+          mkdir proof
+          node .github/staging-tests/314-follow-ups.mjs "$fixture"
+          run_fixture verify
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PR-314-staging-follow-up-screenshots
+          path: proof/*.png
+          if-no-files-found: error
+          retention-days: 14
