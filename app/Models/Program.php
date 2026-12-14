@@ -15,6 +15,8 @@ class Program extends Model
 {
     use LogsActivity;
 
+    public const CATEGORY_DOCTORATE = 'doctorate';
+
     protected $fillable = [
         'title',
         'slug',
@@ -56,6 +58,11 @@ class Program extends Model
         'employment_outcomes' => 'array',
         'other_benefits' => 'array',
     ];
+
+    public function scopePubliclyListed(Builder $query): Builder
+    {
+        return $query->where('status', 'published')->where('category', '!=', self::CATEGORY_DOCTORATE);
+    }
 
     public function getRouteKeyName(): string
     {

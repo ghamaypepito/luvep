@@ -158,6 +158,37 @@ class ProgramControllerTest extends TestCase
         );
     }
 
+    public function test_doctorate_remains_staff_only_even_with_published_status(): void
+    {
+        $doctorate = Program::create($this->payload([
+            'title' => 'Internal doctorate programme',
+            'level' => 10,
+            'category' => 'doctorate',
+            'status' => 'published',
+        ]));
+        $masters = Program::create($this->payload([
+            'title' => 'Public masters programme',
+            'level' => 9,
+            'category' => 'masters',
+            'status' => 'published',
+        ]));
+
+        $this->get('/programs-levels')->assertInertia(fn ($page) => $page
+            ->has('programs', 1)
+            ->where('programs.0.id', $masters->id));
+        $this->get('/fee-guide')->assertInertia(fn ($page) => $page
+            ->has('programs', 1)
+            ->where('programs.0.id', $masters->id));
+        $this->get('/program-details/'.$doctorate->slug)->assertNotFound();
+        $this->get('/program-details/'.$masters->slug)->assertOk();
+        $this->get('/sitemap.xml')
+            ->assertDontSee('/program-details/'.$doctorate->slug)
+            ->assertSee('/program-details/'.$masters->slug);
+
+        $this->actingAs($this->admin())->get('/admin/programs')->assertInertia(fn ($page) => $page
+            ->has('programs', 2));
+    }
+
     public function test_public_catalog_resolves_school_logos_without_exposing_school_records(): void
     {
         $yoobee = School::create([

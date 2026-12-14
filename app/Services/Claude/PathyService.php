@@ -38,7 +38,7 @@ class PathyService
         if (! $words) {
             return 'No program details retrieved. Public links: /programs-levels, /fee-guide, /booking, /free-assessment.';
         }
-        $programs = Program::where('status', 'published')->where(function ($query) use ($words) {
+        $programs = Program::publiclyListed()->where(function ($query) use ($words) {
             foreach ($words as $word) {
                 $query->orWhere('title', 'like', '%'.$word.'%');
             }
