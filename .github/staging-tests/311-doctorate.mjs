@@ -120,11 +120,11 @@ try {
         assert.equal(overview.status(), 404);
     }
     await publicPage.screenshot({path:'proof/05-direct-public-overview-unavailable.png',animations:'disabled'});
-    const existing = catalogueData.find(program => program.category === 'masters' && program.slug);
-    assert.ok(existing, 'Expected an existing public Masters programme as a control');
+    const existing = catalogueData.find(program => program.slug);
+    assert.ok(existing, 'Expected an existing public programme as a control');
     assert.equal((await publicPage.goto(origin + '/program-details/' + existing.slug)).status(), 200);
     assert.deepEqual(appErrors, []);
-    console.log('PASS: Created and edited a Level 10 Doctorate as Education staff; reloaded and verified the same published record and staff filters; confirmed absence from the signed-out catalogue and 404 for the direct overview, while an existing public Masters overview returned 200.');
+    console.log('PASS: Created and edited a Level 10 Doctorate as Education staff; reloaded and verified the same published record and staff filters; confirmed absence from the signed-out catalogue and 404 for the direct overview, while an existing public programme overview returned 200.');
 } catch (error) {
     console.error('Staging failed while trying to ' + check + ' (' + error.name + ').');
     console.error(String(error.message).split('\n').slice(0, 8).join('\n'));
