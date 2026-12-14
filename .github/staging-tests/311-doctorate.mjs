@@ -89,7 +89,7 @@ try {
     assert.equal(saved.category, 'doctorate');
     assert.equal(Number(saved.level), 10);
     assert.equal(saved.status, 'published');
-    await field(page, '10').selectOption('10');
+    await field(page, '10').filter({ has: page.locator('option[value="all"]') }).selectOption('10');
     await field(page, 'doctorate').selectOption('doctorate');
     await expect(published).toBeVisible();
     await page.screenshot({path: 'proof/02-staff-list-published-doctorate.png', animations: 'disabled'});
