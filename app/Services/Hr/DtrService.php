@@ -135,6 +135,12 @@ class DtrService
             'tasks.*.task' => ['required', 'string', 'max:2000'], 'tasks.*.status' => ['required', Rule::in(['done', 'in_progress', 'carried_over', 'todo'])],
             'tasks.*.category' => ['nullable', Rule::in(['client', 'admin', 'meeting', 'training', 'other'])], 'tasks.*.reference' => ['nullable', 'string', 'max:250'],
             'tasks.*.start' => ['nullable', 'date_format:H:i,H:i:s'], 'tasks.*.end' => ['nullable', 'date_format:H:i,H:i:s'],
+            'tasks.*.origin_date' => ['nullable', 'date_format:Y-m-d', 'before_or_equal:work_date'],
+            'tasks.*.legacy_clock_task_id' => ['sometimes', 'nullable', 'uuid', 'distinct'],
+            'tasks.*.subtasks' => ['sometimes', 'array', 'max:50'],
+            'tasks.*.subtasks.*' => ['array:title,completed'],
+            'tasks.*.subtasks.*.title' => ['required', 'string', 'max:500'],
+            'tasks.*.subtasks.*.completed' => ['required', 'boolean'],
             'meetings' => ['nullable', 'integer', 'min:0', 'max:10000'], 'people_assisted' => ['nullable', 'integer', 'min:0', 'max:10000'],
             'blockers' => ['nullable', 'string', 'max:10000'], 'tomorrow' => ['nullable', 'string', 'max:10000'], 'remarks' => ['nullable', 'string', 'max:10000'],
         ])->validate();
@@ -165,12 +171,10 @@ class DtrService
                     $data[$counter] = (int) ($data[$counter] ?? 0);
                 }
             }
-            $taskContent = fn (array $tasks) => array_map(fn ($task) => [
-                'task' => ($task['task'] ?? '') ?: ($task['description'] ?? ''),
-                'start' => $task['start'] ?? '', 'end' => $task['end'] ?? '',
-                'category' => ($task['category'] ?? '') ?: 'other', 'reference' => $task['reference'] ?? '',
-                'status' => ($task['status'] ?? '') ?: 'todo',
-            ], $tasks);
+            if (! $historicalTasks) {
+                $this->importedTasks($entry, $data['tasks']);
+            }
+            $taskContent = fn (array $tasks) => array_map($this->taskContent(...), $tasks);
             $tasksUnchanged = $taskContent($data['tasks']) === $taskContent($entry->tasks ?? []);
             if ($entry->time_source !== 'live') {
                 foreach ($data['tasks'] as $index => $task) {
@@ -442,13 +446,100 @@ class DtrService
         });
     }
 
+    /** Seed only the next actual attendance record; never write or combine past records. */
+    public function carryForwardTasks(int $userId, string $date): array
+    {
+        Validator::make(['date' => $date], ['date' => ['required', 'date_format:Y-m-d']])->validate();
+        $previous = DtrEntry::where('user_id', $userId)->whereDate('work_date', '<', $date)->orderByDesc('work_date')->orderByDesc('id')->first();
+        if (! $previous) {
+            return [];
+        }
+        $tasks = [];
+        foreach ($previous->tasks ?? [] as $task) {
+            $pending = empty($task['pending_done']) ? trim((string) ($task['pending'] ?? '')) : '';
+            $unfinishedChildren = array_values(array_filter($task['subtasks'] ?? [], fn ($child) => empty($child['completed'])));
+            if (in_array($task['status'] ?? '', ['carry', 'carried_over'], true) && ! empty($task['pending_done']) && trim((string) ($task['pending'] ?? '')) !== '' && ! $unfinishedChildren) {
+                continue;
+            }
+            if (($task['status'] ?? 'done') === 'done' && $pending === '' && ! $unfinishedChildren) {
+                continue;
+            }
+            $title = $pending !== '' ? $pending : trim((string) (($task['task'] ?? '') ?: ($task['description'] ?? '')));
+            if ($title === '') {
+                continue;
+            }
+            $origin = $task['origin_date'] ?? $previous->work_date->toDateString();
+            if (Validator::make(['origin' => $origin], ['origin' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.$previous->work_date->toDateString()]])->fails()) {
+                $origin = $previous->work_date->toDateString();
+            }
+            $tasks[] = ['task' => $title, 'status' => 'todo', 'category' => $task['category'] ?? 'other', 'reference' => $task['reference'] ?? '',
+                'start' => '', 'end' => '', 'seconds' => 0, 'origin_date' => $origin, 'subtasks' => $unfinishedChildren];
+        }
+
+        return $tasks;
+    }
+
+    private function taskContent(array $task): array
+    {
+        return [
+            'task' => ($task['task'] ?? '') ?: ($task['description'] ?? ''),
+            'start' => $task['start'] ?? '', 'end' => $task['end'] ?? '',
+            'category' => ($task['category'] ?? '') ?: 'other', 'reference' => $task['reference'] ?? '',
+            'status' => ($task['status'] ?? '') ?: 'todo', 'subtasks' => $task['subtasks'] ?? [],
+        ];
+    }
+
+    /** Import identity comes only from this record's server-stamped task, never from client claims. */
+    private function importedTasks(DtrEntry $entry, array $tasks): array
+    {
+        $stored = [];
+        foreach ($entry->tasks ?? [] as $task) {
+            if (! empty($task['legacy_clock_task_id'])) {
+                $stored[$task['legacy_clock_task_id']][] = $task;
+            }
+        }
+        $seen = [];
+        $trusted = [];
+        foreach ($tasks as $task) {
+            $id = $task['legacy_clock_task_id'] ?? null;
+            if (! $id) {
+                continue;
+            }
+            if (isset($seen[$id]) || count($stored[$id] ?? []) !== 1) {
+                throw ValidationException::withMessages(['tasks' => 'This imported task identity is invalid or repeated. Refresh the report before saving.']);
+            }
+            $seen[$id] = true;
+            $trusted[$id] = $stored[$id][0];
+        }
+
+        return $trusted;
+    }
+
     private function tasks(DtrEntry $entry, array $tasks, bool $submitting = false): array
     {
+        $imported = $this->importedTasks($entry, $tasks);
         $setting = DtrSetting::where('user_id', $entry->user_id)->first();
         $timezone = $setting?->timezone ?? 'UTC';
         $shifts = HrShift::with('breaks')->whereHas('employee', fn ($q) => $q->where('user_id', $entry->user_id))->whereDate('work_date', $entry->work_date)->get();
         $intervals = [];
         foreach ($tasks as &$task) {
+            $original = $imported[$task['legacy_clock_task_id'] ?? ''] ?? null;
+            $unchangedImport = $original && $this->taskContent($original) === $this->taskContent($task);
+            if (! $unchangedImport) {
+                unset($task['legacy_clock_task_id']);
+            }
+            if (isset($task['subtasks'])) {
+                $task['subtasks'] = array_map(fn ($child) => ['title' => trim($child['title']), 'completed' => (bool) $child['completed']], $task['subtasks']);
+                if ($task['status'] === 'done' && collect($task['subtasks'])->contains(fn ($child) => ! $child['completed'])) {
+                    throw ValidationException::withMessages(['tasks' => 'Finish or remove unfinished subtasks before marking their task done.']);
+                }
+            }
+            if ($unchangedImport && empty($task['start']) && empty($task['end'])) {
+                // The legacy clock recorded no task interval. Keep that fact and all original metadata.
+                $task = $original;
+
+                continue;
+            }
             $task['seconds'] = 0;
             if (empty($task['start']) && empty($task['end']) && (! $submitting || in_array($task['status'], ['todo', 'carried_over'], true))) {
                 continue;

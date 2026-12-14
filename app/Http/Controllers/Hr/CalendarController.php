@@ -77,6 +77,12 @@ class CalendarController extends Controller
                             .' – '.($morningLeave ? $out->format('H:i') : $in->addMinutes($minutes)->format('H:i')).' · '.$timezone;
                     }
                 }
+                if ($employee->schedule->timezone === 'Asia/Manila' || str_contains(strtolower($employee->schedule->team ?? ''), 'philippin')) {
+                    $workingHoliday = config('dtr_holidays.PH_WORKING.'.$d['date']);
+                    if ($workingHoliday) {
+                        $events[] = ['id' => 'working-holiday-'.$d['date'], 'kind' => 'holiday', 'title' => $workingHoliday, 'start' => $d['date'], 'end' => $d['date'], 'detail' => 'Special working day — regular work schedule applies'];
+                    }
+                }
                 if ($d['holiday'] || $d['working']) {
                     $events[] = ['id' => 'schedule-'.$d['date'], 'kind' => $d['holiday'] ? 'holiday' : 'schedule', 'title' => $d['holiday'] ?: 'My work schedule', 'start' => $d['date'], 'end' => $d['date'], 'detail' => $d['holiday'] ? 'Configured public holiday' : $detail];
                 }

@@ -1,9 +1,11 @@
+import RecentDays from "@/components/hr/RecentDays";
+import DailyTaskEditor from "@/components/hr/DailyTaskEditor";
 import DtrHistory from "@/components/hr/DtrHistory";
 import AssignedCreativeWork from "@/components/creative/AssignedCreativeWork";
 import SharedDtrTasks from "../portal/accommodation/SharedDtrTasks";
 import { hrPath } from "@/lib/hrPath";
 import { Head, Link, useForm, usePage, router } from "@inertiajs/react";
-import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, useEffect } from "react";
+import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState, useEffect, useId } from "react";
 export const duration = (seconds) =>
     `${Math.floor((seconds || 0) / 3600)}h ${Math.floor(((seconds || 0) % 3600) / 60)}m`;
 export function Errors({ errors }) {
@@ -55,7 +57,7 @@ export function RecordDetails({ entry }) {
                     <tbody>
                         {(entry.tasks || []).map((task, index) => (
                             <tr key={index}>
-                                <td>{task.task || task.description}</td>
+                                <td>{task.task || task.description}{task.subtasks?.length > 0 && <ul>{task.subtasks.map((subtask, index) => <li key={index}>{subtask.completed ? "✓" : "○"} {subtask.title}</li>)}</ul>}{task.origin_date && <small>Carried from {task.origin_date}</small>}</td>
                                 <td>
                                     {task.start || "—"} – {task.end || "—"}
                                 </td>
@@ -197,144 +199,8 @@ export const Editor = forwardRef(function Editor({ entry, locked, reportChanges 
                         }
                     />
                 </label>
-                <fieldset disabled={form.processing || (reportChanges && entry.can_change_tasks === false)}>
-                    <legend>Tasks</legend>
-                    {reportChanges && entry.can_change_tasks === false && <p>Historical task details are read-only here. Your notes, location and counters can still be updated.</p>}
-                    {form.data.tasks.map((task, index) => (
-                        <div className="hr-task-editor" key={index}>
-                            <label>
-                                Task {index + 1}
-                                <textarea
-                                    value={task.task}
-                                    maxLength={2000}
-                                    onChange={(e) =>
-                                        updateTask(
-                                            index,
-                                            "task",
-                                            e.target.value,
-                                        )
-                                    }
-                                />
-                            </label>
-                            <div className="hr-field-grid">
-                                {["start", "end"].map((key) => (
-                                    <label key={key}>
-                                        {key === "start"
-                                            ? "Started"
-                                            : "Finished"}
-                                        <input
-                                            type="time"
-                                            step="1"
-                                            value={task[key]}
-                                            onChange={(e) =>
-                                                updateTask(
-                                                    index,
-                                                    key,
-                                                    e.target.value,
-                                                )
-                                            }
-                                        />
-                                    </label>
-                                ))}
-                                <label>
-                                    Category
-                                    <select
-                                        value={task.category}
-                                        onChange={(e) =>
-                                            updateTask(
-                                                index,
-                                                "category",
-                                                e.target.value,
-                                            )
-                                        }
-                                    >
-                                        {[
-                                            "client",
-                                            "admin",
-                                            "meeting",
-                                            "training",
-                                            "other",
-                                        ].map((v) => (
-                                            <option key={v}>{v}</option>
-                                        ))}
-                                    </select>
-                                </label>
-                                <label>
-                                    Status
-                                    <select
-                                        value={task.status}
-                                        onChange={(e) =>
-                                            updateTask(
-                                                index,
-                                                "status",
-                                                e.target.value,
-                                            )
-                                        }
-                                    >
-                                        {[
-                                            "todo",
-                                            ...(task.status === "carry" ? ["carry"] : []),
-                                            "in_progress",
-                                            "done",
-                                            "carried_over",
-                                        ].map((v) => (
-                                            <option key={v} value={v}>
-                                                {v.replaceAll("_", " ")}
-                                            </option>
-                                        ))}
-                                    </select>
-                                </label>
-                            </div>
-                            <label>
-                                Client or reference
-                                <input
-                                    value={task.reference}
-                                    maxLength={250}
-                                    onChange={(e) =>
-                                        updateTask(
-                                            index,
-                                            "reference",
-                                            e.target.value,
-                                        )
-                                    }
-                                />
-                            </label>
-                            <button
-                                type="button"
-                                className="hr-button-secondary"
-                                onClick={() =>
-                                    form.setData(
-                                        "tasks",
-                                        form.data.tasks.filter(
-                                            (_, i) => i !== index,
-                                        ),
-                                    )
-                                }
-                            >
-                                Remove task {index + 1}
-                            </button>
-                        </div>
-                    ))}
-                    <button
-                        type="button"
-                        className="hr-button-secondary"
-                        onClick={() =>
-                            form.setData("tasks", [
-                                ...form.data.tasks,
-                                {
-                                    task: "",
-                                    start: "",
-                                    end: "",
-                                    category: "other",
-                                    reference: "",
-                                    status: "todo",
-                                },
-                            ])
-                        }
-                    >
-                        Add task
-                    </button>
-                </fieldset>
+                {reportChanges && entry.can_change_tasks === false && <p>Historical task details are read-only here.</p>}
+                <DailyTaskEditor tasks={form.data.tasks} onChange={tasks => form.setData("tasks", tasks)} disabled={form.processing || (reportChanges && entry.can_change_tasks === false)} />
                 <div className="hr-field-grid">
                     {[
                         ["meetings", "Meetings"],
@@ -377,8 +243,9 @@ export const Editor = forwardRef(function Editor({ entry, locked, reportChanges 
                 </fieldset>
             </form>
             </> : <>
+                <div className="hr-actions"><button type="button" className="hr-button" onClick={() => { focusIndex.current = form.data.tasks.length; form.setData("tasks", [...form.data.tasks, { task: "", start: "", end: "", status: "todo", category: "other", reference: "", subtasks: [] }]); setEditing(true); }}>Add daily task</button>
+                <button type="button" className="hr-button-secondary" onClick={() => setEditing(true)}>{entry.hr_status === "returned" ? "Edit returned report" : "Edit draft"}</button></div>
                 <RecordDetails entry={entry} />
-                <button type="button" className="hr-button-secondary" onClick={() => setEditing(true)}>{entry.hr_status === "returned" ? "Edit returned report" : "Edit draft"}</button>
             </>}
             {!reportChanges && <form
                 className="hr-form"
@@ -422,6 +289,7 @@ export const Editor = forwardRef(function Editor({ entry, locked, reportChanges 
     );
 });
 function AttendanceTimeline({ entry }) {
+    const timelineId = useId();
     const formatTime = (instant, timezone) =>
         new Intl.DateTimeFormat("en", {
             timeZone: timezone,
@@ -433,11 +301,11 @@ function AttendanceTimeline({ entry }) {
         }).format(new Date(instant));
 
     return (
-        <section aria-labelledby="attendance-timeline">
-            <h3 id="attendance-timeline">Work and break timeline</h3>
+        <section aria-labelledby={timelineId}>
+            <h3 id={timelineId}>Work and break timeline</h3>
             {entry.timeline.length > 0 ? (
                 <div className="hr-table-wrap">
-                    <table aria-labelledby="attendance-timeline">
+                    <table aria-labelledby={timelineId}>
                         <thead>
                             <tr><th scope="col">Activity</th><th scope="col">From</th><th scope="col">To</th><th scope="col">Time zone</th></tr>
                         </thead>
@@ -458,11 +326,11 @@ function AttendanceTimeline({ entry }) {
     );
 }
 
-export default function Dtr({ entries, weeks, today, date_filter, creativeRequests = [], sharedAccommodationDtr = null }) {
+export default function Dtr({ entries, recentEntries = entries, weeks, today, date_filter, creativeRequests = [], sharedAccommodationDtr = null }) {
     const { hr } = usePage().props;
     const editor = useRef(null);
     useEffect(() => {
-        const changed = () => router.reload({ only: ["entries", "today"] });
+        const changed = () => router.reload({ only: ["entries", "recentEntries", "today"] });
         window.addEventListener("hr-clock-changed", changed);
         return () => window.removeEventListener("hr-clock-changed", changed);
     }, []);
@@ -533,6 +401,7 @@ export default function Dtr({ entries, weeks, today, date_filter, creativeReques
                     </p>
                 )}
             </section>
+            <RecentDays entries={recentEntries} today={today} renderDetails={record => <><RecordDetails entry={record} />{record.timeline && <AttendanceTimeline entry={record} />}</>} />
             <section className="hr-panel">
                 <h2>Weekly declaration</h2>
                 <p>

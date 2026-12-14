@@ -59,7 +59,7 @@ class HrLeaveTest extends TestCase
     {
         [$e,$head] = $this->fixture();
         $service = app(LeaveService::class);
-        $data = $this->data(['type' => 'Annual Leave', 'team_checked' => true, 'travel_acknowledged' => true, 'auto_reply_planned' => true, 'start_date' => '2026-11-02', 'end_date' => '2026-11-02']);
+        $data = $this->data(['type' => 'Annual Leave', 'team_checked' => true, 'travel_acknowledged' => true, 'auto_reply_planned' => true, 'start_date' => '2026-11-03', 'end_date' => '2026-11-03']);
         $normal = $service->submit($e->user, $data, (string) Str::uuid());
         $this->assertFalse($normal->emergency_required);
         $short = $service->submit($e->user, [...$data, 'start_date' => '2026-10-20', 'end_date' => '2026-10-20'], (string) Str::uuid());
@@ -170,6 +170,6 @@ class HrLeaveTest extends TestCase
         [$e] = $this->fixture();
         $this->actingAs($e->user)->postJson('https://hr.luvep.com/leave', [...$this->data(), 'request_id' => (string) Str::uuid(), 'declaration' => false])->assertUnprocessable();
         $admin = User::factory()->create(['role' => 'admin']);
-        $this->actingAs($admin)->withSession(['hr_preview_employee_id' => $e->id])->postJson('https://hr.luvep.com/leave',[...$this->data(), 'request_id' => (string) Str::uuid()])->assertForbidden();
+        $this->actingAs($admin)->withSession(['hr_preview_employee_id' => $e->id])->postJson('https://hr.luvep.com/leave', [...$this->data(), 'request_id' => (string) Str::uuid()])->assertForbidden();
     }
 }

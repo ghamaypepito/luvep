@@ -102,6 +102,7 @@ jobs:
             php artisan migrate --force &&
             php artisan db:seed --class=OfficialInzFormsSeeder --force &&
             php artisan config:cache &&
+            php artisan hr:connect-legacy-clocks --apply &&
             php artisan view:cache &&
             bash scripts/install-media-drive-maintenance.sh &&
             bash scripts/install-hr-clock-maintenance.sh &&
