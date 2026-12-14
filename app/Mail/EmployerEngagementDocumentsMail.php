@@ -15,6 +15,7 @@ class EmployerEngagementDocumentsMail extends Mailable
         private ?string $agreement,
         private ?string $invoice,
         public bool $signed = false,
+        public bool $jobCheck = true,
     ) {}
 
     public function envelope(): Envelope
@@ -25,12 +26,12 @@ class EmployerEngagementDocumentsMail extends Mailable
     public function subjectLine(): string
     {
         $label = match (true) {
-            $this->agreement === null => 'Job Check invoice',
-            $this->invoice === null => 'Job Check engagement',
-            default => 'Job Check engagement and invoice',
+            $this->agreement === null => 'invoice',
+            $this->invoice === null => 'engagement',
+            default => 'engagement and invoice',
         };
 
-        return $label.' - '.$this->number;
+        return ($this->jobCheck ? 'Job Check ' : 'Employer ').$label.' - '.$this->number;
     }
 
     public function content(): Content

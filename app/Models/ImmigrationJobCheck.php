@@ -31,7 +31,11 @@ class ImmigrationJobCheck extends Model
             return null;
         }
 
-        $pricing = $this->engagement_pricing;
+        return self::calculateEngagementTotals($this->engagement_pricing);
+    }
+
+    public static function calculateEngagementTotals(array $pricing): array
+    {
         $subtotal = $pricing['professional_fee_cents'] + $pricing['inz_fee_cents'] + $pricing['advertising_fee_cents'];
         $gst = $pricing['include_gst'] ? (int) round($pricing['professional_fee_cents'] * VisaType::GST_RATE) : 0;
 

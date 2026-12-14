@@ -1,10 +1,10 @@
 <p>Hello {{ $company }},</p>
 @if($hasAgreement && $hasInvoice)
-    <p>Your Job Check Letter of Engagement and invoice {{ $number }} are attached.</p>
+    <p>Your {{ $jobCheck ? 'Job Check ' : '' }}Letter of Engagement and invoice {{ $number }} are attached.</p>
 @elseif($hasAgreement)
-    <p>Your Job Check Letter of Engagement {{ $number }} is attached.</p>
+    <p>Your {{ $jobCheck ? 'Job Check ' : '' }}Letter of Engagement {{ $number }} is attached.</p>
 @else
-    <p>Your Job Check invoice {{ $number }} is attached.</p>
+    <p>Your {{ $jobCheck ? 'Job Check ' : '' }}invoice {{ $number }} is attached.</p>
 @endif
 @if($signed)
     <p>You can also download your signed agreement from the <a href="{{ route('login') }}">Employer Portal</a>.</p>

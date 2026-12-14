@@ -19,6 +19,11 @@ class ImmigrationEmployerDocumentDraft extends Model
         return $this->belongsTo(ImmigrationJobCheck::class, 'job_check_id');
     }
 
+    public function employer(): BelongsTo
+    {
+        return $this->belongsTo(ImmigrationEmployer::class, 'employer_id');
+    }
+
     public function invoiceNumber(): string
     {
         return 'EINV-'.str_pad((string) $this->id, 6, '0', STR_PAD_LEFT);

@@ -3,7 +3,9 @@
 namespace App\Services\Immigration;
 
 use App\Models\ActivityLog;
+use App\Models\ImmigrationEmployer;
 use App\Models\ImmigrationEmployerDocument;
+use App\Models\ImmigrationEmployerDocumentDraft;
 use App\Models\ImmigrationEmployerEngagement;
 use App\Models\ImmigrationJobCheck;
 use App\Models\User;
@@ -20,26 +22,28 @@ final class EmployerEngagementDocuments
 {
     public const DISK = 'employer_private';
 
-    public function snapshot(ImmigrationJobCheck $job, array $settings): array
+    public function snapshot(ImmigrationJobCheck|ImmigrationEmployer $target, array $settings, ?array $pricing = null): array
     {
         $adviser = User::findOrFail($settings['adviser_id']);
         if (! $adviser->is_active || ! $adviser->holdsCurrentLicence()
             || ! ($adviser->isAdmin() || $adviser->hasAnyRole(['immigration', ...User::IMMIGRATION_ROLES]))) {
             throw ValidationException::withMessages(['adviser_id' => 'Choose an active adviser with a current IAA licence.']);
         }
-        if (! $job->engagementTotals()) {
+        $job = $target instanceof ImmigrationJobCheck ? $target : null;
+        $pricing ??= $job?->engagement_pricing;
+        if (! $pricing) {
             throw ValidationException::withMessages(['engagement' => 'Save the fee draft before preparing the documents.']);
         }
 
         return [
-            'employer_name' => $job->employer->legal_name,
-            'role_title' => $job->role_title,
+            'employer_name' => ($job?->employer ?? $target)->legal_name,
+            'role_title' => $job?->role_title,
             'adviser_name' => $adviser->name,
             'adviser_licence' => $adviser->iaa_licence_number,
             'issued_date' => $settings['issued_date'],
             'due_date' => $settings['due_date'],
-            'pricing' => $job->engagement_pricing,
-            'totals' => $job->engagementTotals(),
+            'pricing' => $pricing,
+            'totals' => ImmigrationJobCheck::calculateEngagementTotals($pricing),
             'company' => InvoiceGenerator::COMPANY,
             'bank' => InvoiceGenerator::BANK,
         ];
@@ -61,30 +65,33 @@ final class EmployerEngagementDocuments
         $written = [];
         try {
             return DB::transaction(function () use ($writableJobs, $id, $settings, $staff, $reviewedSnapshot, $withInvoice, &$written) {
-                $job = $writableJobs->with('employer')->lockForUpdate()->findOrFail($id);
-                $current = $job->engagements()->first();
-                $snapshot = $reviewedSnapshot ?? $this->snapshot($job, $settings);
+                $target = $writableJobs->lockForUpdate()->findOrFail($id);
+                $current = $target->engagements()->first();
+                $snapshot = $reviewedSnapshot ?? $this->snapshot($target, $settings);
+                $job = $target instanceof ImmigrationJobCheck ? $target : null;
                 // A double submission of the same data must not issue a new invoice.
                 if ($current && $current->snapshot == $snapshot && (bool) $current->invoice_document_id === $withInvoice) {
                     return $current;
                 }
                 if ($current) {
-                    throw ValidationException::withMessages(['engagement' => 'Documents have already been issued for this Job Check.']);
+                    throw ValidationException::withMessages(['engagement' => $job
+                        ? 'Documents have already been issued for this Job Check.'
+                        : 'Documents have already been issued for this employer.']);
                 }
-                $pack = $job->engagements()->create(['snapshot' => $snapshot, 'issued_by' => $staff->id]);
+                $pack = $target->engagements()->create(['snapshot' => $snapshot, 'issued_by' => $staff->id]);
                 $agreement = $this->render('agreement', $snapshot, $pack->invoiceNumber());
                 $invoice = $withInvoice ? $this->render('invoice', $snapshot, $pack->invoiceNumber()) : null;
                 $pack->update([
                     'agreement_sha256' => hash('sha256', $agreement),
-                    'agreement_document_id' => $this->storePdf($job, $staff, 'engagement', $pack->invoiceNumber().'-engagement.pdf', $agreement, $written),
-                    'invoice_document_id' => $invoice === null ? null : $this->storePdf($job, $staff, 'invoice', $pack->invoiceNumber().'-invoice.pdf', $invoice, $written),
+                    'agreement_document_id' => $this->storePdf($target, $staff, 'engagement', $pack->invoiceNumber().'-engagement.pdf', $agreement, $written),
+                    'invoice_document_id' => $invoice === null ? null : $this->storePdf($target, $staff, 'invoice', $pack->invoiceNumber().'-invoice.pdf', $invoice, $written),
                 ]);
-                $job->update([
+                $job?->update([
                     'details' => array_replace($job->details ?? [], ['engagement_status' => 'sent']),
                     'engagement_pricing' => $snapshot['pricing'],
                 ]);
                 ActivityLog::record('immigration_employer.engagement_issued', ['properties' => [
-                    'employer_id' => $job->employer_id, 'job_check_id' => $job->id, 'engagement_id' => $pack->id,
+                    'employer_id' => $job?->employer_id ?? $target->id, 'job_check_id' => $job?->id, 'engagement_id' => $pack->id,
                 ]]);
 
                 return $pack;
@@ -109,8 +116,11 @@ final class EmployerEngagementDocuments
         $written = [];
         try {
             DB::transaction(function () use ($pack, $employerUser, $reviewedHash, $signature, &$written) {
-                $job = ImmigrationJobCheck::where('employer_id', $employerUser->immigration_employer_id)->lockForUpdate()->findOrFail($pack->job_check_id);
-                $current = $job->engagements()->findOrFail($pack->id);
+                $target = $pack->job_check_id
+                    ? ImmigrationJobCheck::where('employer_id', $employerUser->immigration_employer_id)->lockForUpdate()->findOrFail($pack->job_check_id)
+                    : ImmigrationEmployer::lockForUpdate()->findOrFail($employerUser->immigration_employer_id);
+                $job = $target instanceof ImmigrationJobCheck ? $target : null;
+                $current = $target->engagements()->findOrFail($pack->id);
                 if ($current->signed_at) {
                     throw ValidationException::withMessages(['engagement' => 'This engagement has already been signed.']);
                 }
@@ -144,11 +154,11 @@ final class EmployerEngagementDocuments
                 $current->update([
                     'signed_at' => $signedAt,
                     'signed_by' => $employerUser->id,
-                    'signed_document_id' => $this->storePdf($job, $employerUser, 'engagement', $current->invoiceNumber().'-engagement-signed.pdf', $pdf->Output('S'), $written),
+                    'signed_document_id' => $this->storePdf($target, $employerUser, 'engagement', $current->invoiceNumber().'-engagement-signed.pdf', $pdf->Output('S'), $written),
                 ]);
-                $job->update(['details' => array_replace($job->details ?? [], ['engagement_status' => 'signed'])]);
+                $job?->update(['details' => array_replace($job->details ?? [], ['engagement_status' => 'signed'])]);
                 ActivityLog::record('immigration_employer.engagement_signed', ['properties' => [
-                    'employer_id' => $job->employer_id, 'engagement_id' => $current->id,
+                    'employer_id' => $job?->employer_id ?? $target->id, 'engagement_id' => $current->id,
                     'signer_name' => $signature['signer_name'], 'signer_title' => $signature['signer_title'], 'agreement_sha256' => $reviewedHash,
                 ]]);
             });
@@ -158,14 +168,14 @@ final class EmployerEngagementDocuments
         }
     }
 
-    public function issueStandaloneInvoice(ImmigrationJobCheck $job, \App\Models\ImmigrationEmployerDocumentDraft $draft, User $staff): void
+    public function issueStandaloneInvoice(ImmigrationJobCheck|ImmigrationEmployer $target, ImmigrationEmployerDocumentDraft $draft, User $staff): void
     {
         $written = [];
         try {
-            DB::transaction(function () use ($job, $draft, $staff, &$written) {
+            DB::transaction(function () use ($target, $draft, $staff, &$written) {
                 $number = $draft->invoiceNumber();
                 $bytes = $this->render('invoice', $draft->snapshot, $number);
-                $draft->update(['invoice_document_id' => $this->storePdf($job, $staff, 'invoice', $number.'-invoice.pdf', $bytes, $written)]);
+                $draft->update(['invoice_document_id' => $this->storePdf($target, $staff, 'invoice', $number.'-invoice.pdf', $bytes, $written)]);
             });
         } catch (\Throwable $error) {
             Storage::disk(self::DISK)->delete($written);
@@ -182,16 +192,18 @@ final class EmployerEngagementDocuments
         return $disk->get($document->storage_path);
     }
 
-    private function storePdf(ImmigrationJobCheck $job, User $actor, string $category, string $name, string $bytes, array &$written): int
+    private function storePdf(ImmigrationJobCheck|ImmigrationEmployer $target, User $actor, string $category, string $name, string $bytes, array &$written): int
     {
-        $path = $job->employer_id.'/engagement/'.Str::uuid().'.pdf';
+        $job = $target instanceof ImmigrationJobCheck ? $target : null;
+        $employerId = $job?->employer_id ?? $target->id;
+        $path = $employerId.'/engagement/'.Str::uuid().'.pdf';
         $written[] = $path;
         if (! Storage::disk(self::DISK)->put($path, $bytes)) {
             throw new \RuntimeException('Could not store the employer PDF.');
         }
 
         return ImmigrationEmployerDocument::create([
-            'employer_id' => $job->employer_id, 'job_check_id' => $job->id, 'uploaded_by' => $actor->id,
+            'employer_id' => $employerId, 'job_check_id' => $job?->id, 'uploaded_by' => $actor->id,
             'category' => $category, 'original_name' => $name, 'storage_path' => $path,
         ])->id;
     }

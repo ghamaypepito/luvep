@@ -191,9 +191,10 @@ class ImmigrationEmployerController extends Controller
             'categories' => ImmigrationEmployerDocument::CATEGORIES,
             'drafts' => $section === 'inz-forms' ? [] : ImmigrationEmployerDocumentDraft::query()
                 ->where('kind', $section)->whereNull('sent_at')
-                ->whereIn('job_check_id', $this->composerJobs($user)->select('id'))
-                ->with(['jobCheck:id,employer_id,role_title', 'jobCheck.employer:id,legal_name'])
-                ->latest('updated_at')->paginate(25, ['id', 'job_check_id'], 'draft_page')->withQueryString(),
+                ->where(fn (Builder $drafts) => $drafts->whereIn('job_check_id', $this->composerJobs($user)->select('id'))
+                    ->orWhereIn('employer_id', $this->composerEmployers($user)->select('id')))
+                ->with(['jobCheck:id,employer_id,role_title', 'jobCheck.employer:id,legal_name', 'employer:id,legal_name'])
+                ->latest('updated_at')->paginate(25, ['id', 'job_check_id', 'employer_id'], 'draft_page')->withQueryString(),
             'advisers' => $section === 'engagement' ? $this->assignableStaff()->whereNotNull('iaa_licence_number')
                 ->whereDate('iaa_licence_expiry', '>', now()->toDateString())->orderBy('name')
                 ->get(['id', 'name', 'iaa_licence_number']) : [],
@@ -539,62 +540,65 @@ class ImmigrationEmployerController extends Controller
     public function composerSearch(Request $request, string $kind)
     {
         $search = $request->validate(['search' => ['nullable', 'string', 'max:120']])['search'] ?? '';
-        $jobs = $this->composerJobs($this->staff($request))
-            ->whereDoesntHave('documentDrafts', fn (Builder $draft) => $draft->where('kind', $kind)->whereNotNull('sent_at'));
-        if ($kind === 'engagement') {
-            $jobs->where(fn (Builder $query) => $query->doesntHave('engagements')
-                ->orWhereHas('documentDrafts', fn (Builder $draft) => $draft->where('kind', 'engagement')->whereNull('sent_at')));
-        }
-
+        $staff = $this->staff($request);
         $term = '%'.$search.'%';
+        $matchesEmployer = fn (Builder $query) => $query->where(fn (Builder $matches) => $matches
+            ->where('legal_name', 'like', $term)->orWhere('trading_name', 'like', $term)
+            ->orWhere('employer_identifier', 'like', $term));
+        $employers = $this->eligibleComposerTargets($this->composerEmployers($staff), $kind)
+            ->when($search !== '', $matchesEmployer)->orderBy('legal_name')->limit(30)->get(['id', 'legal_name'])
+            ->map(fn (ImmigrationEmployer $employer) => ['id' => 'employer-'.$employer->id, 'employer' => $employer]);
+        $jobs = $this->eligibleComposerTargets($this->composerJobs($staff), $kind)
+            ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $matches) => $matches
+                ->where('role_title', 'like', $term)->orWhereHas('employer', $matchesEmployer)))
+            ->with('employer:id,legal_name')->latest('id')->limit(30)->get(['id', 'role_title', 'employer_id']);
 
-        return response()->json($jobs->when($search !== '', fn (Builder $query) => $query
-            ->where(fn (Builder $matches) => $matches->where('role_title', 'like', $term)
-                ->orWhereHas('employer', fn (Builder $employer) => $employer->where('legal_name', 'like', $term))))
-            ->with('employer:id,legal_name')->latest('id')->limit(30)->get(['id', 'role_title', 'employer_id']));
+        return response()->json(collect($employers)->concat($jobs));
     }
 
-    public function composerDraft(Request $request, string $kind, int $jobCheck)
+    public function composerDraft(Request $request, string $kind, string $targetKey)
     {
-        $job = $this->composerJobs($this->staff($request))->findOrFail($jobCheck);
-        $draft = $job->documentDrafts()->where('kind', $kind)->first();
+        [$targets, $targetId] = $this->composerTargetScope($this->staff($request), $targetKey);
+        $target = $targets->findOrFail($targetId);
+        $draft = $target->documentDrafts()->where('kind', $kind)->first();
 
         return response()->json([
             'draft' => $draft?->only(['settings', 'revision', 'sent_at']),
-            'locked' => $this->composerLocked($job, $kind, $draft),
-            'pricing' => $job->engagement_pricing,
+            'locked' => $this->composerLocked($target, $kind, $draft),
+            'pricing' => $target instanceof ImmigrationJobCheck ? $target->engagement_pricing : null,
             'invoiceNumber' => $kind === 'invoice' ? $draft?->invoiceNumber() : null,
         ]);
     }
 
-    public function previewComposerDocument(Request $request, string $kind, int $jobCheck, EmployerEngagementDocuments $documents)
+    public function previewComposerDocument(Request $request, string $kind, string $targetKey, EmployerEngagementDocuments $documents)
     {
-        $job = $this->composerJobs($this->staff($request))->with('employer')->findOrFail($jobCheck);
+        [$targets, $targetId] = $this->composerTargetScope($this->staff($request), $targetKey);
+        $target = $targets->findOrFail($targetId);
         $settings = $this->composerSettings($request, $kind);
         $document = $request->validate(['document' => ['required', Rule::in(
             $kind === 'engagement' && $settings['with_invoice'] ? ['agreement', 'invoice'] : [$kind === 'engagement' ? 'agreement' : 'invoice']
         )]])['document'];
-        $snapshot = $this->composerSnapshot($job, $kind, $settings, $documents);
+        $snapshot = $this->composerSnapshot($target, $kind, $settings, $documents);
 
         return response($documents->render($document, $snapshot, 'Preview'), 200, [
             'Content-Type' => 'application/pdf', 'Cache-Control' => 'private, no-store',
         ]);
     }
 
-    public function saveComposerDraft(Request $request, string $kind, int $jobCheck, EmployerEngagementDocuments $documents)
+    public function saveComposerDraft(Request $request, string $kind, string $targetKey, EmployerEngagementDocuments $documents)
     {
-        $jobs = $this->composerJobs($this->staff($request));
+        [$targets, $targetId] = $this->composerTargetScope($this->staff($request), $targetKey);
         $settings = $this->composerSettings($request, $kind);
         $revision = $request->validate(['revision' => ['nullable', 'ulid']])['revision'] ?? null;
 
-        $draft = DB::transaction(function () use ($jobs, $jobCheck, $kind, $settings, $revision, $documents) {
-            $job = $jobs->with('employer')->lockForUpdate()->findOrFail($jobCheck);
-            $draft = $job->documentDrafts()->firstOrNew(['kind' => $kind]);
-            if ($this->composerLocked($job, $kind, $draft) || $draft->revision !== $revision) {
+        $draft = DB::transaction(function () use ($targets, $targetId, $kind, $settings, $revision, $documents) {
+            $target = $targets->lockForUpdate()->findOrFail($targetId);
+            $draft = $target->documentDrafts()->firstOrNew(['kind' => $kind]);
+            if ($this->composerLocked($target, $kind, $draft) || $draft->revision !== $revision) {
                 throw ValidationException::withMessages(['draft' => 'This draft changed or was issued. Reopen it before making further changes.']);
             }
             $draft->fill([
-                'settings' => $settings, 'snapshot' => $this->composerSnapshot($job, $kind, $settings, $documents),
+                'settings' => $settings, 'snapshot' => $this->composerSnapshot($target, $kind, $settings, $documents),
                 'revision' => (string) Str::ulid(),
             ])->save();
 
@@ -606,74 +610,76 @@ class ImmigrationEmployerController extends Controller
         ]);
     }
 
-    public function reviewComposerEmail(Request $request, string $kind, int $jobCheck)
+    public function reviewComposerEmail(Request $request, string $kind, string $targetKey)
     {
-        $job = $this->composerJobs($this->staff($request))->with('employer.portalAccount')->findOrFail($jobCheck);
-        $draft = $job->documentDrafts()->where('kind', $kind)->whereNull('sent_at')->firstOrFail();
+        [$targets, $targetId] = $this->composerTargetScope($this->staff($request), $targetKey);
+        $target = $targets->findOrFail($targetId);
+        $draft = $target->documentDrafts()->where('kind', $kind)->whereNull('sent_at')->firstOrFail();
         if ($request->validate(['revision' => ['required', 'ulid']])['revision'] !== $draft->revision) {
             throw ValidationException::withMessages(['draft' => 'This draft changed. Reopen it before reviewing the email.']);
         }
-        $recipient = $this->composerRecipient($job);
-        $pack = $kind === 'engagement' ? $job->engagements()->first() : null;
+        $recipient = $this->composerRecipient($target);
+        $pack = $kind === 'engagement' ? $target->engagements()->first() : null;
         if ($pack && $pack->snapshot != $draft->snapshot) {
-            throw ValidationException::withMessages(['draft' => 'An engagement was already issued from the Job Check.']);
+            throw ValidationException::withMessages(['draft' => 'An engagement was already issued for this selection.']);
         }
+
+        $subjectPrefix = $target instanceof ImmigrationJobCheck ? 'Job Check' : 'Employer';
 
         return response()->json([
             'recipient' => $recipient->email,
-            'subject' => $kind === 'invoice' ? 'Job Check invoice - '.$draft->invoiceNumber()
-                : ($draft->settings['with_invoice'] ? 'Job Check engagement and invoice' : 'Job Check engagement'),
+            'subject' => $kind === 'invoice' ? ($subjectPrefix.' invoice - ').$draft->invoiceNumber()
+                : ($draft->settings['with_invoice'] ? $subjectPrefix.' engagement and invoice' : $subjectPrefix.' engagement'),
             'attachments' => $kind === 'invoice' ? ['Invoice'] : array_merge(['Letter of Engagement'], $draft->settings['with_invoice'] ? ['Invoice'] : []),
             'totals' => $draft->snapshot['totals'],
             'token' => $this->composerReviewToken($draft, $recipient),
         ]);
     }
 
-    public function sendComposerEmail(Request $request, string $kind, int $jobCheck, EmployerEngagementDocuments $documents)
+    public function sendComposerEmail(Request $request, string $kind, string $targetKey, EmployerEngagementDocuments $documents)
     {
         $staff = $this->staff($request);
-        $jobs = $this->composerJobs($staff);
+        [$targets, $targetId] = $this->composerTargetScope($staff, $targetKey);
         $token = $request->validate(['token' => ['required', 'string', 'size:64']])['token'];
 
         // Commit issuance independently so a mail error leaves the same PDFs available for retry.
-        DB::transaction(function () use ($jobs, $jobCheck, $kind, $token, $staff, $documents) {
-            $job = (clone $jobs)->with('employer.portalAccount')->lockForUpdate()->findOrFail($jobCheck);
-            $draft = $job->documentDrafts()->where('kind', $kind)->firstOrFail();
-            $recipient = $this->composerRecipient($job);
+        DB::transaction(function () use ($targets, $targetId, $kind, $token, $staff, $documents) {
+            $target = (clone $targets)->lockForUpdate()->findOrFail($targetId);
+            $draft = $target->documentDrafts()->where('kind', $kind)->firstOrFail();
+            $recipient = $this->composerRecipient($target);
             $this->requireComposerReview($draft, $recipient, $token);
             if ($draft->sent_at) {
                 return;
             }
 
             if ($kind === 'engagement') {
-                $pack = $job->engagements()->first();
+                $pack = $target->engagements()->first();
                 if (! $pack) {
                     // Ensure the adviser is still licensed when a new agreement is issued.
-                    $job->engagement_pricing = $draft->snapshot['pricing'];
-                    $documents->snapshot($job, $draft->settings);
+                    $documents->snapshot($target, $draft->settings, $draft->snapshot['pricing']);
                 }
-                $documents->issue(clone $jobs, $job->id, $draft->settings, $staff, $draft->snapshot, $draft->settings['with_invoice']);
+                $documents->issue(clone $targets, $targetId, $draft->settings, $staff, $draft->snapshot, $draft->settings['with_invoice']);
             } elseif (! $draft->invoice_document_id) {
-                $documents->issueStandaloneInvoice($job, $draft, $staff);
+                $documents->issueStandaloneInvoice($target, $draft, $staff);
             }
         });
 
-        DB::transaction(function () use ($jobs, $jobCheck, $kind, $token, $documents) {
-            $job = $jobs->with('employer.portalAccount')->lockForUpdate()->findOrFail($jobCheck);
-            $draft = $job->documentDrafts()->where('kind', $kind)->firstOrFail();
-            $recipient = $this->composerRecipient($job);
+        DB::transaction(function () use ($targets, $targetId, $kind, $token, $documents) {
+            $target = $targets->lockForUpdate()->findOrFail($targetId);
+            $draft = $target->documentDrafts()->where('kind', $kind)->firstOrFail();
+            $recipient = $this->composerRecipient($target);
             $this->requireComposerReview($draft, $recipient, $token);
             if ($draft->sent_at) {
                 return;
             }
 
-            $pack = $kind === 'engagement' ? $job->engagements()->firstOrFail() : null;
+            $pack = $kind === 'engagement' ? $target->engagements()->firstOrFail() : null;
             $agreement = $pack ? $documents->bytes($pack->agreement_document_id) : null;
             $invoiceId = $pack ? $pack->invoice_document_id : $draft->invoice_document_id;
             $invoice = $invoiceId ? $documents->bytes($invoiceId) : null;
             try {
                 $sent = Mail::to($recipient->email)->send(new EmployerEngagementDocumentsMail(
-                    $draft->snapshot['employer_name'], $pack?->invoiceNumber() ?? $draft->invoiceNumber(), $agreement, $invoice,
+                    $draft->snapshot['employer_name'], $pack?->invoiceNumber() ?? $draft->invoiceNumber(), $agreement, $invoice, jobCheck: $target instanceof ImmigrationJobCheck,
                 ));
             } catch (\Throwable $error) {
                 report($error);
@@ -684,11 +690,39 @@ class ImmigrationEmployerController extends Controller
             }
             $draft->update(['sent_at' => now()]);
             ActivityLog::record('immigration_employer.composer_email_sent', ['properties' => [
-                'draft_id' => $draft->id, 'job_check_id' => $job->id, 'recipient_id' => $recipient->id,
+                'draft_id' => $draft->id, 'job_check_id' => $target instanceof ImmigrationJobCheck ? $target->id : null, 'recipient_id' => $recipient->id,
             ]]);
         });
 
         return response()->json(['message' => 'Documents emailed to the employer.']);
+    }
+
+    private function eligibleComposerTargets(Builder $targets, string $kind): Builder
+    {
+        return $targets->whereDoesntHave('documentDrafts', fn (Builder $draft) => $draft->where('kind', $kind)->whereNotNull('sent_at'))
+            ->when($kind === 'engagement', fn (Builder $targets) => $targets->where(fn (Builder $query) => $query->doesntHave('engagements')
+                ->orWhereHas('documentDrafts', fn (Builder $draft) => $draft->where('kind', 'engagement')->whereNull('sent_at'))));
+    }
+
+    private function composerTargetScope(User $staff, string $key): array
+    {
+        if (str_starts_with($key, 'employer-')) {
+            return [$this->composerEmployers($staff), (int) substr($key, strlen('employer-'))];
+        }
+
+        return [$this->composerJobs($staff)->with('employer.portalAccount'), (int) $key];
+    }
+
+    private function composerEmployers(User $staff): Builder
+    {
+        return $this->documentEmployers($staff)->whereNull('archived_at');
+    }
+
+    private function documentEmployers(User $staff): Builder
+    {
+        return ImmigrationEmployer::query()->when(! $this->canManage($staff), fn (Builder $query) => $query
+            ->where(fn (Builder $company) => $company->where('referred_to', $staff->id)
+                ->orWhereHas('jobChecks', fn (Builder $job) => $job->where('assigned_to', $staff->id))));
     }
 
     private function composerJobs(User $staff): Builder
@@ -696,9 +730,9 @@ class ImmigrationEmployerController extends Controller
         return $this->cases($staff)->whereHas('employer', fn (Builder $employer) => $employer->whereNull('archived_at'));
     }
 
-    private function composerLocked(ImmigrationJobCheck $job, string $kind, ?ImmigrationEmployerDocumentDraft $draft): bool
+    private function composerLocked(ImmigrationJobCheck|ImmigrationEmployer $target, string $kind, ?ImmigrationEmployerDocumentDraft $draft): bool
     {
-        return $draft?->sent_at || $draft?->invoice_document_id || ($kind === 'engagement' && $job->engagements()->exists());
+        return $draft?->sent_at || $draft?->invoice_document_id || ($kind === 'engagement' && $target->engagements()->exists());
     }
 
     private function composerSettings(Request $request, string $kind): array
@@ -724,19 +758,20 @@ class ImmigrationEmployerController extends Controller
         ]);
     }
 
-    private function composerSnapshot(ImmigrationJobCheck $job, string $kind, array $settings, EmployerEngagementDocuments $documents): array
+    private function composerSnapshot(ImmigrationJobCheck|ImmigrationEmployer $target, string $kind, array $settings, EmployerEngagementDocuments $documents): array
     {
         if ($kind === 'engagement') {
-            $job->engagement_pricing = [
+            $pricing = [
                 'professional_fee_cents' => (int) round($settings['professional_fee'] * 100),
                 'inz_fee_cents' => (int) round($settings['inz_fee'] * 100),
                 'advertising_fee_cents' => (int) round($settings['advertising_fee'] * 100),
                 'include_gst' => (bool) $settings['include_gst'],
             ];
 
-            return $documents->snapshot($job, $settings);
+            return $documents->snapshot($target, $settings, $pricing);
         }
 
+        $job = $target instanceof ImmigrationJobCheck ? $target : null;
         $items = array_map(fn (array $item) => [
             'description' => $item['description'], 'quantity' => (int) $item['quantity'],
             'unit_cents' => (int) round($item['unit_price'] * 100), 'taxable' => (bool) $item['taxable'],
@@ -750,7 +785,7 @@ class ImmigrationEmployerController extends Controller
         $gst = $settings['include_gst'] ? (int) round($taxable * VisaType::GST_RATE) : 0;
 
         return [
-            'employer_name' => $job->employer->legal_name, 'role_title' => $job->role_title,
+            'employer_name' => ($job?->employer ?? $target)->legal_name, 'role_title' => $job?->role_title,
             'issued_date' => $settings['issued_date'], 'due_date' => $settings['due_date'], 'items' => $items,
             'totals' => ['subtotal_cents' => $subtotal, 'gst_cents' => $gst, 'total_cents' => $subtotal + $gst],
             'company' => \App\Services\Immigration\InvoiceGenerator::COMPANY,
@@ -758,9 +793,10 @@ class ImmigrationEmployerController extends Controller
         ];
     }
 
-    private function composerRecipient(ImmigrationJobCheck $job): User
+    private function composerRecipient(ImmigrationJobCheck|ImmigrationEmployer $target): User
     {
-        $recipient = $job->employer->portalAccount;
+        $company = $target instanceof ImmigrationJobCheck ? $target->employer : $target;
+        $recipient = $company->portalAccount;
         if (! $recipient?->is_active || $recipient->role !== User::ROLE_EMPLOYER || ! filter_var($recipient->email, FILTER_VALIDATE_EMAIL)) {
             throw ValidationException::withMessages(['email' => 'An active Employer Portal account with a valid email is required.']);
         }
@@ -818,7 +854,10 @@ class ImmigrationEmployerController extends Controller
     {
         return ImmigrationEmployerDocument::query()
             ->where(function (Builder $documents) use ($user) {
-                $documents->whereNull('job_check_id')->orWhereIn('job_check_id', $this->cases($user)->select('id'));
+                $documents->whereIn('job_check_id', $this->cases($user)->select('id'))
+                    ->orWhere(fn (Builder $companyFiles) => $companyFiles->whereNull('job_check_id')
+                        ->where(fn (Builder $visible) => $visible->where('category', 'accreditation')
+                            ->orWhereIn('employer_id', $this->documentEmployers($user)->select('id'))));
             });
     }
 

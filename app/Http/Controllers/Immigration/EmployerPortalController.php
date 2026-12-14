@@ -133,28 +133,34 @@ class EmployerPortalController extends Controller
 
         return inertia('EmployerClientDashboard', [
             'employer' => $record->only(['legal_name', 'accreditation_expires_on']),
+            'employerEngagement' => $record->engagements()->first()?->summary(),
+            'employerInvoice' => $this->invoiceSummary($record->documentDrafts()->where('kind', 'invoice')->whereNotNull('invoice_document_id')->first()),
             'jobChecks' => $record->jobChecks()->with([
                 'engagements',
                 'documentDrafts' => fn ($drafts) => $drafts->where('kind', 'invoice')->whereNotNull('invoice_document_id')
                     ->select('id', 'job_check_id'),
             ])->orderByDesc('id')->paginate(25, ['id', 'role_title', 'stage'])->through(function (ImmigrationJobCheck $job) {
-                $invoice = $job->documentDrafts->first();
-
                 return [
                     ...$job->only(['id', 'role_title', 'stage']),
                     'engagement' => $job->engagements->first()?->summary(),
-                    'standalone_invoice' => $invoice ? ['id' => $invoice->id, 'number' => $invoice->invoiceNumber()] : null,
+                    'standalone_invoice' => $this->invoiceSummary($job->documentDrafts->first()),
                 ];
             }),
             'stages' => ImmigrationJobCheck::STAGES,
         ]);
     }
 
+    private function invoiceSummary(?\App\Models\ImmigrationEmployerDocumentDraft $draft): ?array
+    {
+        return $draft ? ['id' => $draft->id, 'number' => $draft->invoiceNumber()] : null;
+    }
+
     public function standaloneInvoice(Request $request, int $invoice, EmployerEngagementDocuments $documents)
     {
         $employer = $this->ownEmployer($request);
         $draft = \App\Models\ImmigrationEmployerDocumentDraft::query()
-            ->whereIn('job_check_id', $employer->jobChecks()->select('id'))
+            ->where(fn ($query) => $query->where('employer_id', $employer->id)
+                ->orWhereIn('job_check_id', $employer->jobChecks()->select('id')))
             ->where('kind', 'invoice')->whereNotNull('invoice_document_id')->findOrFail($invoice);
 
         return response($documents->bytes($draft->invoice_document_id), 200, [
@@ -206,7 +212,8 @@ class EmployerPortalController extends Controller
     {
         $employer = $this->ownEmployer($request);
 
-        return ImmigrationEmployerEngagement::whereIn('job_check_id', $employer->jobChecks()->select('id'))->findOrFail($id);
+        return ImmigrationEmployerEngagement::where(fn ($query) => $query->where('employer_id', $employer->id)
+            ->orWhereIn('job_check_id', $employer->jobChecks()->select('id')))->findOrFail($id);
     }
 
     public function changePassword(Request $request)
