@@ -22,7 +22,7 @@ const review = 'Review today’s priorities';
 const overdue = 'Reconcile yesterday’s report';
 const upcoming = 'Prepare tomorrow’s agenda';
 const done = 'Completed check-in';
-const calendarHeading = () => page.getByRole('heading', { name: 'My Task Calendar', exact: true });
+const calendarRegion = () => page.getByRole('region', { name: 'Calendar', exact: true });
 
 async function addTask(title, date) {
     await button('Add task').click();
@@ -43,7 +43,7 @@ try {
     if (phase === 'calendar') {
         step = 'open My Task Calendar and confirm the signed-in Admin role';
         await page.goto(fixture.origin + calendar);
-        await expect(calendarHeading()).toBeVisible();
+        await expect(calendarRegion()).toBeVisible();
         const props = JSON.parse(await page.locator('#app').getAttribute('data-page')).props;
         assert.equal(props.auth.user.role, 'admin');
         assert.equal(props.today, fixture.today);
@@ -70,7 +70,7 @@ try {
         assert.equal(phase, 'reminders');
         step = 'read all three real notifications after retrying the reminder command';
         await page.goto(fixture.origin + '/notifications');
-        await expect(page.getByRole('heading', { name: 'Notifications', exact: true })).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Notifications', exact: true }).last()).toBeVisible();
         const checks = [
             ['Tasks due tomorrow', '1 due tomorrow.'],
             ["Today's tasks", '1 due today · 1 overdue.'],
@@ -85,14 +85,16 @@ try {
         step = 'open the upcoming reminder and verify it selects the correct calendar day';
         await page.getByText('Tasks due tomorrow', { exact: true }).click();
         await page.waitForURL(url => url.pathname === calendar && url.searchParams.get('day') === fixture.tomorrow);
-        await expect(calendarHeading()).toBeVisible();
+        await expect(calendarRegion()).toBeVisible();
         await expect(list.getByText(upcoming, { exact: true })).toBeVisible();
         console.log('Advance, Today and newly overdue notifications rendered once each. The advance reminder opened the correct calendar date.');
     }
     assert.deepEqual(errors, []);
 } catch (error) {
-    // The automation error can include page contents; never print the login fixture.
-    console.error('Staging assertion failed while attempting to ' + step + ' (' + error.name + ').');
+    // Only report the first diagnostic line, with exact fixture credentials redacted.
+    const message = String(error.message).split('\n')[0]
+        .replaceAll(fixture.password, '[redacted]').replaceAll(fixture.email, '[redacted]');
+    console.error('Staging assertion failed while attempting to ' + step + ': ' + message);
     process.exitCode = 1;
 } finally {
     await browser.close();
