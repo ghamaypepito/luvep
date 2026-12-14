@@ -45,17 +45,11 @@ export default function IntakeReport({ data }) {
 function IntakeFilters({ data }) {
     const [selectedStartYear, setStartYear] = useState(null);
     const [selectedEnrolmentYear, setEnrolmentYear] = useState(null);
-    const [school, setSchool] = useState("");
     const years = Object.keys(data.years).sort((a, b) => Number(b) - Number(a));
     const startYear = data.years[selectedStartYear] ? selectedStartYear : String(data.current_year);
     const enrolmentYear = data.years[selectedEnrolmentYear] ? selectedEnrolmentYear : String(data.current_year);
     const starts = data.years[startYear];
     const enrolments = data.years[enrolmentYear];
-    const schools = data.schools.filter(option => option.enrolled[enrolmentYear] !== undefined);
-    const selectedSchool = schools.find(option => school === "school:" + option.name);
-    const schoolMissing = school === "missing" && enrolments.missing_school > 0;
-    const schoolValue = schoolMissing ? "missing" : (selectedSchool ? "school:" + selectedSchool.name : "");
-    const enrolmentCount = schoolMissing ? enrolments.missing_school : (selectedSchool?.enrolled[enrolmentYear] ?? enrolments.enrolled);
     const yearOptions = years.map(year => <option key={year} value={year}>{year}</option>);
 
     return (
@@ -84,18 +78,37 @@ function IntakeFilters({ data }) {
                 </section>
                 <section aria-label="Enrolment counts" className={cardClass}>
                     <h3 className="text-sm font-semibold text-gray-900">Enrolments by school</h3>
-                    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2">
-                        <Filter label="Enrolment year" value={enrolmentYear} onChange={year => { setEnrolmentYear(year); setSchool(""); }}>{yearOptions}</Filter>
-                        <Filter label="School" value={schoolValue} onChange={setSchool}>
-                            <option value="">All schools</option>
-                            {schools.map(({ name }) => <option key={name} value={"school:" + name}>{name}</option>)}
-                            {enrolments.missing_school > 0 && <option value="missing">School not recorded</option>}
-                        </Filter>
+                    <div className="max-w-xs">
+                        <Filter label="Enrolment year" value={enrolmentYear} onChange={setEnrolmentYear}>{yearOptions}</Filter>
                     </div>
-                    <p aria-live="polite" className="break-words text-sm text-gray-700">
-                        {schoolMissing ? "School not recorded" : (selectedSchool?.name ?? "All schools")} · {enrolmentYear} <strong className="ml-1 tabular-nums text-gray-900">{enrolmentCount}</strong>
-                    </p>
-                    <AnnualTotals year={enrolmentYear} years={years} values={data.years} metric="enrolled" label="Annual enrolments across all schools" qualifier=" (all schools)" />
+                    <div aria-live="polite" className="space-y-3">
+                        <table aria-label={`School enrolments for ${enrolmentYear}`} className="w-full text-sm">
+                            <thead className="bg-gray-50 text-gray-600">
+                                <tr>
+                                    <th scope="col" className="px-2.5 py-2 text-left font-medium">School</th>
+                                    <th scope="col" className="px-2.5 py-2 text-right font-medium">Enrolled</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-100">
+                                {data.schools.map(({ name, enrolled }) => (
+                                    <tr key={name}>
+                                        <th scope="row" className="break-words px-2.5 py-1.5 text-left font-normal text-gray-700">{name}</th>
+                                        <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums text-gray-900">{enrolled[enrolmentYear] ?? 0}</td>
+                                    </tr>
+                                ))}
+                                {enrolments.missing_school > 0 && (
+                                    <tr>
+                                        <th scope="row" className="px-2.5 py-1.5 text-left font-normal text-gray-700">School not recorded</th>
+                                        <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums text-gray-900">{enrolments.missing_school}</td>
+                                    </tr>
+                                )}
+                                {data.schools.length === 0 && enrolments.missing_school === 0 && (
+                                    <tr><td colSpan={2} className="px-2.5 py-2 text-gray-600">No school enrolments recorded.</td></tr>
+                                )}
+                            </tbody>
+                        </table>
+                        <AnnualTotals year={enrolmentYear} years={years} values={data.years} metric="enrolled" label="Annual enrolments across all schools" qualifier=" (all schools)" />
+                    </div>
                 </section>
             </div>
             <p className="text-xs text-gray-600">
