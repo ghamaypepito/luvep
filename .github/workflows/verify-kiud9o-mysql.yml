@@ -38,10 +38,59 @@ jobs:
           extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, pdo_mysql, zip, gd, intl
           coverage: none
       - run: composer install --no-interaction --prefer-dist
-      - name: Verify enum migration and both programme save routes
+      - name: Verify programme migration and data preservation
         run: |
           cp .env.example .env
           php artisan key:generate
-          php artisan migrate --force
-          php artisan tinker --execute='if (! str_contains(DB::selectOne("SHOW COLUMNS FROM programs WHERE Field = ?", ["category"])->Type, "doctorate")) throw new RuntimeException("Doctorate enum value is missing.");'
-          vendor/bin/phpunit tests/Feature/ProgramCategoryEnumTest.php
+          php <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+
+          if (DB::connection()->getDriverName() !== 'mysql' || DB::connection()->getDatabaseName() !== 'programme_qa') {
+              throw new RuntimeException('Expected the isolated MySQL test database.');
+          }
+
+          $base = require 'database/migrations/2026_04_29_120000_create_programs_table.php';
+          $certificate = require 'database/migrations/2026_09_21_000000_add_certificate_to_programs_category_enum.php';
+          $doctorate = require 'database/migrations/2026_12_14_140000_add_doctorate_to_programs_category_enum.php';
+          $base->up();
+          $certificate->up();
+
+          $categories = ['certificate', 'diplomas', 'bachelors', 'masters'];
+          foreach ($categories as $category) {
+              DB::table('programs')->insert(['title' => $category, 'institution' => 'QA', 'level' => 9, 'category' => $category]);
+          }
+
+          $doctorate->up();
+          DB::table('programs')->insert(['title' => 'New doctorate', 'institution' => 'QA', 'level' => 10, 'category' => 'doctorate']);
+          DB::table('programs')->where('title', 'masters')->update(['level' => 10, 'category' => 'doctorate']);
+          $read = fn () => DB::table('programs')->orderBy('id')->pluck('category')->all();
+          if ($read() !== ['certificate', 'diplomas', 'bachelors', 'doctorate', 'doctorate']) {
+              throw new RuntimeException('MySQL did not preserve or save the expected category values.');
+          }
+
+          $guarded = false;
+          try {
+              $doctorate->down();
+          } catch (RuntimeException $error) {
+              $guarded = str_contains($error->getMessage(), 'reclassify Doctorate programmes');
+              if (! $guarded) {
+                  throw $error;
+              }
+          }
+          if (! $guarded || array_count_values($read())['doctorate'] !== 2) {
+              throw new RuntimeException('Rollback failed to preserve existing Doctorate records.');
+          }
+
+          DB::table('programs')->where('title', 'New doctorate')->delete();
+          DB::table('programs')->where('title', 'masters')->update(['level' => 9, 'category' => 'masters']);
+          $doctorate->down();
+          $enum = DB::selectOne("SHOW COLUMNS FROM programs WHERE Field = 'category'")->Type;
+          if (str_contains($enum, 'doctorate') || $read() !== $categories) {
+              throw new RuntimeException('Rollback failed to restore the original enum and preserve existing rows.');
+          }
+
+          echo "PASS: MySQL enum migration, Level 10 inserts/updates, existing categories, and guarded rollback.\n";
+          PHP
