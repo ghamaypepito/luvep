@@ -57,6 +57,7 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
                 2025: { months: [2, ...Array(11).fill(0)], started: 2, enrolled: 2, missing_school: 1 },
                 2026: { months: [1, 2, ...Array(10).fill(0)], started: 3, enrolled: 2, missing_school: 0 },
                 2027: { months: [4, ...Array(11).fill(0)], started: 4, enrolled: 4, missing_school: 0 },
+                2028: { months: Array(12).fill(0), started: 0, enrolled: 0, missing_school: 0 },
             },
             schools: [{ name: 'Example Polytechnic', enrolled: { 2025: 1, 2026: 2 } }, { name: 'New School', enrolled: { 2027: 4 } }],
             unscheduled: { started: 1, enrolled: 2 },
@@ -100,28 +101,44 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
         dropdown.value = value;
         dropdown.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    const intakeCount = label => document.querySelector(`[aria-label="${label}"] [aria-live]`).textContent.trim();
     const totals = label => [...document.querySelectorAll(`[aria-label="${label}"] dd`)].map(node => node.textContent);
+    const monthlyCounts = year => {
+        const months = document.querySelector(`[aria-label="Monthly course starts for ${year}"]`);
+        assert.ok(months, `Shows the monthly figures for ${year}`);
+        assert.deepEqual([...months.querySelectorAll('dt')].map(node => node.textContent), [
+            'January', 'February', 'March', 'April', 'May', 'June',
+            'July', 'August', 'September', 'October', 'November', 'December',
+        ]);
+        const values = [...months.querySelectorAll('dd')].map(node => Number(node.textContent));
+        assert.equal(values.reduce((sum, count) => sum + count, 0), Number(totals('Annual course starts')[0]));
+        return values;
+    };
     assert.equal(intakeSelect('Course start year').value, '2026');
-    assert.equal(intakeCount('Started Course counts'), 'February 2026 2');
+    assert.equal(document.querySelectorAll('[aria-label="Started Course counts"] select').length, 1);
+    assert.deepEqual(monthlyCounts(2026), [1, 2, ...Array(10).fill(0)]);
     assert.deepEqual(totals('Annual course starts'), ['3', '2']);
     await choose('Course start year', '2027');
-    await choose('Intake month', '0');
-    assert.equal(intakeCount('Started Course counts'), 'January 2027 4');
+    assert.deepEqual(monthlyCounts(2027), [4, ...Array(11).fill(0)]);
     assert.deepEqual(totals('Annual course starts'), ['4', '3']);
+    await choose('Course start year', '2028');
+    assert.deepEqual(monthlyCounts(2028), Array(12).fill(0));
+    assert.deepEqual(totals('Annual course starts'), ['0', '4']);
+    const schoolCounts = year => {
+        const schoolTable = document.querySelector(`table[aria-label="School enrolments for ${year}"]`);
+        assert.ok(schoolTable, `Shows the school figures for ${year}`);
+        const rows = [...schoolTable.querySelectorAll('tbody tr')].map(row => [row.querySelector('th').textContent, Number(row.querySelector('td').textContent)]);
+        assert.equal(rows.reduce((sum, [, count]) => sum + count, 0), Number(totals('Annual enrolments across all schools')[0]));
+        return rows;
+    };
     assert.equal(intakeSelect('Enrolment year').value, '2026', 'The two year selectors are independent');
-    await choose('School', 'school:Example Polytechnic');
-    assert.equal(intakeCount('Enrolment counts'), 'Example Polytechnic · 2026 2');
-    await choose('Enrolment year', '2027');
-    assert.equal(intakeSelect('School').value, '');
-    assert.equal(intakeCount('Enrolment counts'), 'All schools · 2027 4');
-    assert.deepEqual([...intakeSelect('School').options].map(option => option.text), ['All schools', 'New School']);
-    await choose('School', 'school:New School');
-    assert.equal(intakeCount('Enrolment counts'), 'New School · 2027 4');
-    assert.deepEqual(totals('Annual enrolments across all schools'), ['4', '2']);
+    assert.equal(document.querySelectorAll('[aria-label="Enrolment counts"] select').length, 1);
+    assert.deepEqual(schoolCounts(2026), [['Example Polytechnic', 2], ['New School', 0]]);
     await choose('Enrolment year', '2025');
-    await choose('School', 'missing');
-    assert.equal(intakeCount('Enrolment counts'), 'School not recorded · 2025 1');
+    assert.deepEqual(schoolCounts(2025), [['Example Polytechnic', 1], ['New School', 0], ['School not recorded', 1]]);
+    await choose('Enrolment year', '2027');
+    assert.deepEqual(schoolCounts(2027), [['Example Polytechnic', 0], ['New School', 4]]);
+    assert.deepEqual(totals('Annual enrolments across all schools'), ['4', '2']);
+    assert.equal(intakeSelect('Course start year').value, '2028', 'Changing the enrolment year leaves the Started Course year selected');
     const additionalStages = document.querySelector('details[aria-label="Other Education stages"]');
     assert.ok(additionalStages, 'Supplemental stages remain available outside the sixteen-card grid');
     await click(additionalStages.querySelector('summary'));
