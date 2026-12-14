@@ -1,0 +1,37 @@
+name: Verify PR 312 production agreement authorization
+on:
+  push:
+    branches: [codex/verify-312-schools-production]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for normal production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 49263063119 --exit-status --interval 10
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify production grants without opening files
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+              "cd /var/www/epathways-production && EXPECTED_DEPLOYMENT=530fc6f504bd32214d4bce9ef55363dd91f6679b php" < .github/staging-tests/312-schools-production.php; then
+              exit 0
+            else
+              status=$?
+              if [ "$status" -ne 255 ]; then exit "$status"; fi
+            fi
+            sleep 4
+          done
+          exit 255
