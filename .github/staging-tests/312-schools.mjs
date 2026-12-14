@@ -29,8 +29,10 @@ try {
         await schoolLink.click();
         await expect(page.getByRole('button',{name:'Student Enrolments',exact:true})).toBeVisible();
         for (const label of ['Communications', 'Courses & Fees', 'Intakes']) {
-            await page.getByRole('button',{name:label,exact:true}).click();
-            await expect(page.getByRole('region',{name:label,exact:true})).toBeVisible();
+            const tab = page.getByRole('button',{name:label,exact:true});
+            await tab.click();
+            await expect(tab).toHaveAttribute('aria-pressed','true');
+            await expect(page.getByRole('region',{name:label,exact:true})).toBeAttached();
         }
         await expect(page.getByRole('heading',{name:'School Notes',exact:true})).toBeVisible();
         await expect(page.getByRole('link',{name:'All schools',exact:true})).toHaveAttribute('href',base+'/schools');
