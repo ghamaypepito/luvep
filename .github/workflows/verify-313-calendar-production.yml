@@ -7,7 +7,11 @@ permissions:
   actions: read
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     env:
       VPS_USER: ${{ secrets.VPS_USER }}
@@ -27,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           calendar_hash=$(git show 6513f20f617009b435495484fde740a09edb9e6b:resources/js/pages/admin/PersonalCalendar.jsx | sha256sum | cut -d' ' -f1)
-          for attempt in 1 2 3; do
+          for attempt in 1 2; do
             if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$VPS_USER@$VPS_HOST" \
               "cd /var/www/epathways-production && EXPECTED_RELEASE=3aac0756a6ee04c0acc1e837c25aee2f4b8fe35d EXPECTED_CALENDAR_HASH=$calendar_hash php" < .github/staging-tests/313-calendar-production.php; then
               exit 0
