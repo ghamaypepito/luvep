@@ -9,7 +9,7 @@ let check = '';
 try {
     for (const [role, base] of [['admin', '/admin'], ['education', '/portal/education']]) {
         const {email, password} = fixture.accounts[role];
-        const page = await browser.newPage();
+        const page = await browser.newPage({viewport:{width:1512,height:1450}});
         check = role + ' login';
         await page.goto(fixture.origin + '/login');
         await page.getByLabel('Your Email').fill(email);
