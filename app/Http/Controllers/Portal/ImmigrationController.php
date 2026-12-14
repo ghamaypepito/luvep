@@ -1462,11 +1462,14 @@ class ImmigrationController extends Controller
             // Optional note captured when moving to stages like "Request to
             // Lodged" or "Withdrawn". Recorded as an internal case note.
             'stage_note' => ['nullable', 'string', 'max:2000'],
+            'notify' => ['nullable', 'boolean'],
         ]);
 
         $newStage = $data['immigration_stage'] ?? null;
         $progress = app(VisaProgressService::class);
         $stageMoved = ($lead->immigration_stage ?? null) !== $newStage;
+        $isVisaLodged = $newStage === 'Visa Lodged';
+        $shouldNotify = ! $isVisaLodged || ($data['notify'] ?? true);
         $stageNote = trim((string) ($data['stage_note'] ?? ''));
 
         // Records the optional note as an internal case note so it surfaces in
@@ -1511,9 +1514,11 @@ class ImmigrationController extends Controller
 
                 // Email automation — the chain path sets the stage without going
                 // through advanceImmigrationStage, so fire the per-stage event here.
-                app(\App\Services\EmailAutomationService::class)->fire(
-                    'immigration.stage.'.\Illuminate\Support\Str::slug($newStage, '_'), $lead, ['stage' => $newStage]
-                );
+                if ($shouldNotify && (! $isVisaLodged || ($stageMoved && $lead->immigration_stage === $newStage))) {
+                    app(\App\Services\EmailAutomationService::class)->fire(
+                        'immigration.stage.'.\Illuminate\Support\Str::slug($newStage, '_'), $lead, ['stage' => $newStage]
+                    );
+                }
 
                 return back();
             }
@@ -1553,7 +1558,7 @@ class ImmigrationController extends Controller
             // not go through advanceImmigrationStage, and reaches here when the case
             // is off the chain or the chain can't jump to this stage), so fire the
             // per-stage event here too. Guarded on a non-null stage.
-            if ($newStage !== null) {
+            if ($newStage !== null && $shouldNotify) {
                 app(\App\Services\EmailAutomationService::class)->fire(
                     'immigration.stage.'.\Illuminate\Support\Str::slug($newStage, '_'), $lead, ['stage' => $newStage]
                 );
