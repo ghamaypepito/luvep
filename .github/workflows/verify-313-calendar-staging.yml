@@ -15,6 +15,8 @@ jobs:
       QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Install Chromium test runner
         run: |
           npm --prefix /tmp/calendar-313-browser install --no-save --package-lock=false @playwright/test@1.59.1
@@ -23,7 +25,7 @@ jobs:
       - name: Wait for PR 313 staging deployment
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 49275069304 --exit-status --interval 10
+        run: gh run watch 49280855690 --exit-status --interval 10
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
@@ -32,7 +34,7 @@ jobs:
           set -euo pipefail
           umask 077
           fixture=$(mktemp)
-          source_hash=$(sha256sum resources/js/pages/admin/PersonalCalendar.jsx | cut -d' ' -f1)
+          source_hash=$(git show 6513f20f617009b435495484fde740a09edb9e6b:resources/js/pages/admin/PersonalCalendar.jsx | sha256sum | cut -d' ' -f1)
           run_fixture() {
             for attempt in 1 2 3; do
               if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \

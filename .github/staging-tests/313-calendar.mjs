@@ -44,6 +44,7 @@ try {
         step = 'open My Task Calendar and confirm the signed-in Admin role';
         await page.goto(fixture.origin + calendar);
         await expect(calendarRegion()).toBeVisible();
+        await expect(page.getByRole('heading', { name: 'My Task Calendar', exact: true })).toHaveCount(1);
         const props = JSON.parse(await page.locator('#app').getAttribute('data-page')).props;
         assert.equal(props.auth.user.role, 'admin');
         assert.equal(props.today, fixture.today);
