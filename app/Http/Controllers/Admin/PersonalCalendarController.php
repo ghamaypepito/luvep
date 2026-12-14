@@ -63,7 +63,7 @@ class PersonalCalendarController extends Controller
 
     private function calendar(PersonalCalendarTask $task): RedirectResponse
     {
-        return to_route('admin.personal-calendar.index', ['day' => $task->due_on->toDateString()]);
+        return to_route('admin.personal-calendar.index', ['day' => $task->due_on]);
     }
 
     private function ownedTasks(Request $request): Builder

@@ -10,5 +10,5 @@ class PersonalCalendarTask extends Model
 
     protected $fillable = ['user_id', 'title', 'due_on', 'completed_at'];
 
-    protected $casts = ['due_on' => 'immutable_date:Y-m-d', 'completed_at' => 'immutable_datetime'];
+    protected $casts = ['completed_at' => 'immutable_datetime'];
 }
