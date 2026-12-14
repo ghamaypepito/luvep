@@ -28,14 +28,14 @@ jobs:
           node-version: '20'
           cache: npm
       - run: composer install --no-interaction --prefer-dist
-      - run: npm ci
-      - run: npm run build
-      - run: npx playwright install --with-deps chromium
       - name: Verify the follow-up routes and New Zealand reporting period
         run: |
           cp .env.example .env
           php artisan key:generate
           APP_ENV=testing DB_DATABASE=:memory: php artisan test tests/Feature/Immigration/LeadFollowUpReportTest.php
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install chromium
       - name: Verify Internal Notes and the report as an Immigration Manager
         run: |
           set -euo pipefail
