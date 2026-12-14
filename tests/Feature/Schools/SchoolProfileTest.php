@@ -81,42 +81,76 @@ class SchoolProfileTest extends TestCase
         $this->assertSame('Real Person', $school->contacts[0]['name']);
     }
 
-    public function test_profile_shows_all_data_and_admin_can_download_agreement(): void
+    public function test_only_named_staff_accounts_can_view_or_download_school_agreements(): void
     {
         Storage::fake('local');
-        $admin = User::factory()->create(['role' => 'admin']);
-        $this->actingAs($admin)->post('/admin/schools', $this->payload([
-            'agreement_file' => UploadedFile::fake()->create('deal.pdf', 50, 'application/pdf'),
+        Storage::disk('local')->put('school-agreements/test.pdf', 'synthetic agreement');
+        $school = School::create($this->payload([
+            'agreement_path' => 'school-agreements/test.pdf',
+            'agreement_name' => 'restricted-test.pdf',
         ]));
-        $school = School::first();
 
-        $this->actingAs($admin)->get("/admin/schools/{$school->id}/profile")
-            ->assertOk()
-            ->assertInertia(fn (Assert $p) => $p
-                ->component('admin/SchoolProfile')
-                ->where('canViewAgreement', true)
-                ->where('hasAgreement', true)
-                ->where('school.portal_password', 'UP.ep2024')
-            );
+        $allowed = [
+            ['eireen@dimmigration.co', 'admin'],
+            ['dinah@luvep.com', 'admin'],
+            ['dev@dimmigration.co', 'super_admin'],
+        ];
+        $denied = [
+            ['ordinary-admin@example.test', 'admin', true],
+            ['ordinary-super-admin@example.test', 'super_admin', true],
+            ['ordinary-education@example.test', 'education', true],
+            ['dev@luvep.com', 'admin', true],
+        ];
+        $portals = [
+            '/admin' => 'admin/SchoolProfile',
+            '/portal/education' => 'portal/education/SchoolProfile',
+        ];
 
-        $this->actingAs($admin)->get("/admin/schools/{$school->id}/agreement")->assertOk();
-    }
+        foreach ($allowed as [$email, $role]) {
+            $user = User::factory()->create(compact('email', 'role'));
+            $user->forceFill(['school_agreement_access' => true])->save();
+            $this->actingAs($user);
 
-    public function test_education_can_view_profile_but_not_download_agreement(): void
-    {
-        Storage::fake('local');
-        $admin = User::factory()->create(['role' => 'admin']);
-        $this->actingAs($admin)->post('/admin/schools', $this->payload([
-            'agreement_file' => UploadedFile::fake()->create('deal.pdf', 50, 'application/pdf'),
-        ]));
-        $school = School::first();
+            foreach ($portals as $base => $component) {
+                $agreement = "{$base}/schools/{$school->id}/agreement";
+                $this->get("{$base}/schools/{$school->id}/profile")->assertOk()
+                    ->assertInertia(fn (Assert $p) => $p->component($component)
+                        ->where('workspace.school.id', $school->id)
+                        ->has('workspace.records')
+                        ->has('school.contacts', 2)
+                        ->where('canViewAgreement', true)
+                        ->where('hasAgreement', true)
+                        ->where('agreementUrl', $agreement)
+                        ->where('school.agreement_name', 'restricted-test.pdf')
+                        ->missing('school.agreement_path'));
+                $this->get($agreement)->assertOk()->assertDownload('restricted-test.pdf');
+            }
+        }
 
-        $edu = User::factory()->create(['role' => 'education']);
-        $this->actingAs($edu)->get("/portal/education/schools/{$school->id}/profile")
-            ->assertOk()
-            ->assertInertia(fn (Assert $p) => $p->where('canViewAgreement', false));
+        foreach ($denied as [$email, $role, $is_active]) {
+            $user = User::factory()->create(compact('email', 'role', 'is_active'));
+            $this->actingAs($user);
 
-        $this->actingAs($edu)->get("/admin/schools/{$school->id}/agreement")->assertForbidden();
+            foreach ($portals as $base => $component) {
+                $this->get("{$base}/schools")->assertOk()
+                    ->assertInertia(fn (Assert $p) => $p->missing('schools.0.agreement_name'));
+                $this->get("{$base}/schools/{$school->id}/profile")->assertOk()
+                    ->assertInertia(fn (Assert $p) => $p->component($component)
+                        ->where('workspace.school.id', $school->id)
+                        ->has('school.contacts', 2)
+                        ->where('canViewAgreement', false)
+                        ->where('hasAgreement', false)
+                        ->where('agreementUrl', null)
+                        ->missing('school.agreement_name')
+                        ->missing('school.agreement_path'));
+                $this->get("{$base}/schools/{$school->id}/agreement")->assertForbidden();
+            }
+        }
+
+        $target = User::where('email', 'eireen@dimmigration.co')->firstOrFail();
+        $superAdmin = User::where('email', 'ordinary-super-admin@example.test')->firstOrFail();
+        $this->actingAs($superAdmin)->withSession(['user_view' => ['target_id' => $target->id, 'token' => 'qa-view']]);
+        $this->get("/admin/schools/{$school->id}/agreement")->assertForbidden();
     }
 
     public function test_update_replaces_the_agreement_file(): void

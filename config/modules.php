@@ -1,6 +1,12 @@
 <?php
 
 return [
+    'school_agreement_accounts' => [
+        'eireen@dimmigration.co',
+        'dinah@luvep.com',
+        'dev@dimmigration.co',
+    ],
+
     'accommodation_finance_accounts' => [
         'exaltinfo@luvep.com',
         'alane@ferdzservices.com',

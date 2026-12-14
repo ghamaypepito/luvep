@@ -102,6 +102,7 @@ class User extends Authenticatable
     protected $hidden = [
         'password',
         'remember_token',
+        'school_agreement_access',
         // Exposed as the resolved `auth.modules` list instead (grantedModules()).
         'module_permissions',
     ];
@@ -117,6 +118,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'is_active' => 'boolean',
+            'school_agreement_access' => 'boolean',
             'iaa_licence_expiry' => 'date',
             'iaa_licence_verified_at' => 'date',
             'signature_updated_at' => 'datetime',
