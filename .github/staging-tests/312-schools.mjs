@@ -27,6 +27,8 @@ try {
             if (await size.count() === 1) await size.selectOption({label:'All'});
         }
         await schoolLink.click();
+        await page.waitForURL(fixture.origin + base + '/schools/' + fixture.id + '/profile');
+        await page.reload();
         await expect(page.getByRole('button',{name:'Student Enrolments',exact:true})).toBeVisible();
         for (const label of ['Communications', 'Courses & Fees', 'Intakes']) {
             const tab = page.getByRole('button',{name:label,exact:true});
