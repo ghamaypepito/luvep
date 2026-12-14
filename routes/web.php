@@ -2068,6 +2068,8 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/leads/bulk-delete', [SalesController::class, 'bulkDelete'])->name('leads.bulk-delete');
             Route::post('/leads/{id}/follow-up', [\App\Http\Controllers\Immigration\LeadFollowUpController::class, 'store'])
                 ->whereNumber('id')->name('leads.follow-up.store');
+            Route::patch('/leads/{id}/notes/{noteId}/follow-up', [\App\Http\Controllers\Immigration\LeadFollowUpController::class, 'classifyNote'])
+                ->whereNumber(['id', 'noteId'])->name('leads.follow-up.classify-note');
             Route::post('/leads/{id}/notes', [\App\Http\Controllers\LeadNoteController::class, 'store'])->name('leads.notes.store');
             Route::post('/leads/{id}', [ImmigrationController::class, 'updateLead'])->name('leads.update');
             Route::post('/leads/{id}/visa', [LeadController::class, 'updateLeadVisa'])->name('leads.visa');
