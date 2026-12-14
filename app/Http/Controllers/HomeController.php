@@ -75,7 +75,7 @@ class HomeController extends Controller
     private function programGroups()
     {
         try {
-            return Program::where('status', 'published')
+            return Program::publiclyListed()
                 ->orderBy('level')->latest()->get()
                 ->groupBy(fn (Program $p) => $p->category ?: 'Programs')
                 ->map(function ($items, $category) {

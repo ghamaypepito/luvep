@@ -44,8 +44,7 @@ class FeaturedEducationPrograms
 
     public function catalog(): array
     {
-        $programs = Program::query()
-            ->where('status', 'published')
+        $programs = Program::publiclyListed()
             ->with('school:id,name,slug,logo_path')
             ->withAdditionalSchools('id,name,slug,logo_path')
             ->orderBy('title')

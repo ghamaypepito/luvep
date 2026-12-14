@@ -22,7 +22,7 @@ class FeaturedEducationProgramController extends Controller
         $ids = array_map('intval', $data['program_ids']);
 
         DB::transaction(function () use ($ids): void {
-            $published = Program::query()->whereKey($ids)->where('status', 'published')
+            $published = Program::publiclyListed()->whereKey($ids)
                 ->orderBy('id')->lockForUpdate()->get(['id', 'title', 'level']);
 
             if ($published->map(FeaturedEducationPrograms::qualification(...))->unique()->count() !== FeaturedEducationPrograms::COUNT) {
