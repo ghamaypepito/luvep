@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Program;
 use App\Models\ProgramPromo;
 use Illuminate\Support\Facades\Log;
 
@@ -22,6 +23,7 @@ class PromoFeed
     {
         try {
             return ProgramPromo::active()
+                ->whereDoesntHave('program', fn ($query) => $query->where('category', Program::CATEGORY_DOCTORATE))
                 ->with('program:id,title,slug,level,image')
                 ->orderByDesc('percent')
                 ->orderBy('date_end')

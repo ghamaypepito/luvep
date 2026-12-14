@@ -61,9 +61,8 @@ class SitemapController extends Controller
             ];
         }
 
-        // Dynamic: published programme detail pages. Route key is the slug and
-        // publicShow() 404s anything not published, so only list published rows.
-        Program::where('status', 'published')
+        // Dynamic programme detail pages use the same visibility as the public catalogue.
+        Program::publiclyListed()
             ->whereNotNull('slug')
             ->get(['slug', 'updated_at'])
             ->each(function (Program $program) use (&$urls, $base) {

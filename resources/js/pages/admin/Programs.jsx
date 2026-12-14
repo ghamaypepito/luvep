@@ -13,7 +13,10 @@ const CATEGORY_LABELS = {
     diplomas: 'Diplomas',
     bachelors: 'Bachelors',
     masters: 'PG / Masters',
+    doctorate: 'Doctorate',
 };
+
+const PROGRAM_LEVELS = [4, 5, 6, 7, 8, 9, 10];
 
 const DEFAULT_FEE_REGIONS = [
     'India & Subcontinent',
@@ -508,16 +511,13 @@ export function ProgramModal({ open, onClose, editing, schools = [], portalBase 
                                 <div>
                                     <Label required>Level</Label>
                                     <Select value={data.level} onChange={e => setField('level', parseInt(e.target.value, 10))}>
-                                        {[4, 5, 6, 7, 8, 9].map(n => <option key={n} value={n}>Level {n}</option>)}
+                                        {PROGRAM_LEVELS.map(n => <option key={n} value={n}>Level {n}</option>)}
                                     </Select>
                                 </div>
                                 <div>
                                     <Label required>Category</Label>
                                     <Select value={data.category} onChange={e => setField('category', e.target.value)}>
-                                        <option value="certificate">Certificate</option>
-                                        <option value="diplomas">Diplomas</option>
-                                        <option value="bachelors">Bachelors</option>
-                                        <option value="masters">PG / Masters</option>
+                                        {Object.entries(CATEGORY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                                     </Select>
                                 </div>
                                 <div>
@@ -964,9 +964,11 @@ function ProgramActions({ program, open, onToggle, onClose, onEdit, onDelete }) 
                     <button type="button" onClick={onEdit} className={itemClass + ' text-gray-700'}>
                         <Edit2 size={16} className="text-gray-500" /> Edit
                     </button>
-                    <a href={'/program-details/' + program.slug} target="_blank" rel="noreferrer" onClick={onClose} className={itemClass + ' text-gray-700'}>
-                        <ArrowUpRight size={16} className="text-gray-500" /> View Public
-                    </a>
+                    {program.category !== 'doctorate' && (
+                        <a href={'/program-details/' + program.slug} target="_blank" rel="noreferrer" onClick={onClose} className={itemClass + ' text-gray-700'}>
+                            <ArrowUpRight size={16} className="text-gray-500" /> View Public
+                        </a>
+                    )}
                     <button type="button" onClick={onDelete} className={itemClass + ' text-red-600 hover:bg-red-50'}>
                         <Trash2 size={16} /> Delete
                     </button>
@@ -1144,10 +1146,7 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
                         className="w-full sm:w-auto bg-white border border-gray-200 text-gray-700 text-sm rounded-xl block py-2.5 pl-3 pr-8 outline-none hover:bg-gray-50 transition-colors shadow-sm cursor-pointer"
                     >
                         <option value="all">Category: All</option>
-                        <option value="certificate">Certificate</option>
-                        <option value="diplomas">Diplomas</option>
-                        <option value="bachelors">Bachelors</option>
-                        <option value="masters">PG / Masters</option>
+                        {Object.entries(CATEGORY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                     </select>
                     <select
                         value={levelFilter}
@@ -1155,7 +1154,7 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
                         className="w-full sm:w-auto bg-white border border-gray-200 text-gray-700 text-sm rounded-xl block py-2.5 pl-3 pr-8 outline-none hover:bg-gray-50 transition-colors shadow-sm cursor-pointer"
                     >
                         <option value="all">Level: All</option>
-                        {[4, 5, 6, 7, 8, 9].map(n => <option key={n} value={n}>Level {n}</option>)}
+                        {PROGRAM_LEVELS.map(n => <option key={n} value={n}>Level {n}</option>)}
                     </select>
                 </div>
             </div>

@@ -29,7 +29,7 @@ class ProgramController extends Controller
             'school_offerings.*.specialization' => 'nullable|string|max:3000',
             'location' => 'nullable|string|max:255',
             'level' => 'required|integer|min:1|max:10',
-            'category' => 'required|in:certificate,diplomas,bachelors,masters',
+            'category' => 'required|in:certificate,diplomas,bachelors,masters,'.Program::CATEGORY_DOCTORATE,
             'industry' => 'nullable|string|max:255',
             'status' => 'required|in:draft,published,archived',
             'price_text' => 'nullable|string|max:255',
@@ -303,7 +303,7 @@ class ProgramController extends Controller
 
     private function fetchPublishedPrograms()
     {
-        $programs = Program::where('status', 'published')->orderBy('level')->latest()->get();
+        $programs = Program::publiclyListed()->orderBy('level')->latest()->get();
         $programs->each(fn ($p) => $this->appendImageUrl($p));
 
         return $programs;
@@ -323,7 +323,7 @@ class ProgramController extends Controller
 
     public function publicShow(Program $program)
     {
-        abort_if($program->status !== 'published', 404);
+        abort_if($program->status !== 'published' || $program->category === Program::CATEGORY_DOCTORATE, 404);
         $this->appendImageUrl($program);
         ProgramSchoolBranding::apply($program->newCollection([$program]));
 
