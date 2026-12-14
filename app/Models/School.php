@@ -20,11 +20,9 @@ class School extends Model
         'contacts' => 'array',
     ];
 
-    // Never leak the raw file path or portal password by default — the profile
-    // page surfaces the password explicitly and the agreement only via a
-    // gated download route.
+    // Agreement metadata is only exposed by the authorized Schools views.
     protected $hidden = [
-        'agreement_path',
+        'agreement_path', 'agreement_name',
     ];
 
     // Expose a ready-to-use public URL for the logo in every JSON payload.

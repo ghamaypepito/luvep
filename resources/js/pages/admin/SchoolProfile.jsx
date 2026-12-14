@@ -2,13 +2,25 @@ import { useState } from "react";
 import { Head, Link } from "@inertiajs/react";
 import {
     School as SchoolIcon, ArrowLeft, Pencil, MapPin, Globe, User, Mail, Phone,
-    KeyRound, Link2, FileText, Download, Eye, EyeOff, Lock, Copy, Check,
+    KeyRound, Link2, FileText, Download, Eye, EyeOff, Copy, Check,
 } from "lucide-react";
 import { SchoolFormModal } from "@/pages/admin/Schools";
+import SchoolWorkspace from '@/pages/portal/education/SchoolWorkspace';
 
-// School profile — the full record for one institution: contact, portal login,
-// agreement (admin download), and notes. Reached by clicking a school name.
-export default function SchoolProfile({ school = {}, portalBase = "/admin", hasAgreement = false, canViewAgreement = false, agreementUrl = null }) {
+export default function SchoolProfile({ workspace, ...props }) {
+    if (!workspace) return <SchoolInformation {...props} />;
+    return <>
+        <SchoolWorkspace {...workspace} portalBase={props.portalBase} />
+        <details id="school-information" className="m-5 rounded-xl border bg-white p-4">
+            <summary className="cursor-pointer font-semibold">
+                {props.canViewAgreement ? 'School information, contacts and existing agreement' : 'School information and contacts'}
+            </summary>
+            <SchoolInformation {...props} />
+        </details>
+    </>;
+}
+
+function SchoolInformation({ school = {}, portalBase = "/admin", hasAgreement = false, canViewAgreement = false, agreementUrl = null }) {
     const [editing, setEditing] = useState(false);
     const location = [school.city, school.country].filter(Boolean).join(", ");
 
@@ -85,18 +97,16 @@ export default function SchoolProfile({ school = {}, portalBase = "/admin", hasA
             </Card>
 
             {/* Agreement */}
-            <Card icon={FileText} title="Agreement">
-                {!hasAgreement ? (
-                    <p className="text-sm text-gray-400">No agreement on file.</p>
-                ) : canViewAgreement ? (
+            {canViewAgreement && <Card icon={FileText} title="Agreement">
+                {hasAgreement && agreementUrl ? (
                     <a href={agreementUrl} className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-gray-900 text-white text-sm font-semibold hover:bg-gray-800 transition-colors">
                         <Download size={14} /> Download agreement
                         {school.agreement_name && <span className="font-normal text-gray-300 truncate max-w-[240px]">· {school.agreement_name}</span>}
                     </a>
                 ) : (
-                    <p className="text-sm text-gray-500 inline-flex items-center gap-1.5"><Lock size={13} className="text-gray-400" /> On file — admin access only.</p>
+                    <p className="text-sm text-gray-400">No agreement on file.</p>
                 )}
-            </Card>
+            </Card>}
 
             {/* Description / notes */}
             {school.description && (
