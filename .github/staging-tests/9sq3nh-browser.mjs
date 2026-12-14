@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium, expect } from '@playwright/test';
 
 const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
@@ -7,6 +7,7 @@ const profile = origin + '/portal/immigration/leads/' + fixture.leadId;
 const reportUrl = origin + '/portal/immigration/reports?preset=custom&from=' + fixture.activityDate + '&to=' + fixture.activityDate;
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1500, height: 1000 } });
+mkdirSync('proof', { recursive: true });
 const button = (name) => page.getByRole('button', { name, exact: true });
 const records = [
     ['Called the lead to introduce our services.', '1', 'contacted'],
@@ -46,6 +47,9 @@ try {
         await note.locator('select[name=activity]').selectOption(activity);
         await note.locator('select[name=channel]').selectOption('phone');
         await note.locator('input[name=date]').fill(fixture.activityDate);
+        if (activity === 'follow_up') {
+            await note.screenshot({ path: 'proof/01-add-note-to-follow-up-report.png', animations: 'disabled' });
+        }
         await note.getByRole('button', { name: 'Save activity', exact: true }).click();
         await expect(action).toHaveCount(0);
         await expect(note.getByText(text, { exact: true })).toBeVisible();
@@ -58,6 +62,7 @@ try {
     for (const [text] of records) {
         await expect(report.getByText(text, { exact: true })).toHaveCount(1);
     }
+    await report.screenshot({ path: 'proof/02-immigration-follow-up-report.png', animations: 'disabled' });
     await page.goto(origin + '/portal/immigration/reports?preset=today');
     await expect(report.locator('dd')).toHaveText(['0', '0', '0']);
     console.log('Browser verified three original notes, all three counters, and the NZ date filter.');
