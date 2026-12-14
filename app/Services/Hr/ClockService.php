@@ -3,8 +3,8 @@
 namespace App\Services\Hr;
 
 use App\Models\DtrEntry;
-use App\Models\HrEmployee;
 use App\Models\HrAuditEvent;
+use App\Models\HrEmployee;
 use App\Models\HrShift;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -60,6 +60,64 @@ class ClockService
         return ['working_seconds' => max(0, $end - $start - $break), 'break_seconds' => $break];
     }
 
+    /** Connect a recorded open legacy clock once; never infer an end or a break. */
+    public function connectLegacyClock(HrEmployee $employee, ?\App\Models\User $actor = null): ?HrShift
+    {
+        if (! config('hr.enabled')) {
+            return null;
+        }
+
+        return DB::transaction(function () use ($employee, $actor) {
+            $employee = HrEmployee::whereKey($employee->id)->lockForUpdate()->firstOrFail();
+            if (! $employee->user || app(HrAccess::class)->employee($employee->user)?->id !== $employee->id) {
+                return null;
+            }
+            $setting = $employee->schedule;
+            if (! $setting?->is_complete || ! in_array($setting->timezone, timezone_identifiers_list(), true)) {
+                return null;
+            }
+            if (HrShift::where('hr_employee_id', $employee->id)->whereNull('ended_at')->exists()) {
+                return null;
+            }
+            $now = CarbonImmutable::instance(now($setting->timezone));
+            $candidates = DtrEntry::where('user_id', $employee->user_id)->where('time_source', '!=', 'live')
+                ->where('hr_status', 'legacy')->whereNotNull('time_in')->whereNull('time_out')
+                ->whereDate('work_date', '>=', $now->subDay()->toDateString())->whereDate('work_date', '<=', $now->toDateString())
+                ->orderBy('id')->lockForUpdate()->get();
+            if ($candidates->count() !== 1) {
+                return null;
+            }
+            $entry = $candidates->first();
+            $start = CarbonImmutable::parse($entry->work_date->toDateString().' '.$entry->time_in, $setting->timezone);
+            if ($start->gt($now) || $start->lt($now->subDay()) || HrShift::where('hr_employee_id', $employee->id)->whereDate('work_date', $entry->work_date)->exists()) {
+                return null;
+            }
+            $before = app(DtrHistory::class)->snapshot($entry);
+            $shift = HrShift::create(['hr_employee_id' => $employee->id, 'work_date' => $entry->work_date->toDateString(),
+                'timezone' => $setting->timezone, 'started_at' => $start->utc(), 'active_guard' => 1,
+                'schedule_snapshot' => [...$setting->scheduleForDate($entry->work_date), 'legacy_entry_id' => $entry->id]]);
+            $tasks = collect($entry->tasks ?? [])->map(function ($task) {
+                $task['task'] = trim((string) (($task['task'] ?? '') ?: ($task['description'] ?? '') ?: (empty($task['pending_done']) ? ($task['pending'] ?? '') : '')));
+                $task['status'] = ($task['status'] ?? '') === 'carry' ? 'carried_over' : ($task['status'] ?? 'todo');
+                if (! in_array($task['status'], ['todo', 'in_progress', 'done', 'carried_over'], true)) {
+                    $task['status'] = 'todo';
+                }
+                $task['legacy_clock_task_id'] = (string) \Illuminate\Support\Str::uuid();
+
+                return $task;
+            })->filter(fn ($task) => $task['task'] !== '')->values()->all();
+            if (! $tasks) {
+                $tasks = app(DtrService::class)->carryForwardTasks($employee->user_id, $entry->work_date->toDateString());
+            }
+            $entry->forceFill(['time_source' => 'live', 'hr_status' => 'draft', 'hr_version' => $entry->hr_version + 1, 'tasks' => $tasks])->save();
+            $employee->forceFill(['clock_version' => (int) $employee->clock_version + 1])->save();
+            app(DtrHistory::class)->record($entry, $actor, 'dtr.legacy_clock_connected', $before);
+            app(HrAudit::class)->record($actor, 'clock.legacy_connected', $shift, ['employee_id' => $employee->id, 'version' => $employee->clock_version]);
+
+            return $shift;
+        }, 3);
+    }
+
     public function state(HrEmployee $employee): array
     {
         $now = CarbonImmutable::instance(now('UTC'));
@@ -73,6 +131,7 @@ class ClockService
         $break = $shift?->breaks->first(fn ($b) => $b->ended_at === null);
 
         return ['status' => ! $shift || $shift->ended_at ? 'off_shift' : ($break ? 'on_break' : 'working'),
+            'legacy_connected' => ! empty($shift?->schedule_snapshot['legacy_entry_id']),
             'reminder_claimed' => $shift && DB::table('hr_shift_reminders')->where('hr_shift_id', $shift->id)->exists(),
             'can_clock_in' => ! $completedToday && (! $shift || $shift->ended_at), 'completed_today' => $completedToday,
             'version' => (int) $fresh->clock_version, 'shift_id' => $shift?->id, 'work_date' => $shift?->work_date,
@@ -161,11 +220,14 @@ class ClockService
                     }
                 }
                 $entry = DtrEntry::where('user_id', $employee->user_id)->whereDate('work_date', $local->toDateString())->first()
-                    ?? new DtrEntry(['user_id' => $employee->user_id, 'work_date' => $local->toDateString()]);
+                    ?? new DtrEntry(['user_id' => $employee->user_id, 'work_date' => $local->toDateString(), 'tasks' => app(DtrService::class)->carryForwardTasks($employee->user_id, $local->toDateString())]);
                 if ($entry->exists && $entry->time_source !== 'live' && $entry->time_in) {
                     throw ValidationException::withMessages(['clock' => 'A manual time record already exists today. Ask HR to review it before starting a live shift.']);
                 }
                 abort_unless(! $entry->exists || in_array($entry->hr_status, ['draft', 'returned', 'legacy'], true), 409, 'This DTR is locked. Ask for a reviewed correction.');
+                if ($entry->time_source !== 'live' && empty($entry->tasks)) {
+                    $entry->tasks = app(DtrService::class)->carryForwardTasks($employee->user_id, $local->toDateString());
+                }
                 $entry->forceFill(['time_source' => 'live', 'hr_status' => 'draft', 'time_in' => $entry->time_in ?: $local->format('H:i'), 'time_out' => null])->save();
                 $shift = HrShift::create(['hr_employee_id' => $employee->id, 'work_date' => $local->toDateString(), 'timezone' => $setting->timezone,
                     'started_at' => $now, 'scheduled_end_at' => $finish?->utc(), 'schedule_snapshot' => [...$day, 'max_working_seconds' => self::MAX_WORKING_SECONDS], 'active_guard' => 1]);

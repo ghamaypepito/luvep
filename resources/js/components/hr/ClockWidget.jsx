@@ -157,6 +157,7 @@ function Attendance({ clock, variant, overview }) {
             {status && status !== "off_shift" && state?.max_working_seconds != null && <p className="hr-clock-paused" role="status">
                 {limitReached ? "10-hour work limit reached. Waiting for the server to confirm automatic clock-out." : "Automatic clock-out after 10 hours of work. Break time does not count toward this limit."}
             </p>}
+            {state?.legacy_connected && <p className="hr-clock-paused">Continued from your recorded legacy clock-in. Earlier break intervals were not recorded.</p>}
             {status === "on_break" && <p className="hr-clock-paused">Work time is paused.</p>}
             {(error || stale) && <div className="hr-clock-error" role="alert">
                 <span>{stale ? staleMessage : error}</span>

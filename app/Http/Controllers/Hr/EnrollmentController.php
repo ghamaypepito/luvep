@@ -92,6 +92,9 @@ class EnrollmentController extends Controller
             }
             $employee->version++;
             $employee->save();
+            if ($employee->status === 'active') {
+                app(\App\Services\Hr\ClockService::class)->connectLegacyClock($employee, $request->user());
+            }
             app(HrAudit::class)->record($request->user(), 'employee.updated', $employee, ['fields' => array_keys($fields), 'version' => $employee->version]);
 
             return $employee;

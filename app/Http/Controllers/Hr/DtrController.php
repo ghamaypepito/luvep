@@ -18,12 +18,20 @@ class DtrController extends Controller
     {
         $employee = app(HrContext::class)->subject($request);
         $filters = $request->validate(['date' => 'nullable|date_format:Y-m-d']);
-        $entries = DtrEntry::where('user_id', $employee->user_id)->when($filters['date'] ?? null, fn ($q, $date) => $q->whereDate('work_date', $date))->orderByDesc('work_date')->limit(60)->get()->map(fn ($e) => app(DtrService::class)->row($e, includeTimeline: true));
+        $entries = DtrEntry::where('user_id', $employee->user_id)->when($filters['date'] ?? null, fn ($q, $date) => $q->whereDate('work_date', $date))->orderByDesc('work_date')->limit(60)->get()->map(fn ($e) => $this->personalRow($e, $employee));
+        $recentEntries = empty($filters['date']) ? $entries : DtrEntry::where('user_id', $employee->user_id)->orderByDesc('work_date')->limit(60)->get()->map(fn ($e) => $this->personalRow($e, $employee));
         $weeks = HrWeeklySignoff::where('hr_employee_id', $employee->id)->orderByDesc('week_start')->limit(20)->get();
 
-        return Inertia::render('hr/Dtr', ['entries' => $entries, 'weeks' => $weeks, 'today' => now($employee->schedule?->timezone ?? 'UTC')->toDateString(), 'date_filter' => $filters['date'] ?? null,
+        return Inertia::render('hr/Dtr', ['entries' => $entries, 'recentEntries' => $recentEntries, 'weeks' => $weeks, 'today' => now($employee->schedule?->timezone ?? 'UTC')->toDateString(), 'date_filter' => $filters['date'] ?? null,
             'creativeRequests' => \App\Models\CreativeRequest::assignedFor($employee->user),
-            'sharedAccommodationDtr' => app(\App\Http\Controllers\AccommodationDtrTaskController::class)->panel($request)]);
+            'sharedAccommodationDtr' => null]);
+    }
+
+    private function personalRow(DtrEntry $entry, HrEmployee $employee): array
+    {
+        $row = app(DtrService::class)->row($entry, includeTimeline: true);
+
+        return [...$row, ...\App\Services\Hr\AttendanceSummary::make($entry, $employee->schedule, $row)];
     }
 
     public function store(Request $request)

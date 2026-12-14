@@ -1392,63 +1392,10 @@ class DtrController extends Controller
     /** Derive Net Hrs / Variance / Attendance + task counts for one entry. */
     private function computeRow(DtrEntry $e, ?DtrSetting $s): array
     {
-        $stdHours = $s ? (float) $s->std_hours : 8.0;
-        $breakHours = $s ? (float) $s->break_hours : 1.0;
-        $breakAfter = $s ? (float) $s->break_after : 6.0;
-        $graceMins = $s ? (int) $s->grace_mins : 10;
+        $totals = $e->time_source === 'live' ? app(\App\Services\Hr\DtrService::class)->row($e) : null;
 
-        $net = null;
-        $variance = null;
-        $attendance = null;
-
-        if ($e->time_in && $e->time_out) {
-            $inMin = $this->toMinutes($e->time_in);
-            $outMin = $this->toMinutes($e->time_out);
-            if ($outMin <= $inMin) {
-                $outMin += 24 * 60; // shift crosses midnight
-            }
-            $worked = ($outMin - $inMin) / 60.0;
-            $net = round($worked >= $breakAfter ? $worked - $breakHours : $worked, 2);
-            $variance = round($net - $stdHours, 2);
-        }
-
-        if ($e->time_source === 'live') {
-            $live = app(\App\Services\Hr\DtrService::class)->row($e);
-            $net = round($live['working_seconds'] / 3600, 2);
-            $variance = round($net - $stdHours, 2);
-        }
-
-        // Resolve the schedule for THIS date — weekends can carry different times,
-        // and a day left off the weekly schedule is a non-working day.
-        $daySched = $s ? $s->scheduleForDate($e->work_date) : ['working' => true, 'in' => null, 'out' => null];
-
-        if ($s && $s->schedule_type === 'flexi') {
-            // Flexi has no fixed clock-in — never Late. Any clock-in is fine.
-            $attendance = $e->time_in ? 'Flexi' : null;
-        } elseif (! $daySched['working']) {
-            // Day off — no schedule to be late against; leave attendance unrated.
-            $attendance = null;
-        } elseif ($e->time_in && $daySched['in']) {
-            $attendance = $this->toMinutes($e->time_in) <= ($this->toMinutes($daySched['in']) + $graceMins)
-                ? 'On Time' : 'Late';
-        }
-
-        $tasks = is_array($e->tasks) ? $e->tasks : [];
-
-        return [
-            'id' => $e->id,
-            'work_date' => optional($e->work_date)->toDateString(),
-            'day' => optional($e->work_date)->format('D'),
-            'time_in' => $e->time_in,
-            'time_out' => $e->time_out,
-            'net_hrs' => $net,
-            'variance' => $variance,
-            'attendance' => $attendance,
-            'tasks' => $tasks,
-            'remarks' => $e->remarks,
-            'tasks_count' => collect($tasks)->filter(fn ($t) => trim((string) ($t['task'] ?? '')) !== '' && ($t['status'] ?? '') !== 'todo')->count(),
-            'open_count' => collect($tasks)->filter(fn ($t) => trim((string) ($t['pending'] ?? '')) !== '' || (($t['status'] ?? '') === 'todo' && trim((string) ($t['task'] ?? '')) !== ''))->count(),
-        ];
+        return ['id' => $e->id, 'work_date' => $e->work_date?->toDateString(), 'time_in' => $e->time_in, 'time_out' => $e->time_out,
+            'tasks' => $e->tasks ?? [], 'remarks' => $e->remarks, ...\App\Services\Hr\AttendanceSummary::make($e, $s, $totals)];
     }
 
     private function toMinutes(string $hhmm): int

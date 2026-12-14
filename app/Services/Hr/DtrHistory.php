@@ -19,7 +19,7 @@ class DtrHistory
             'submitted_at' => $entry->submitted_at?->toISOString()];
     }
 
-    public function record(DtrEntry $entry, User $actor, string $action, array $before): void
+    public function record(DtrEntry $entry, ?User $actor, string $action, array $before): void
     {
         $changes = [];
         foreach ($this->snapshot($entry) as $field => $after) {
@@ -27,7 +27,7 @@ class DtrHistory
                 $changes[$field] = ['before' => $before[$field] ?? null, 'after' => $after];
             }
         }
-        HrDtrRevision::create(['dtr_entry_id' => $entry->id, 'actor_id' => $actor->id,
+        HrDtrRevision::create(['dtr_entry_id' => $entry->id, 'actor_id' => $actor?->id,
             'version' => $entry->hr_version, 'action' => $action, 'changes' => $changes, 'created_at' => now()]);
     }
 

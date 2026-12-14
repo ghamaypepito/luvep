@@ -73,7 +73,7 @@ class DtrHistoryController extends Controller
         $revisions = HrDtrRevision::with('actor:id,name')->where('dtr_entry_id', $entry->id)
             ->orderByDesc('version')->paginate(20)->through(fn ($revision) => [
                 'id' => $revision->id, 'version' => $revision->version, 'action' => $revision->action,
-                'actor' => $revision->actor?->name ?? 'Former team member',
+                'actor' => $revision->actor?->name ?? ($revision->actor_id === null ? 'System' : 'Former team member'),
                 'created_at' => $revision->created_at, 'changes' => $revision->changes,
             ]);
 
