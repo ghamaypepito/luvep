@@ -106,8 +106,14 @@ class ClockService
 
                 return $task;
             })->filter(fn ($task) => $task['task'] !== '')->values()->all();
-            if (! $tasks) {
-                $tasks = app(DtrService::class)->carryForwardTasks($employee->user_id, $entry->work_date->toDateString());
+            if (! $tasks || blank($entry->remarks)) {
+                $carry = app(DtrService::class)->carryForwardReport($employee->user_id, $entry->work_date->toDateString());
+                if (! $tasks) {
+                    $tasks = $carry['tasks'];
+                }
+                if (blank($entry->remarks)) {
+                    $entry->remarks = $carry['remarks'];
+                }
             }
             $entry->forceFill(['time_source' => 'live', 'hr_status' => 'draft', 'hr_version' => $entry->hr_version + 1, 'tasks' => $tasks])->save();
             $employee->forceFill(['clock_version' => (int) $employee->clock_version + 1])->save();
@@ -220,13 +226,19 @@ class ClockService
                     }
                 }
                 $entry = DtrEntry::where('user_id', $employee->user_id)->whereDate('work_date', $local->toDateString())->first()
-                    ?? new DtrEntry(['user_id' => $employee->user_id, 'work_date' => $local->toDateString(), 'tasks' => app(DtrService::class)->carryForwardTasks($employee->user_id, $local->toDateString())]);
+                    ?? new DtrEntry(['user_id' => $employee->user_id, 'work_date' => $local->toDateString()]);
                 if ($entry->exists && $entry->time_source !== 'live' && $entry->time_in) {
                     throw ValidationException::withMessages(['clock' => 'A manual time record already exists today. Ask HR to review it before starting a live shift.']);
                 }
                 abort_unless(! $entry->exists || in_array($entry->hr_status, ['draft', 'returned', 'legacy'], true), 409, 'This DTR is locked. Ask for a reviewed correction.');
-                if ($entry->time_source !== 'live' && empty($entry->tasks)) {
-                    $entry->tasks = app(DtrService::class)->carryForwardTasks($employee->user_id, $local->toDateString());
+                if ($entry->time_source !== 'live') {
+                    $carry = app(DtrService::class)->carryForwardReport($employee->user_id, $local->toDateString());
+                    if (empty($entry->tasks)) {
+                        $entry->tasks = $carry['tasks'];
+                    }
+                    if (blank($entry->remarks)) {
+                        $entry->remarks = $carry['remarks'];
+                    }
                 }
                 $entry->forceFill(['time_source' => 'live', 'hr_status' => 'draft', 'time_in' => $entry->time_in ?: $local->format('H:i'), 'time_out' => null])->save();
                 $shift = HrShift::create(['hr_employee_id' => $employee->id, 'work_date' => $local->toDateString(), 'timezone' => $setting->timezone,

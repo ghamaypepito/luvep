@@ -449,10 +449,16 @@ class DtrService
     /** Seed only the next actual attendance record; never write or combine past records. */
     public function carryForwardTasks(int $userId, string $date): array
     {
+        return $this->carryForwardReport($userId, $date)['tasks'];
+    }
+
+    /** Seed the next workday from the latest personal record, including an intentionally cleared note. */
+    public function carryForwardReport(int $userId, string $date): array
+    {
         Validator::make(['date' => $date], ['date' => ['required', 'date_format:Y-m-d']])->validate();
         $previous = DtrEntry::where('user_id', $userId)->whereDate('work_date', '<', $date)->orderByDesc('work_date')->orderByDesc('id')->first();
         if (! $previous) {
-            return [];
+            return ['tasks' => [], 'remarks' => null];
         }
         $tasks = [];
         foreach ($previous->tasks ?? [] as $task) {
@@ -476,7 +482,7 @@ class DtrService
                 'start' => '', 'end' => '', 'seconds' => 0, 'origin_date' => $origin, 'subtasks' => $unfinishedChildren];
         }
 
-        return $tasks;
+        return ['tasks' => $tasks, 'remarks' => $previous->remarks];
     }
 
     private function taskContent(array $task): array
