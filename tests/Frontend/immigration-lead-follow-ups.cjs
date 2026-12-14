@@ -31,6 +31,7 @@ async function main() {
             return {
                 data, setData: (key, value) => set({ ...data, [key]: value }),
                 post: (url, options) => { request = { url, data }; options.onSuccess(); },
+                patch: (url, options) => { request = { url, data }; options.onSuccess(); },
                 reset: () => set(defaults), errors: {}, processing: false,
             };
         },
@@ -54,6 +55,28 @@ async function main() {
         data: { day: '4', channel: 'whatsapp', activity: 'follow_up', date: '2026-12-07', details: '' },
     });
     assert.equal(document.querySelector('[name="day"]').value, '');
+
+    let closed = false;
+    await act(async () => root.render(React.createElement(form, {
+        key: 'existing-note', leadId: 42, noteId: 7,
+        options: { days: [1, 4, 7], channels: { whatsapp: 'WhatsApp' }, activities: { response: 'Response received' }, today: '2026-12-07' },
+        onClose: () => { closed = true; },
+    })));
+    assert.equal(document.querySelector('[name="date"]').value, '');
+    assert.equal(document.querySelector('[name="details"]'), null);
+    for (const [name, value] of Object.entries({ day: '7', channel: 'whatsapp', activity: 'response', date: '2026-12-06' })) {
+        await act(async () => {
+            const field = document.querySelector(`[name="${name}"]`);
+            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, value);
+            field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+        });
+    }
+    await act(async () => document.querySelector('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+    assert.deepEqual(request, {
+        url: '/portal/immigration/leads/42/notes/7/follow-up',
+        data: { day: '7', channel: 'whatsapp', activity: 'response', date: '2026-12-06', details: '' },
+    });
+    assert.equal(closed, true);
 
     const report = component('LeadFollowUpReport', { Link: 'a' });
     await act(async () => root.render(React.createElement(report, {

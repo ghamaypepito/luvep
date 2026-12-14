@@ -21,7 +21,7 @@ export default function LeadFollowUpReport({ report }) {
                     </div>
                 ))}
             </dl>
-            {report.entries.length === 0 ? <p className="text-sm text-gray-600">No follow-up activity recorded for this period.</p> : (
+            {report.entries.length === 0 ? <p className="text-sm text-gray-600">No follow-up activity recorded for this period. Open a lead to record an activity or add one of your existing notes to this report.</p> : (
                 <div className="overflow-x-auto">
                     <table className="w-full text-left text-sm">
                         <thead className="border-b border-gray-200 text-gray-600">

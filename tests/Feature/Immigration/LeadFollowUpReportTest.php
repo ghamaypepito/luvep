@@ -88,4 +88,39 @@ class LeadFollowUpReportTest extends TestCase
             ->assertSessionHasErrors(['day', 'activity', 'date', 'channel']);
         $this->assertSame(0, LeadNote::count());
     }
+
+    public function test_staff_can_classify_their_existing_notes_using_the_original_activity_date(): void
+    {
+        $this->withoutVite();
+        $this->travelTo(Carbon::parse('2026-12-14T11:05:00Z')); // 15 December in Auckland.
+        $manager = User::factory()->create(['role' => User::ROLE_IMMIGRATION_MANAGER]);
+        $coworker = User::factory()->create(['role' => User::ROLE_IMMIGRATION_MANAGER]);
+        $lead = Lead::create(['first_name' => 'Reported', 'last_name' => 'Fixture', 'status' => 'Contacted']);
+        $other = Lead::create(['first_name' => 'Different', 'last_name' => 'Fixture']);
+        $profile = "/portal/immigration/leads/{$lead->id}";
+        $report = '/portal/immigration/reports?preset=custom&from=2026-12-14&to=2026-12-14';
+        $this->actingAs($manager)->from($profile)->post($profile.'/notes', ['body' => 'Followed up by phone and sent the requested details.'])
+            ->assertRedirect($profile)->assertSessionHasNoErrors();
+        $note = $lead->notes()->sole();
+        $url = $profile."/notes/{$note->id}/follow-up";
+        $base = ['date' => '2026-12-14', 'channel' => 'phone', 'day' => '4'];
+
+        $this->get($report)->assertOk()->assertInertia(fn (Assert $page) => $page->has('leadFollowUps.entries', 0)->etc());
+        $this->actingAs($coworker)->patch($url, $base + ['activity' => 'response'])->assertForbidden();
+        $this->actingAs($manager)->patch("/portal/immigration/leads/{$other->id}/notes/{$note->id}/follow-up", $base + ['activity' => 'response'])->assertNotFound();
+        $this->patch($url, ['date' => '2026-12-16'] + $base + ['activity' => 'follow_up'])->assertSessionHasErrors('date');
+
+        $this->from($profile)->patch($url, $base + ['activity' => 'follow_up'])->assertRedirect($profile)->assertSessionHasNoErrors();
+        $this->patch($url, $base + ['activity' => 'follow_up'])->assertSessionHasNoErrors();
+        $this->patch($url, $base + ['activity' => 'response'])->assertSessionHasErrors('activity');
+        $this->assertSame(1, $lead->notes()->count());
+        $this->assertSame($note->body, $note->fresh()->body);
+
+        $this->from($profile)->get($report)->assertOk()->assertInertia(fn (Assert $page) => $page
+            ->where('leadFollowUps.leadsContacted', 1)->where('leadFollowUps.followUpsMade', 1)
+            ->where('leadFollowUps.responsesReceived', 0)->has('leadFollowUps.entries', 1)
+            ->where('leadFollowUps.entries.0.id', $note->id)->where('leadFollowUps.entries.0.date', '2026-12-14')->etc());
+        $this->get('/portal/immigration/reports?preset=today')->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('leadFollowUps.entries', 0)->etc());
+    }
 }

@@ -1417,6 +1417,8 @@ class LeadController extends Controller
                 'user_id' => $n->user_id,
                 'pinned' => $n->pinned,
                 'kind' => $n->kind ?: 'general',
+                ...($portalBase === '/portal/immigration' && $canDiscussLead
+                    ? ['follow_up_activity' => $n->follow_up_activity] : []),
                 'pre_screened_by' => $n->pre_screened_by,
                 'pre_screen_mode' => $n->pre_screen_mode,
                 'pre_screen_date' => $n->pre_screen_date,
