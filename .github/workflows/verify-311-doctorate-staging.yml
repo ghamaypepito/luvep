@@ -7,12 +7,16 @@ permissions:
   actions: read
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-22.04]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 18
     env:
       STAGING_SSH_USER: ${{ secrets.VPS_USER }}
       STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
-      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}${{ strategy.job-index }}
     steps:
       - uses: actions/checkout@v4
       - name: Install browser runner and Chromium
@@ -59,7 +63,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: PR-311-doctorate-staging-screenshots
+          name: PR-311-doctorate-staging-screenshots-${{ matrix.runner }}
           path: proof/*.png
           if-no-files-found: ignore
           retention-days: 14
