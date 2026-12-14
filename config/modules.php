@@ -35,6 +35,10 @@ return [
     |
     */
     'restricted' => [
+        'finance_invoice_draft_removal' => [
+            'label' => 'Finance invoice draft removal',
+            'description' => 'Delete individual unsent case invoice drafts from Finance. Requires Finance access.',
+        ],
         'case_name_correction' => [
             'label' => 'Name Correction — Immigration',
             'description' => 'Allow an individually authorized Immigration manager to correct applicant and dependant names. No case archiving, role changes or other Admin access.',

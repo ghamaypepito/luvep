@@ -3,6 +3,7 @@
 namespace Tests\Feature\Immigration;
 
 use App\Mail\ReviewedCaseInvoiceMail;
+use App\Models\ActivityLog;
 use App\Models\CaseInvoiceDraft;
 use App\Models\Lead;
 use App\Models\LeadDocument;
@@ -118,6 +119,61 @@ class CaseInvoiceDraftTest extends TestCase
             ->postJson($draftUrl.'/send', ['review' => $review['review']])->assertUnprocessable();
         $this->assertDatabaseCount('lead_documents', 0);
         Mail::assertNothingOutgoing();
+    }
+
+    public function test_finance_draft_removal_requires_a_separate_grant_and_only_removes_the_selected_revision(): void
+    {
+        $this->withoutVite();
+        Mail::fake();
+        $finance = User::factory()->create(['role' => 'finance']);
+        $this->actingAs($finance);
+        $lead = Lead::create(['first_name' => 'Test', 'last_name' => 'Client', 'is_immigration_case' => true]);
+        $other = Lead::create(['first_name' => 'Other', 'last_name' => 'Case', 'is_immigration_case' => true]);
+        $draft = $this->postJson("/admin/leads/{$lead->id}/invoice/generate", $this->invoiceData())->assertOk()->json();
+        $otherDraft = $this->postJson("/admin/leads/{$lead->id}/invoice/generate", [
+            ...$this->invoiceData(), 'invoice_number' => 'INV-901',
+        ])->assertOk()->json();
+        $key = $draft['draft_key'];
+        $url = "/portal/finance/invoice/drafts/{$lead->id}/{$key}";
+        $revision = ['revision' => $draft['revision']];
+
+        $this->get('/portal/finance/invoice')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('financeWorkspace', true)->where('canDeleteInvoiceDrafts', false));
+        $this->deleteJson($url, $revision)->assertForbidden();
+
+        $finance->update(['module_permissions' => ['finance_invoice_draft_removal']]);
+        $this->get('/portal/finance/invoice')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('canDeleteInvoiceDrafts', true)->has('drafts', 2));
+        $this->deleteJson("/portal/finance/invoice/drafts/{$other->id}/{$key}", $revision)->assertNotFound();
+        $this->deleteJson($url, ['revision' => (string) Str::uuid()])->assertUnprocessable();
+        $this->assertDatabaseCount('case_invoice_drafts', 2);
+
+        $this->from('/portal/finance/invoice')->delete($url, $revision)->assertRedirect('/portal/finance/invoice');
+        $this->assertDatabaseMissing('case_invoice_drafts', ['draft_key' => $key]);
+        $this->assertDatabaseHas('case_invoice_drafts', ['draft_key' => $otherDraft['draft_key']]);
+        $this->deleteJson($url, $revision)->assertNotFound();
+        $this->assertDatabaseCount('finance_receivables', 0);
+        $this->assertDatabaseCount('lead_documents', 0);
+        $log = ActivityLog::where('action', 'finance.invoice_draft_deleted')->sole();
+        $this->assertSame($finance->id, $log->user_id);
+        $this->assertSame('INV-900', $log->properties['invoice_number']);
+        Mail::assertNothingOutgoing();
+    }
+
+    public function test_finance_draft_removal_protects_sent_invoices_even_for_an_admin_with_the_grant(): void
+    {
+        $this->actingAs(User::factory()->create([
+            'role' => 'admin', 'module_permissions' => ['finance_invoice_draft_removal'],
+        ]));
+        $lead = Lead::create(['first_name' => 'Test', 'last_name' => 'Client', 'is_immigration_case' => true]);
+        $draft = $this->postJson("/admin/leads/{$lead->id}/invoice/generate", $this->invoiceData())->assertOk()->json();
+        CaseInvoiceDraft::where('draft_key', $draft['draft_key'])->update(['sent_at' => now()]);
+
+        $this->deleteJson("/portal/finance/invoice/drafts/{$lead->id}/{$draft['draft_key']}", [
+            'revision' => $draft['revision'],
+        ])->assertUnprocessable()->assertJsonValidationErrors('draft');
+        $this->assertDatabaseHas('case_invoice_drafts', ['draft_key' => $draft['draft_key']]);
+        $this->assertDatabaseMissing('activity_logs', ['action' => 'finance.invoice_draft_deleted']);
     }
 
     private function invoiceData(): array
