@@ -52,7 +52,7 @@ try {
         await addTask(review, fixture.today);
         await addTask(upcoming, fixture.tomorrow);
         await addTask(done, fixture.today);
-        await list.getByRole('checkbox', { name: 'Complete ' + done }).check();
+        await list.getByRole('checkbox', { name: 'Complete ' + done }).click();
         await expect(list.getByRole('checkbox', { name: 'Reopen ' + done })).toBeChecked();
 
         step = 'confirm an unfinished task carries into Today once and retains yesterday’s deadline';
