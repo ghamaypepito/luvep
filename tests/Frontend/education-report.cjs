@@ -57,6 +57,7 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
                 2025: { months: [2, ...Array(11).fill(0)], started: 2, enrolled: 2, missing_school: 1 },
                 2026: { months: [1, 2, ...Array(10).fill(0)], started: 3, enrolled: 2, missing_school: 0 },
                 2027: { months: [4, ...Array(11).fill(0)], started: 4, enrolled: 4, missing_school: 0 },
+                2028: { months: Array(12).fill(0), started: 0, enrolled: 0, missing_school: 0 },
             },
             schools: [{ name: 'Example Polytechnic', enrolled: { 2025: 1, 2026: 2 } }, { name: 'New School', enrolled: { 2027: 4 } }],
             unscheduled: { started: 1, enrolled: 2 },
@@ -102,13 +103,27 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
     });
     const intakeCount = label => document.querySelector(`[aria-label="${label}"] [aria-live]`).textContent.trim();
     const totals = label => [...document.querySelectorAll(`[aria-label="${label}"] dd`)].map(node => node.textContent);
+    const monthlyCounts = year => {
+        const months = document.querySelector(`[aria-label="Monthly course starts for ${year}"]`);
+        assert.ok(months, `Shows the monthly figures for ${year}`);
+        assert.deepEqual([...months.querySelectorAll('dt')].map(node => node.textContent), [
+            'January', 'February', 'March', 'April', 'May', 'June',
+            'July', 'August', 'September', 'October', 'November', 'December',
+        ]);
+        const values = [...months.querySelectorAll('dd')].map(node => Number(node.textContent));
+        assert.equal(values.reduce((sum, count) => sum + count, 0), Number(totals('Annual course starts')[0]));
+        return values;
+    };
     assert.equal(intakeSelect('Course start year').value, '2026');
-    assert.equal(intakeCount('Started Course counts'), 'February 2026 2');
+    assert.equal(document.querySelectorAll('[aria-label="Started Course counts"] select').length, 1);
+    assert.deepEqual(monthlyCounts(2026), [1, 2, ...Array(10).fill(0)]);
     assert.deepEqual(totals('Annual course starts'), ['3', '2']);
     await choose('Course start year', '2027');
-    await choose('Intake month', '0');
-    assert.equal(intakeCount('Started Course counts'), 'January 2027 4');
+    assert.deepEqual(monthlyCounts(2027), [4, ...Array(11).fill(0)]);
     assert.deepEqual(totals('Annual course starts'), ['4', '3']);
+    await choose('Course start year', '2028');
+    assert.deepEqual(monthlyCounts(2028), Array(12).fill(0));
+    assert.deepEqual(totals('Annual course starts'), ['0', '4']);
     assert.equal(intakeSelect('Enrolment year').value, '2026', 'The two year selectors are independent');
     await choose('School', 'school:Example Polytechnic');
     assert.equal(intakeCount('Enrolment counts'), 'Example Polytechnic · 2026 2');

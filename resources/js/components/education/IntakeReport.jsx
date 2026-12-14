@@ -45,12 +45,10 @@ export default function IntakeReport({ data }) {
 function IntakeFilters({ data }) {
     const [selectedStartYear, setStartYear] = useState(null);
     const [selectedEnrolmentYear, setEnrolmentYear] = useState(null);
-    const [selectedMonth, setMonth] = useState(null);
     const [school, setSchool] = useState("");
     const years = Object.keys(data.years).sort((a, b) => Number(b) - Number(a));
     const startYear = data.years[selectedStartYear] ? selectedStartYear : String(data.current_year);
     const enrolmentYear = data.years[selectedEnrolmentYear] ? selectedEnrolmentYear : String(data.current_year);
-    const month = selectedMonth ?? String(data.current_month - 1);
     const starts = data.years[startYear];
     const enrolments = data.years[enrolmentYear];
     const schools = data.schools.filter(option => option.enrolled[enrolmentYear] !== undefined);
@@ -69,16 +67,20 @@ function IntakeFilters({ data }) {
             <div className="grid items-start gap-4 lg:grid-cols-2">
                 <section aria-label="Started Course counts" className={cardClass}>
                     <h3 className="text-sm font-semibold text-gray-900">Started Course</h3>
-                    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-2">
+                    <div className="max-w-xs">
                         <Filter label="Course start year" value={startYear} onChange={setStartYear}>{yearOptions}</Filter>
-                        <Filter label="Intake month" value={month} onChange={setMonth}>
-                            {MONTHS.map((name, index) => <option key={name} value={index}>{name}</option>)}
-                        </Filter>
                     </div>
-                    <p aria-live="polite" className="text-sm text-gray-700">
-                        {MONTHS[Number(month)]} {startYear} <strong className="ml-1 tabular-nums text-gray-900">{starts.months[Number(month)]}</strong>
-                    </p>
-                    <AnnualTotals year={startYear} years={years} values={data.years} metric="started" label="Annual course starts" />
+                    <div aria-live="polite" className="space-y-3">
+                        <dl aria-label={`Monthly course starts for ${startYear}`} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                            {MONTHS.map((month, index) => (
+                                <div key={month} className="flex items-baseline justify-between gap-2 rounded-md bg-gray-50 px-2.5 py-2 text-sm">
+                                    <dt className="text-gray-700">{month}</dt>
+                                    <dd className="font-semibold tabular-nums text-gray-900">{starts.months[index]}</dd>
+                                </div>
+                            ))}
+                        </dl>
+                        <AnnualTotals year={startYear} years={years} values={data.years} metric="started" label="Annual course starts" />
+                    </div>
                 </section>
                 <section aria-label="Enrolment counts" className={cardClass}>
                     <h3 className="text-sm font-semibold text-gray-900">Enrolments by school</h3>
