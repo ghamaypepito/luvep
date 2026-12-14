@@ -41,6 +41,45 @@ class HrClockTest extends TestCase
         return app(ClockService::class)->transition($e, $action, $id ?? (string) Str::uuid(), $version);
     }
 
+    public function test_new_day_carries_personal_notes_with_open_work_without_repeating_or_restoring_cleared_notes(): void
+    {
+        config(['hr.enabled' => true]);
+        $employee = $this->employee();
+        $previous = \App\Models\DtrEntry::create(['user_id' => $employee->user_id, 'work_date' => '2026-12-11', 'remarks' => "Call client\nAwaiting documents", 'tasks' => [['task' => 'Follow up', 'status' => 'todo', 'subtasks' => [['title' => 'Call', 'completed' => false]]]]]);
+        $other = $this->employee();
+        \App\Models\DtrEntry::create(['user_id' => $other->user_id, 'work_date' => '2026-12-13', 'remarks' => 'Private other employee notes']);
+        $this->at('2026-12-14 00:00');
+        $requestId = (string) Str::uuid();
+        $this->act($employee, 'clock_in', 0, $requestId);
+        $today = \App\Models\DtrEntry::where('user_id', $employee->user_id)->whereDate('work_date', '2026-12-14')->firstOrFail();
+        $this->assertSame("Call client\nAwaiting documents", $today->remarks);
+        $this->assertSame('Follow up', $today->tasks[0]['task']);
+        $this->assertSame([['title' => 'Call', 'completed' => false]], $today->tasks[0]['subtasks']);
+        $today->update(['remarks' => '']);
+        $this->act($employee, 'clock_in', 0, $requestId);
+        $this->assertSame('', $today->fresh()->remarks);
+        $this->at('2026-12-14 01:00');
+        $this->act($employee, 'clock_out', 1);
+        $this->at('2026-12-15 00:00');
+        $this->act($employee, 'clock_in', 2);
+        $this->assertSame('', \App\Models\DtrEntry::where('user_id', $employee->user_id)->whereDate('work_date', '2026-12-15')->value('remarks'));
+        $this->assertSame("Call client\nAwaiting documents", $previous->fresh()->remarks);
+    }
+
+    public function test_promoting_untimed_legacy_day_seeds_blank_notes_but_preserves_existing_notes_and_tasks(): void
+    {
+        config(['hr.enabled' => true]);
+        $this->at('2026-12-14 00:00');
+        foreach (['', 'Today notes'] as $notes) {
+            $employee = $this->employee();
+            \App\Models\DtrEntry::create(['user_id' => $employee->user_id, 'work_date' => '2026-12-11', 'remarks' => 'Previous notes']);
+            $today = \App\Models\DtrEntry::create(['user_id' => $employee->user_id, 'work_date' => '2026-12-14', 'remarks' => $notes, 'tasks' => [['task' => 'Already planned', 'status' => 'todo']]]);
+            $this->act($employee, 'clock_in', 0);
+            $this->assertSame($notes ?: 'Previous notes', $today->fresh()->remarks);
+            $this->assertSame('Already planned', $today->fresh()->tasks[0]['task']);
+        }
+    }
+
     public function test_actual_break_pauses_work_and_resumes_only_after_return(): void
     {
         $e = $this->employee();

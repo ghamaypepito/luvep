@@ -129,4 +129,15 @@ class HrLegacyTransitionTest extends TestCase
         $this->assertCount(1, $entry->fresh()->tasks);
         $this->assertSame('todo', $previous->fresh()->tasks[0]['status']);
     }
+
+    public function test_connecting_legacy_clock_carries_notes_even_when_today_already_has_tasks(): void
+    {
+        [$employee, $entry] = $this->fixture();
+        $entry->update(['remarks' => null]);
+        $previous = DtrEntry::create(['user_id' => $employee->user_id, 'work_date' => '2026-12-11', 'remarks' => 'Continue these notes']);
+        app(ClockService::class)->connectLegacyClock($employee);
+        $this->assertSame('Continue these notes', $entry->fresh()->remarks);
+        $this->assertSame('Existing work', $entry->fresh()->tasks[0]['task']);
+        $this->assertSame('Continue these notes', $previous->fresh()->remarks);
+    }
 }
