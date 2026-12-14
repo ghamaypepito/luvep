@@ -1,0 +1,51 @@
+name: Verify Immigration follow-up notes in an isolated browser
+on:
+  push:
+    branches: [codex/verify-9sq3nh-report]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP_ENV: local
+      APP_URL: http://127.0.0.1:8000
+      DB_CONNECTION: sqlite
+      SESSION_DRIVER: file
+      CACHE_STORE: array
+      QUEUE_CONNECTION: sync
+      MAIL_MAILER: log
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Verify the follow-up routes and New Zealand reporting period
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          APP_ENV=testing DB_DATABASE=:memory: php artisan test tests/Feature/Immigration/LeadFollowUpReportTest.php
+      - name: Verify Internal Notes and the report as an Immigration Manager
+        run: |
+          set -euo pipefail
+          umask 077
+          export DB_DATABASE="$RUNNER_TEMP/follow-ups.sqlite"
+          touch "$DB_DATABASE"
+          php artisan migrate --force
+          php .github/staging-tests/9sq3nh-fixture.php > "$RUNNER_TEMP/follow-ups.json"
+          php artisan serve --host=127.0.0.1 --port=8000 > "$RUNNER_TEMP/follow-ups-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:8000/login -o /dev/null
+          node .github/staging-tests/9sq3nh-browser.mjs "$RUNNER_TEMP/follow-ups.json"
