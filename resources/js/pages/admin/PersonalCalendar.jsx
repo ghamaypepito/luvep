@@ -96,8 +96,7 @@ export default function PersonalCalendar({ month, today, day: openedDay, tasks, 
     return (
         <main className="mx-auto max-w-7xl p-4 sm:p-6">
             <Head title="My Task Calendar" />
-            <h1 className="text-2xl font-semibold text-gray-900">My Task Calendar</h1>
-            <div className="mt-5 grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                 <section aria-label="Calendar" className="rounded-2xl border border-gray-200 bg-white p-3 sm:p-5">
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                         <h2 className="font-semibold">{dateLabel(first, { month: "long", year: "numeric" })}</h2>
