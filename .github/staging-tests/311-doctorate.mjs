@@ -89,9 +89,11 @@ try {
     assert.equal(saved.category, 'doctorate');
     assert.equal(Number(saved.level), 10);
     assert.equal(saved.status, 'published');
-    await field(page, '10').filter({ has: page.locator('option[value="all"]') }).selectOption('10');
+    check = 'apply the Category and Level filters on the staff programme list';
+    await page.locator('select').filter({ has: page.locator('option').filter({ hasText: /^Level: All$/ }) }).selectOption('10');
     await field(page, 'doctorate').selectOption('doctorate');
     await expect(published).toBeVisible();
+    check = 'capture the published staff row and reopen the saved Doctorate';
     await page.screenshot({path: 'proof/02-staff-list-published-doctorate.png', animations: 'disabled'});
     await reopen(published);
     await expect(titleInput(edit)).toHaveValue(fixture.revised);
@@ -125,7 +127,7 @@ try {
     console.log('PASS: Created and edited a Level 10 Doctorate as Education staff; reloaded and verified the same published record and staff filters; confirmed absence from the signed-out catalogue and 404 for the direct overview, while an existing public Masters overview returned 200.');
 } catch (error) {
     console.error('Staging failed while trying to ' + check + ' (' + error.name + ').');
-    if (error.matcherResult) console.error(String(error.message).split('\n').slice(0, 12).join('\n'));
+    console.error(String(error.message).split('\n').slice(0, 8).join('\n'));
     process.exitCode = 1;
 } finally {
     await browser.close();
