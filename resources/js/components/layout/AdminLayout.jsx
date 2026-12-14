@@ -132,6 +132,7 @@ const ADMIN_NAV = [
     },
     { name: "User Management", href: "/admin/users", icon: <UserCog size={20} /> },
     { name: "All Tasks", href: "/admin/tasks", icon: <CheckSquare size={20} /> },
+    { name: "My Task Calendar", href: "/admin/my-task-calendar", icon: <CalendarDays size={20} /> },
     { name: "Activity Log", href: "/admin/activity-logs", icon: <History size={20} /> },
 ];
 
