@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\School;
 use App\Models\SchoolWorkspaceRecord;
+use App\Services\SchoolWorkspaceData;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -19,10 +20,10 @@ class SchoolController extends Controller
 {
     public function index(Request $request)
     {
-        // Full rows so the inline Edit modal can prefill every field. The model
-        // hides agreement_path; the agreement file itself only reaches admins
-        // through the gated download route.
         $schools = School::orderBy('name')->get();
+        if (self::canViewAgreement($request)) {
+            $schools->makeVisible('agreement_name');
+        }
         // Pick the Inertia page name by URL prefix so the education
         // portal gets EducationLayout chrome while admins still get
         // AdminLayout — same controller, same data, two wrappers.
@@ -38,41 +39,50 @@ class SchoolController extends Controller
     }
 
     /**
-     * School profile — the full record (contact + portal details) on its own
-     * page. The agreement file is admin-only: staff see the profile, but the
-     * download link only appears (and only works) for admins.
+     * Both portals use the same workspace and school information.
      */
     public function show(Request $request, $id)
     {
         $school = School::findOrFail($id);
         $isEducation = $request->is('portal/education/*');
         $page = $isEducation ? 'portal/education/SchoolProfile' : 'admin/SchoolProfile';
-        $canViewAgreement = (bool) optional($request->user())->isAtLeast('admin');
+        $canViewAgreement = self::canViewAgreement($request);
+        $hasAgreement = $canViewAgreement && filled($school->agreement_path);
+        if ($hasAgreement) {
+            $school->makeVisible('agreement_name');
+        }
+        $portalBase = $isEducation ? '/portal/education' : '/admin';
 
         return inertia($page, [
-            'school' => $school->makeVisible('portal_password'),
-            'portalBase' => $isEducation ? '/portal/education' : '/admin',
-            'hasAgreement' => (bool) $school->agreement_path,
+            'school' => $school,
+            'portalBase' => $portalBase,
+            'hasAgreement' => $hasAgreement,
             'canViewAgreement' => $canViewAgreement,
-            'workspace' => $isEducation && $request->user()?->is_active
-                && ($request->user()->isAdmin() || $request->user()->role === 'education')
-                && ! $request->attributes->has('user_view_actor')
-                && \App\Models\SchoolWorkspaceRecord::available()
-                    ? \App\Services\SchoolWorkspaceData::forSchool($request, $school) : null,
-            // Agreement always downloads through the admin route (admin-gated).
-            'agreementUrl' => $school->agreement_path ? "/admin/schools/{$school->id}/agreement" : null,
+            'workspace' => SchoolWorkspaceController::canManage($request) && SchoolWorkspaceRecord::available()
+                ? SchoolWorkspaceData::forSchool($request, $school) : null,
+            'agreementUrl' => $hasAgreement ? "{$portalBase}/schools/{$school->id}/agreement" : null,
         ]);
     }
 
-    /** Stream the agreement file — admin/super-admin only. */
+    private static function canViewAgreement(Request $request): bool
+    {
+        return SchoolWorkspaceController::canManage($request)
+            && $request->user()->school_agreement_access
+            && in_array(strtolower($request->user()->email), config('modules.school_agreement_accounts', []), true);
+    }
+
+    /** Stream the school agreement to an explicitly authorized account. */
     public function downloadAgreement(Request $request, $id)
     {
-        abort_unless(optional($request->user())->isAtLeast('admin'), 403);
+        abort_unless(self::canViewAgreement($request), 403);
 
         $school = School::findOrFail($id);
         abort_if(! $school->agreement_path || ! Storage::disk('local')->exists($school->agreement_path), 404, 'No agreement on file.');
 
-        return Storage::disk('local')->download($school->agreement_path, $school->agreement_name ?: 'agreement');
+        return Storage::disk('local')->download($school->agreement_path, $school->agreement_name ?: 'agreement', [
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ])->setPrivate();
     }
 
     public function store(Request $request)
@@ -164,7 +174,7 @@ class SchoolController extends Controller
     }
 
     /**
-     * Store a newly uploaded agreement (private disk, admin-only download) and
+     * Store a newly uploaded agreement (private disk, restricted download) and
      * fold its path/name into the write payload. When no file is sent, the
      * existing agreement is left untouched.
      */
@@ -229,7 +239,7 @@ class SchoolController extends Controller
             'portal_username' => 'nullable|string|max:191',
             'portal_password' => 'nullable|string|max:191',
             'portal_link' => 'nullable|string|max:2000',
-            // Agreement — an uploaded file, admin-access only
+            // Agreement — an uploaded file with restricted viewing
             'agreement_file' => 'nullable|file|mimes:pdf,doc,docx,jpg,jpeg,png|max:10240',
         ]);
     }

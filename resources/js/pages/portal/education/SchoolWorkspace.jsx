@@ -6,7 +6,7 @@ const tabs = { enrolment: 'Student Enrolments', communication: 'Communications',
 const labelClass = 'block text-xs font-semibold text-gray-600';
 const inputClass = 'mt-1 w-full rounded-lg border border-gray-300 p-2 text-sm';
 const name = student => [student?.first_name, student?.middle_name, student?.last_name, student?.suffix].filter(Boolean).join(' ') || 'Unavailable student';
-export default function SchoolWorkspace({ school, records = [], schoolNotes = [], programs = [], students = [], studentAssociations = [], emailContacts = [], staff = [], statuses = {}, today, initialSection = 'enrolment' }) {
+export default function SchoolWorkspace({ school, records = [], schoolNotes = [], programs = [], students = [], studentAssociations = [], emailContacts = [], staff = [], statuses = {}, today, initialSection = 'enrolment', portalBase = '/portal/education' }) {
     const [tab, setTab] = useState(initialSection);
     const [editing, setEditing] = useState(null);
     const [composing, setComposing] = useState(false);
@@ -86,8 +86,8 @@ export default function SchoolWorkspace({ school, records = [], schoolNotes = []
     const errorList = [...Object.entries(errors).map(([key, value]) => `${key}: ${value}`), ...(failure ? [failure] : [])];
     return <main className="mx-auto max-w-6xl space-y-5 p-5">
         <Head title={`${school.name} — School dashboard`} />
-        <Link className="text-blue-700 underline" href={`${base}/profile#school-information`}>School information</Link>{' · '}
-        <Link className="text-blue-700 underline" href="/portal/education/schools">All schools</Link>
+        <Link className="text-blue-700 underline" href={`${portalBase}/schools/${school.id}/profile#school-information`}>School information</Link>{' · '}
+        <Link className="text-blue-700 underline" href={`${portalBase}/schools`}>All schools</Link>
         <h1 className="text-2xl font-bold">{school.name}</h1>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{stats.map(([label, count]) => <div key={label} className="rounded-xl border bg-white p-4"><div className="text-2xl font-bold">{count}</div><div>{label}</div></div>)}</div>
         <div className="grid gap-4 md:grid-cols-3">
@@ -98,7 +98,7 @@ export default function SchoolWorkspace({ school, records = [], schoolNotes = []
         </div>
         <SchoolNotes key={school.id} notes={schoolNotes} url={`${base}/management-notes`} />
         <nav className="flex flex-wrap gap-2" aria-label="School sections">{Object.entries(tabs).map(([key, label]) => <button key={key} aria-pressed={key === tab} onClick={() => changeTab(key)} className={`rounded-lg border p-3 ${tab === key ? 'bg-emerald-800 text-white' : 'bg-white'}`}>{label}</button>)}</nav>
-        {tab === 'course' && <p className="text-sm">Course names, levels, durations, tuition, entry requirements and catalogue status use existing <Link className="text-blue-700 underline" href="/portal/education/programs">Programs management</Link>. Add/edit courses there; use Archive rather than Delete to retain history. School-specific application fees, status and private brochures are below.</p>}
+        {tab === 'course' && <p className="text-sm">Course names, levels, durations, tuition, entry requirements and catalogue status use existing <Link className="text-blue-700 underline" href={`${portalBase}/programs`}>Programs management</Link>. Add/edit courses there; use Archive rather than Delete to retain history. School-specific application fees, status and private brochures are below.</p>}
         {tab === 'enrolment' && <p className="text-sm">Student profile links appear automatically for review. Totals include confirmed school enrolment records only; a study plan or overall Education stage does not confirm a programme or its dates.</p>}
         {tab === 'intake' && <p className="text-sm">Intake periods come from Programs. The upcoming count uses confirmed dates.</p>}
         <div className="flex flex-wrap gap-3">
