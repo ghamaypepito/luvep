@@ -1283,6 +1283,10 @@ class ImmigrationController extends Controller
                 'suggestions' => $suggestions,
                 'proofs' => $proofs,
                 'drafts' => $drafts,
+                'financeWorkspace' => $page === 'portal/finance/Invoice',
+                'canDeleteInvoiceDrafts' => $page === 'portal/finance/Invoice'
+                    && auth()->user()->is_active
+                    && auth()->user()->canSeeModule('finance_invoice_draft_removal'),
                 'nextNumber' => app(\App\Services\Immigration\InvoiceGenerator::class)->nextInvoiceNumber(includeDrafts: true),
             ]);
         } catch (\Throwable $e) {

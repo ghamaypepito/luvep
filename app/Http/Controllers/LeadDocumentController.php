@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActivityLog;
 use App\Models\CaseInvoiceDraft;
 use App\Models\InvoiceReplacement;
 use App\Models\Lead;
@@ -1404,6 +1405,34 @@ class LeadDocumentController extends Controller
         }
 
         return response()->json(['message' => 'Invoice email queued.']);
+    }
+
+    public function deleteFinanceInvoiceDraft(Request $request, int $leadId, string $key)
+    {
+        abort_unless($request->user()->is_active, 403);
+        $revision = $request->validate(['revision' => 'required|uuid'])['revision'];
+
+        DB::transaction(function () use ($leadId, $key, $revision) {
+            $lead = Lead::immigrationCase()->lockForUpdate()->findOrFail($leadId);
+            $draft = $this->invoiceDraft($lead, $key, true);
+
+            if ($draft->sent_at || $draft->revision !== $revision) {
+                throw ValidationException::withMessages([
+                    'draft' => 'This invoice has been sent or the draft has changed. Refresh the invoice list.',
+                ]);
+            }
+
+            $draft->delete();
+            ActivityLog::record('finance.invoice_draft_deleted', [
+                'portal' => 'finance',
+                'entity_type' => CaseInvoiceDraft::class,
+                'entity_id' => $draft->id,
+                'description' => 'Deleted an unsent invoice draft',
+                'properties' => ['lead_id' => $lead->id, 'invoice_number' => $draft->invoice['number']],
+            ]);
+        });
+
+        return back()->with('success', 'Invoice draft deleted.');
     }
 
     private function invoiceDraft(Lead $lead, string $key, bool $lock = false): CaseInvoiceDraft

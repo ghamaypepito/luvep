@@ -68,7 +68,10 @@ function CaseDetails({ row = {} }) {
  * left (case, number, dates, fee lines) and a live preview of the tax
  * invoice on the right. Amounts default from the case's visa fees.
  */
-export default function Invoice({ cases = [], generated = [], suggestions = [], proofs = [], drafts = [], nextNumber = null }) {
+export default function Invoice({
+    cases = [], generated = [], suggestions = [], proofs = [], drafts = [], nextNumber = null,
+    financeWorkspace = false, canDeleteInvoiceDrafts = false,
+}) {
     const [modalOpen, setModalOpen] = useState(false);
     const [view, setView] = useState("invoices"); // "invoices" | "proofs"
     const pendingProofs = proofs.filter((p) => p.status !== "Approved").length;
@@ -148,10 +151,13 @@ export default function Invoice({ cases = [], generated = [], suggestions = [], 
                                     <div className="font-semibold">{draft.options.invoice_number} · {draft.client_name}</div>
                                     <div className="text-xs text-gray-500">{money(draft.total)} NZD · Saved {fmtDate(draft.updated_at)}</div>
                                 </div>
-                                <button type="button" onClick={() => openNew(draft.lead_id, draft)}
-                                        className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold">
-                                    Open draft
-                                </button>
+                                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+                                    <button type="button" onClick={() => openNew(draft.lead_id, draft)}
+                                            className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold">
+                                        Open draft
+                                    </button>
+                                    {canDeleteInvoiceDrafts && <DeleteInvoiceDraftButton draft={draft} />}
+                                </div>
                             </li>
                         ))}
                     </ul>
@@ -265,9 +271,11 @@ export default function Invoice({ cases = [], generated = [], suggestions = [], 
                                                         </a>
                                                     </div>
                                                 ))}
-                                                <div className="pt-2 mt-0.5 border-t border-gray-100 w-full flex items-center justify-end gap-1">
-                                                    <DeleteInvoicesButton caseId={c.case_id} caseName={c.case_name} count={c.invoices.length} />
-                                                </div>
+                                                {!financeWorkspace && (
+                                                    <div className="pt-2 mt-0.5 border-t border-gray-100 w-full flex items-center justify-end gap-1">
+                                                        <DeleteInvoicesButton caseId={c.case_id} caseName={c.case_name} count={c.invoices.length} />
+                                                    </div>
+                                                )}
                                             </div>
                                         </td>
                                     </tr>
@@ -419,6 +427,30 @@ function SuggestionStrip({ suggestions, onGenerate }) {
                 ))}
             </div>
         </div>
+    );
+}
+
+function DeleteInvoiceDraftButton({ draft }) {
+    const [busy, setBusy] = useState(false);
+    const number = draft.options.invoice_number;
+
+    function remove() {
+        if (!window.confirm(`Delete invoice draft ${number}? This cannot be undone.`)) return;
+        setBusy(true);
+        router.delete(`/portal/finance/invoice/drafts/${draft.lead_id}/${draft.draft_key}`, {
+            data: { revision: draft.revision },
+            preserveScroll: true,
+            onError: (errors) => toast.error(errors.draft || "Could not delete the invoice draft."),
+            onFinish: () => setBusy(false),
+        });
+    }
+
+    return (
+        <button type="button" onClick={remove} disabled={busy}
+                aria-label={`Delete draft ${number}`}
+                className="rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-40">
+            Delete draft
+        </button>
     );
 }
 

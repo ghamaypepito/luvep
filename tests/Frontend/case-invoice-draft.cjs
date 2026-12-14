@@ -43,7 +43,15 @@ const compiled = buildSync({
 const component = new Module(path.resolve('invoice-draft-test.cjs'), module);
 const empty = () => null;
 component.require = (name) => {
-    if (name === '@inertiajs/react') return { Head: empty, Link: empty, router: { reload: () => {} } };
+    if (name === '@inertiajs/react') return {
+        Head: empty, Link: empty, router: {
+            reload: () => {},
+            delete: (url, options) => {
+                calls.push({ method: 'delete', url, data: options.data });
+                options.onFinish();
+            },
+        },
+    };
     if (name === 'lucide-react') return new Proxy({}, { get: () => empty });
     if (name === 'sonner') return { toast: { success: () => {}, error: (message) => assert.fail(message) } };
     if (name === 'axios') return axios;
@@ -57,7 +65,9 @@ component._compile(compiled, component.filename);
 const Page = component.exports.default;
 const root = createRoot(document.getElementById('root'));
 const cases = [{ id: caseId, name: 'Test Client', professional_fees: 300, inz_application_fee: 20 }];
-const render = (drafts = []) => act(async () => root.render(React.createElement(Page, { cases, drafts, nextNumber: 'INV-0150' })));
+const render = (drafts = [], props = {}) => act(async () => root.render(
+    React.createElement(Page, { cases, drafts, nextNumber: 'INV-0150', ...props }),
+));
 const button = (name) => [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === name);
 const click = (name) => act(async () => {
     const item = button(name);
@@ -96,6 +106,20 @@ const sends = () => calls.filter(({ url }) => url.endsWith('/send'));
     await loadFrame('Invoice PDF to email');
     await click('Confirm & Email');
     assert.deepEqual(sends(), [{ method: 'post', url: invoiceBase + '/drafts/test-draft/send', data: { review: 'review-token' } }]);
+    await render([draft], { financeWorkspace: true });
+    assert.equal(button('Delete draft'), undefined);
+    await render([draft], { financeWorkspace: true, canDeleteInvoiceDrafts: true });
+    window.confirm = () => false;
+    await click('Delete draft');
+    assert.equal(calls.some(({ method }) => method === 'delete'), false);
+    window.confirm = (message) => {
+        assert.match(message, /INV-0150/);
+        return true;
+    };
+    await click('Delete draft');
+    assert.deepEqual(calls.at(-1), {
+        method: 'delete', url: '/portal/finance/invoice/drafts/3/test-draft', data: { revision: 'test-revision' },
+    });
     await act(async () => root.unmount());
     console.log('Case Invoice draft and review interactions passed.');
 })().catch((error) => { console.error(error); process.exitCode = 1; });

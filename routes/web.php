@@ -2632,6 +2632,9 @@ Route::middleware(['auth'])->group(function () {
         Route::middleware('portal:finance')->prefix('finance')->name('portal.finance.')->group(function () {
             Route::get('/dashboard', [\App\Http\Controllers\Portal\FinanceController::class, 'dashboard'])->name('dashboard');
             Route::get('/invoice', [\App\Http\Controllers\Portal\FinanceController::class, 'invoice'])->name('invoice');
+            Route::delete('/invoice/drafts/{leadId}/{key}', [LeadDocumentController::class, 'deleteFinanceInvoiceDraft'])
+                ->middleware('module:finance_invoice_draft_removal')
+                ->whereNumber('leadId')->whereUuid('key')->name('invoice.drafts.destroy');
             Route::get('/tasks', [\App\Http\Controllers\Portal\FinanceController::class, 'tasks'])->name('tasks');
 
             // Accounts Receivable
