@@ -20,6 +20,7 @@ const actionLabels = {
 };
 const eventLabels = {
     started: 'Record started', assignment: 'Assignment changed', agreement_linked: 'Agreement linked', automation: 'Scheduled email setting changed',
+    pathway_started: 'Pathway started', pathway_closed: 'Pathway closed after switch', pathway_stage_changed: 'Pipeline stage updated',
     check_in: 'Check-in email sent', renew: 'Renewal requested and form sent', confirm_move: 'Move-out confirmed and checklist sent',
     resend_renewal: 'Replacement renewal form link sent', renewal_form_submitted: 'Pre-Tenancy Form submitted',
     send_renewal_agreement: 'Renewal agreement sent for signature',
@@ -153,9 +154,9 @@ export default function MoveOutShow({ record, stages, events, owners, agreements
     const agreement = useForm({ agreement_id: record.agreementId ?? '' });
     const base = root + '/' + record.id;
     const checkInDue = today >= record.checkInOn && today <= record.ends;
-    const labels = { ...actionLabels, ...renewalLabels };
+    const labels = { ...actionLabels, ...renewalLabels, ...(!record.renewalInvitationCreated ? { resend_renewal: 'Send pre-tenancy form' } : {}) };
     const renewalStep = record.renewalFormId ? 'send_renewal_agreement' : record.decision === 'renewal' ? 'renew' : 'check_in';
-    const stageLabel = renewalView ? labels[renewalStep] : stages[record.stage];
+    const stageLabel = record.pipelineStageLabel || (renewalView ? labels[renewalStep] : stages[record.stage]);
     const showRenewalSteps = renewalView && !record.closed && !record.tenantArchived && record.tenantId && record.decision !== 'move_out';
     const mainActions = showRenewalSteps ? Object.keys(renewalLabels) : actions;
     const followUpActions = showRenewalSteps ? actions.filter(action => !(action in renewalLabels)) : [];
@@ -167,10 +168,10 @@ export default function MoveOutShow({ record, stages, events, owners, agreements
     return <>
         <Head title={(renewalView ? 'Tenant Renewal · ' : 'Move-Out · ') + record.tenant} />
         <main className="mx-auto max-w-4xl space-y-5 p-4 sm:p-6">
-            <Link className="text-[#1C5685]" href={renewalView ? root + '?renewals=' + renewalView : root}>
+            <Link className="text-[#1C5685]" href={renewalView ? '/portal/accommodation/renewals' : record.decision ? root : root + '?queue=check-ins'}>
                 {renewalView ? 'Back to Tenant Renewal Pipeline' : 'Back to Move-Out Pipeline'}
             </Link>
-            {!record.closed && (renewalView || record.stage === 'check_in' || record.decision === 'renewal') && <Link
+            {!record.closed && !record.pipelineStageLabel && (renewalView || record.stage === 'check_in' || record.decision === 'renewal') && <Link
                 className="ml-4 text-sm text-[#1C5685] underline" href={renewalView ? base : base + '?renewals=pipeline'}>
                 {renewalView ? 'Open in Move-Out Pipeline' : 'Open in Tenant Renewal Pipeline'}
             </Link>}

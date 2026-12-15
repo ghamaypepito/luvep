@@ -8,6 +8,7 @@ use App\Http\Requests\RenewTenantRequest;
 use App\Http\Requests\StoreTenantRequest;
 use App\Http\Requests\UpdateTenantRequest;
 use App\Models\AccommodationAgreement;
+use App\Models\AccommodationMoveOut;
 use App\Models\EoiSubmission;
 use App\Models\PreTenancyForm;
 use App\Models\Property;
@@ -57,7 +58,15 @@ class TenantController extends Controller
             ->orderByDesc('ended_at')
             ->get();
 
+        $pathway = AccommodationMoveOut::where('tenant_id', $tenant->id)
+            ->where(fn ($query) => $query->activePathway('renewal')->orWhere(fn ($moveOut) => $moveOut->activePathway('move_out')))
+            ->withRenewalAgreementState()->latest('id')->first();
+
         return inertia('portal/accommodation/TenantDetail', [
+            'pathways' => AccommodationMoveOut::PATHWAYS,
+            'activePathway' => $pathway ? ['id' => $pathway->id, 'name' => $pathway->decision, 'stage' => $pathway->pipelineStage()] : null,
+            'canStartPathway' => ! $tenant->trashed() && $tenant->property_id && $tenant->contract_end
+                && in_array($tenant->current_status, Tenant::ACTIVE_STATUSES, true),
             'tenant' => $tenant,
             'canActivate' => $tenant->current_status === 'pending_payment' && ! $this->hasOnboardingSource($tenant)
                 && $this->standaloneAgreements($tenant)->exists(),

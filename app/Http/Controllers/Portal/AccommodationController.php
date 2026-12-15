@@ -127,6 +127,10 @@ class AccommodationController extends Controller
                 ],
                 'viewingTotal' => $this->viewingBookings()->count() + AccommodationViewingSlot::whereHas('attendees')->count(),
                 'pendingRenewals' => \App\Models\AccommodationMoveOut::pendingRenewals()->count(),
+                'pipelineCounts' => [
+                    'renewals' => \App\Models\AccommodationMoveOut::activePathway('renewal')->count(),
+                    'moveOuts' => \App\Models\AccommodationMoveOut::activePathway('move_out')->count(),
+                ],
                 'recentProperties' => Property::with('images')->latest()->take(5)->get(),
                 'recentApplications' => $applications->latest()->take(5)->get(),
             ]);

@@ -31,7 +31,8 @@ export function PortfolioSummary({ stats, dashboardCounts = null, onFilter = () 
         ['Total Vacant Rooms', complete ? stats.vacant : null, complete ? 'Verified empty rooms and units' : roomReview, inventoryLink, 'vacant'],
         ['Total Leads', dashboardCounts.leads, 'Website registrations', '/portal/accommodation/onboarding'],
         ['Total Viewings', dashboardCounts.viewings, 'Recorded in Viewings', '/portal/accommodation/viewings'],
-        ['Tenant Renewals', dashboardCounts.renewals, 'View pending renewals', '/portal/accommodation/move-out?renewals=pending'],
+        ['Tenant Renewals', dashboardCounts.renewals, 'Active renewal records', '/portal/accommodation/renewals'],
+        ['Tenant Move-Outs', dashboardCounts.moveOuts, 'Active move-out records', '/portal/accommodation/move-out'],
     ] : [
         ['Active properties', stats?.properties, 'Managed portfolio', '/portal/accommodation/properties'],
         ['Total rooms', stats && !stats.missing_capacity ? stats.rooms : null, 'Recorded room capacity', '#room-inventory'],
@@ -42,7 +43,7 @@ export function PortfolioSummary({ stats, dashboardCounts = null, onFilter = () 
         ['Available rooms to let', complete ? stats.available_to_let : null, 'Excludes whole-property bedrooms', '#room-inventory', 'available'],
         ['Unavailable rooms', complete ? stats.unavailable : null, 'Verified rooms held from letting', '#room-inventory'],
     ];
-    return <div className="ai-summary" aria-label="Property and room totals">{cards.map(([label, value, note, href, filter]) => {
+    return <div className={dashboardCounts ? "ai-summary ai-pipeline-summary" : "ai-summary"} aria-label="Property and room totals">{cards.map(([label, value, note, href, filter]) => {
         const content = <><p className="ai-metric-label">{label}</p><p className="ai-metric-value">{value ?? '—'}</p><p className="ai-metric-note">{note}</p></>;
         return href.startsWith('#') ? <a key={label} href={href} onClick={() => onFilter(filter || 'all')}>{content}</a>
             : <Link key={label} href={href}>{content}</Link>;
