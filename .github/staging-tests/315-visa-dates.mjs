@@ -6,7 +6,7 @@ const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const origin = 'https://staging.epathways.co.nz';
 assert.equal(fixture.origin, origin);
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1600, height: 1820 }, timezoneId: 'Pacific/Auckland', locale: 'en-NZ' });
+const page = await browser.newPage({ viewport: { width: 1600, height: 2000 }, timezoneId: 'Pacific/Auckland', locale: 'en-NZ' });
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.name));
 page.on('response', (response) => {
@@ -27,6 +27,19 @@ async function openCase(label) {
 async function saveDates() {
     await save.click();
     await expect(datePanel.getByRole('status')).toHaveText('Visa dates saved');
+}
+
+async function captureCase(label, stage, fileName) {
+    const heading = page.getByRole('heading', { name: label + ' Staging Example', exact: true });
+    await heading.evaluate((heading) => {
+        for (let element = heading.parentElement; element; element = element.parentElement) {
+            element.scrollTop = 0;
+        }
+    });
+    const header = page.locator('section').filter({ has: heading });
+    await expect(header.getByText(stage, { exact: true })).toBeInViewport();
+    await expect(datePanel).toBeInViewport();
+    await page.screenshot({ path: 'proof/' + fileName, animations: 'disabled' });
 }
 
 try {
@@ -51,11 +64,10 @@ try {
     await expiry.fill(fixture.expiry);
     await saveDates();
     await page.reload();
-    await expect(page.getByText('Approved Visa', { exact: true }).first()).toBeInViewport();
     await expect(approval).toHaveValue(fixture.approval);
     await expect(expiry).toHaveValue(fixture.expiry);
-    await expect(datePanel).toBeInViewport();
-    await page.screenshot({ path: 'proof/01-approved-visa.png', animations: 'disabled' });
+    step = 'capture the approval stage badge and date fields together';
+    await captureCase('Approved', 'Approved Visa', '01-approved-visa.png');
 
     step = 'save and reload the decline date';
     await openCase('Declined');
@@ -65,15 +77,15 @@ try {
     await decline.fill(fixture.decline);
     await saveDates();
     await page.reload();
-    await expect(page.getByText('Decline Visa', { exact: true }).first()).toBeInViewport();
     await expect(decline).toHaveValue(fixture.decline);
-    await expect(datePanel).toBeInViewport();
-    await page.screenshot({ path: 'proof/02-declined-visa.png', animations: 'disabled' });
+    step = 'capture the decline stage badge and date field together';
+    await captureCase('Declined', 'Decline Visa', '02-declined-visa.png');
     assert.deepEqual(errors, []);
     console.log('Verified stage-specific fields, invalid expiry, saved dates after reload, and the undecided stage.');
 } catch (error) {
     console.error('Staging visa date check failed when attempting to ' + step + '.');
     console.error(error.name);
+    if (step.startsWith('capture')) console.error(error.message);
     process.exitCode = 1;
 } finally {
     await browser.close();
