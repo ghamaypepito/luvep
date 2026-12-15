@@ -147,12 +147,23 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
     const welcomeTotal = welcomePackages.reduce((total, [key, item]) =>
         total + (data.welcome_packages.includes(key) ? item.price : 0), 0);
 
-    const setOccupant = (i, key, val) => setData("occupants", data.occupants.map((o, idx) => (idx === i ? { ...o, [key]: val } : o)));
-    const addOccupant = () => setData("occupants", [...data.occupants, emptyOccupant()]);
-    const removeOccupant = (i) => {
+    const setOccupant = (applicantKey, field, value) => setData((previous) => ({
+        ...previous,
+        occupants: previous.occupants.map((occupant) => occupant.document_key === applicantKey
+            ? { ...occupant, [field]: value }
+            : occupant),
+    }));
+    const addOccupant = () => setData((previous) => ({
+        ...previous,
+        occupants: previous.occupants.length < 30 ? [...previous.occupants, emptyOccupant()] : previous.occupants,
+    }));
+    const removeOccupant = (applicantKey) => {
         const occupantErrors = Object.keys(errors).filter((key) => key.startsWith("occupants."));
         if (occupantErrors.length) clearErrors(...occupantErrors);
-        setData("occupants", data.occupants.filter((_, idx) => idx !== i));
+        setData((previous) => ({
+            ...previous,
+            occupants: previous.occupants.filter((occupant) => occupant.document_key !== applicantKey),
+        }));
     };
     const setOccupantVisaType = (i, value) => {
         clearErrors(`occupants.${i}.visa`);
@@ -327,34 +338,34 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
                                     <div className="mb-4 flex items-center justify-between">
                                         <h3 className="text-sm font-bold text-gray-900">Tenant {i + 2}</h3>
                                         {data.occupants.length > 1 && (
-                                            <button type="button" onClick={() => removeOccupant(i)} className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:text-rose-700">
+                                            <button type="button" onClick={() => removeOccupant(occ.document_key)} className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:text-rose-700">
                                                 <Trash2 size={13} /> Remove
                                             </button>
                                         )}
                                     </div>
                                     <div className="space-y-4">
                                         <Field label="Full Name" hint="First, Middle, Last Name as per ID" required error={occupantError(i, "full_name")}>
-                                            <input className={inputClass} value={occ.full_name} onChange={(e) => setOccupant(i, "full_name", e.target.value)} />
+                                            <input className={inputClass} value={occ.full_name} onChange={(e) => setOccupant(occ.document_key, "full_name", e.target.value)} />
                                         </Field>
                                         <div className="grid gap-4 sm:grid-cols-2">
                                             <Field label="Passport / Driver's Licence" error={occupantError(i, "id_number")}>
-                                                <input className={inputClass} value={occ.id_number} onChange={(e) => setOccupant(i, "id_number", e.target.value)} />
+                                                <input className={inputClass} value={occ.id_number} onChange={(e) => setOccupant(occ.document_key, "id_number", e.target.value)} />
                                             </Field>
                                             <Field label="Date of Birth" error={occupantError(i, "dob")}>
-                                                <input type="date" className={inputClass} value={occ.dob} onChange={(e) => setOccupant(i, "dob", e.target.value)} />
+                                                <input type="date" className={inputClass} value={occ.dob} onChange={(e) => setOccupant(occ.document_key, "dob", e.target.value)} />
                                             </Field>
                                             <Field label="Age" error={occupantError(i, "age")}>
-                                                <input className={inputClass} value={occ.age} onChange={(e) => setOccupant(i, "age", e.target.value)} />
+                                                <input className={inputClass} value={occ.age} onChange={(e) => setOccupant(occ.document_key, "age", e.target.value)} />
                                             </Field>
                                             <Field label="Relationship to Main Tenant" error={occupantError(i, "relationship")}>
-                                                <input className={inputClass} value={occ.relationship} onChange={(e) => setOccupant(i, "relationship", e.target.value)} />
+                                                <input className={inputClass} value={occ.relationship} onChange={(e) => setOccupant(occ.document_key, "relationship", e.target.value)} />
                                             </Field>
                                         </div>
                                         <Field label="Email Address" hint="If the additional subtenant is under 18 years old, this is optional." error={occupantError(i, "email")}>
-                                            <input type="email" className={inputClass} value={occ.email} onChange={(e) => setOccupant(i, "email", e.target.value)} />
+                                            <input type="email" className={inputClass} value={occ.email} onChange={(e) => setOccupant(occ.document_key, "email", e.target.value)} />
                                         </Field>
                                         <Field label="Mobile Number" hint="If the additional subtenant is under 18 years old, this is optional." error={occupantError(i, "mobile")}>
-                                            <input className={inputClass} value={occ.mobile} onChange={(e) => setOccupant(i, "mobile", e.target.value)} />
+                                            <input className={inputClass} value={occ.mobile} onChange={(e) => setOccupant(occ.document_key, "mobile", e.target.value)} />
                                         </Field>
                                         <Field label="Citizenship or Visa Type" htmlFor={`occupant-${i}-visa-type`} error={occupantError(i, "visa_type")}>
                                             <select id={`occupant-${i}-visa-type`} className={inputClass} value={occ.visa_type || ""} onChange={(e) => setOccupantVisaType(i, e.target.value)}>
