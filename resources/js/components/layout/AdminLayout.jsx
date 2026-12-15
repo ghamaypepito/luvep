@@ -19,20 +19,15 @@ const SUPER_ADMIN_NAV = {
     icon: <Crown size={20} />,
 };
 
-// Also super-admin-only, but belongs at the bottom next to the other
-// system-level controls rather than up top with the dashboard.
-const SUPER_ADMIN_MAINTENANCE_NAV = {
-    name: "Maintenance Mode",
-    href: "/admin/maintenance",
-    icon: <Wrench size={20} />,
-};
+const ADMIN_SETTINGS_NAV = [
+    { name: "Activity Log", href: "/admin/activity-logs", icon: <History size={16} /> },
+];
 
-// Super-admin-only — grant per-user access to restricted modules.
-const SUPER_ADMIN_MODULE_NAV = {
-    name: "Module Management",
-    href: "/admin/module-management",
-    icon: <Boxes size={20} />,
-};
+const SUPER_ADMIN_SETTINGS_NAV = [
+    { name: "AI Connectors", href: "/admin/ai-connectors", icon: <KeyRound size={16} /> },
+    { name: "Module Management", href: "/admin/module-management", icon: <Boxes size={16} /> },
+    { name: "Maintenance Mode", href: "/admin/maintenance", icon: <Wrench size={16} /> },
+];
 
 // Drop nav items gated by a restricted module the user can't see. Items with
 // no `module` field are grandfathered and always shown; a group is removed if
@@ -133,21 +128,17 @@ const ADMIN_NAV = [
     { name: "User Management", href: "/admin/users", icon: <UserCog size={20} /> },
     { name: "All Tasks", href: "/admin/tasks", icon: <CheckSquare size={20} /> },
     { name: "My Task Calendar", href: "/admin/my-task-calendar", icon: <CalendarDays size={20} /> },
-    { name: "Activity Log", href: "/admin/activity-logs", icon: <History size={20} /> },
 ];
 
 export default function AdminLayout({ children }) {
     const { props } = usePage();
     const isSuperAdmin = props?.auth?.user?.role === "super_admin";
     const modules = props?.auth?.modules || [];
-    // Slip the Super Dashboard link in at the top for super-admins; Module
-    // Management + Maintenance sit at the bottom with the system controls.
-    const baseNav = isSuperAdmin
-        ? [SUPER_ADMIN_NAV, ...ADMIN_NAV, { name: "AI Connectors", href: "/admin/ai-connectors", icon: <KeyRound size={20} /> }, SUPER_ADMIN_MODULE_NAV, SUPER_ADMIN_MAINTENANCE_NAV]
-        : ADMIN_NAV;
-    // Hide any restricted-module items the user hasn't been granted. No-op for
-    // the current nav (nothing is gated yet) — ready for future modules.
-    const nav = gateNav(baseNav, modules);
+    const nav = gateNav(isSuperAdmin ? [SUPER_ADMIN_NAV, ...ADMIN_NAV] : ADMIN_NAV, modules);
+    const settingsNav = gateNav(
+        isSuperAdmin ? [...ADMIN_SETTINGS_NAV, ...SUPER_ADMIN_SETTINGS_NAV] : ADMIN_SETTINGS_NAV,
+        modules,
+    );
 
     return (
         <DashboardLayout
@@ -156,6 +147,7 @@ export default function AdminLayout({ children }) {
             accent="bg-gray-900"
             nav={nav}
             settingsHref="/admin/settings"
+            settingsNav={settingsNav}
         >
             {children}
         </DashboardLayout>
