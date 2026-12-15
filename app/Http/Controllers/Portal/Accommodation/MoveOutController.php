@@ -56,7 +56,7 @@ class MoveOutController extends Controller
             'view' => 'nullable|in:table,pipeline',
             'renewals' => ['nullable', Rule::in(self::RENEWAL_VIEWS)],
             'queue' => 'nullable|in:check-ins',
-            'scope' => 'nullable|in:history',
+            'scope' => ['nullable', Rule::in($pathway === 'renewal' ? ['history', 'submitted'] : ['history'])],
         ]);
         $owners = $this->owners();
         $assignee = $filters['assignee'] ?? null;
@@ -66,12 +66,15 @@ class MoveOutController extends Controller
         ])->withRenewalAgreementState()->orderByRaw('CASE WHEN closed_at IS NULL THEN 0 ELSE 1 END')->orderBy('agreement_ends_on')->orderBy('id');
         if (filled($filters['search'] ?? null)) {
             $search = '%'.trim($filters['search']).'%';
+            $fullName = DB::connection()->getDriverName() === 'sqlite'
+                ? "COALESCE(first_name, '') || ' ' || COALESCE(family_name, '')"
+                : "CONCAT(COALESCE(first_name, ''), ' ', COALESCE(family_name, ''))";
             $query->where(fn ($matches) => $matches->where('tenant_label', 'like', $search)
                 ->orWhereHas('tenant', fn ($tenant) => $tenant->where(fn ($names) => $names
                     ->where('first_name', 'like', $search)->orWhere('family_name', 'like', $search)
                     ->orWhere('display_name_override', 'like', $search)->orWhere('email', 'like', $search)
                     ->orWhere('phone', 'like', $search)
-                    ->orWhereRaw("CONCAT(COALESCE(first_name, ''), ' ', COALESCE(family_name, '')) LIKE ?", [$search]))));
+                    ->orWhereRaw("($fullName) LIKE ?", [$search]))));
         }
         if (filled($filters['stage'] ?? null)) {
             $pathway ? $query->atPathwayStage($pathway, $filters['stage']) : $query->where('stage', $filters['stage']);
@@ -80,6 +83,8 @@ class MoveOutController extends Controller
             if (($filters['scope'] ?? null) === 'history') {
                 $query->where('decision', $pathway)
                     ->whereNotIn('id', AccommodationMoveOut::activePathway($pathway)->select('id'));
+            } elseif (($filters['scope'] ?? null) === 'submitted') {
+                $query->pendingRenewals();
             } else {
                 $query->activePathway($pathway);
             }

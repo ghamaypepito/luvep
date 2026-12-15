@@ -56,7 +56,7 @@ export default function MoveOutIndex({ records, filters, stages, owners, automat
                 {renewalView !== 'pipeline' && <Link href="/portal/accommodation/renewals">View Tenant Renewal Pipeline</Link>}
                 {!filters.queue && <Link href={root + '?queue=check-ins'}>Tenancy check-ins</Link>}
                 {pathway && <Link href={listUrl + (filters.scope === 'history' ? '' : '?scope=history')}>{filters.scope === 'history' ? 'View active pathway records' : 'View pathway history'}</Link>}
-                {renewalView === 'pipeline' && <Link href={root + '?renewals=pending'}>View submitted renewal forms</Link>}
+                {renewalView === 'pipeline' && <Link href={listUrl + (filters.scope === 'submitted' ? '' : '?scope=submitted')}>{filters.scope === 'submitted' ? 'View all active renewals' : 'View submitted renewal forms'}</Link>}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 text-sm">
                 <p><strong>Scheduled emails {automaticEmail ? 'on' : 'off'}</strong><br />
