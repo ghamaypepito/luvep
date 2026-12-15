@@ -12,7 +12,6 @@ jobs:
     env:
       STAGING_SSH_USER: ${{ secrets.VPS_USER }}
       STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
-      QA_PREVIOUS_RUN: '49560618231-1'
       QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
@@ -55,7 +54,6 @@ jobs:
             exit "$status"
           }
           trap cleanup EXIT
-          run_fixture cleanup "$QA_PREVIOUS_RUN"
           run_fixture setup > "$fixture"
           mkdir proof
           node .github/staging-tests/p7ajcn-documents.mjs "$fixture"

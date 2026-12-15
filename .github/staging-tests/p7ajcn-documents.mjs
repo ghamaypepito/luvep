@@ -123,7 +123,10 @@ try {
             assert.ok(inline.headers()['content-disposition'].startsWith('inline'));
         }
     }
-    await page.screenshot({ path: 'proof/03-staff-record-by-tenant.png', fullPage: true, animations: 'disabled' });
+    await page.setViewportSize({ width: 1480, height: 1700 });
+    await expect(panels[0][0].getByRole('button', { name: 'Valid ID', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(panels[3][0].getByRole('button', { name: 'Valid ID', exact: true })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: 'proof/03-staff-record-by-tenant.png', animations: 'disabled' });
     console.log('Seven tenant-scoped staff previews and downloads passed.');
 
     step = 'verify existing downloads and guest access denial';
