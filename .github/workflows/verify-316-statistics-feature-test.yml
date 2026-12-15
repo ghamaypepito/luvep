@@ -1,0 +1,26 @@
+name: Verify PR 316 Statistics feature test
+on:
+  push:
+    branches: [codex/stage-2cl3iq-immigration-statistics]
+    paths: [.github/workflows/verify-316-statistics-feature-test.yml]
+permissions:
+  contents: read
+jobs:
+  statistics:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b275511700dd4149811fd098693082f0ad13df90
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - name: Run dashboard statistics test against isolated SQLite
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          php vendor/bin/phpunit tests/Feature/Immigration/DashboardVisaStatisticsTest.php

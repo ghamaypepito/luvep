@@ -2,6 +2,9 @@ name: Verify PR 316 visa statistics on staging
 on:
   push:
     branches: [codex/stage-2cl3iq-immigration-statistics]
+    paths:
+      - .github/staging-tests/316-visa-statistics.*
+      - .github/workflows/verify-316-visa-statistics-staging.yml
 permissions:
   contents: read
   actions: read
