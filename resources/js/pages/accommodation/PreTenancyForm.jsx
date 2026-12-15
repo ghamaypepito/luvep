@@ -1,10 +1,14 @@
 import React, { useState } from "react";
+import axios from "axios";
 import { Head, useForm } from "@inertiajs/react";
 import { CheckCircle2, Upload, FileText, Plus, Trash2 } from "lucide-react";
 
 const PRIMARY = "#1F5A8B";
 
-const emptyOccupant = () => ({ full_name: "", id_number: "", dob: "", age: "", relationship: "", email: "", mobile: "", visa_type: "" });
+const emptyOccupant = () => ({
+    document_key: window.crypto.randomUUID(), full_name: "", id_number: "", dob: "", age: "",
+    relationship: "", email: "", mobile: "", visa_type: "", valid_id: null, visa: null,
+});
 
 function Field({ label, htmlFor, hint, required, error, children }) {
     return (
@@ -34,7 +38,7 @@ function SectionCard({ n, title, description, children }) {
 
 const inputClass = "w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm text-gray-900 outline-none focus:border-[#1F5A8B] focus:ring-2 focus:ring-[#1F5A8B]/20";
 
-function FileInput({ id, value, onChange, error }) {
+function FileInput({ id, value, onChange, disabled = false }) {
     return (
         <div>
             <label htmlFor={id} className={`flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-dashed px-4 py-3 text-sm transition-colors ${value ? "border-emerald-300 bg-emerald-50/50" : "border-gray-300 hover:border-[#1F5A8B]"}`}>
@@ -42,11 +46,57 @@ function FileInput({ id, value, onChange, error }) {
                     {value ? <FileText size={16} className="text-emerald-600" /> : <Upload size={16} className="text-gray-400" />}
                     <span className="truncate">{value ? value.name : "Choose a file (PDF or image, up to 20MB)"}</span>
                 </span>
-                <span className="shrink-0 rounded-lg px-3 py-1 text-xs font-semibold text-white" style={{ backgroundColor: PRIMARY }}>{value ? "Change" : "Upload"}</span>
+                <span className="shrink-0 rounded-lg px-3 py-1 text-xs font-semibold text-white" style={{ backgroundColor: PRIMARY }}>{disabled ? "Uploading…" : value ? "Change" : "Upload"}</span>
             </label>
-            <input id={id} type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.webp" className="hidden" onChange={(e) => onChange(e.target.files?.[0] ?? null)} />
-            {error && <p className="mt-1 text-xs font-medium text-rose-600">{error}</p>}
+            <input id={id} type="file" accept=".pdf,.jpg,.jpeg,.png,.heic,.webp" disabled={disabled} className="hidden" onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = "";
+                if (file) onChange(file);
+            }} />
         </div>
+    );
+}
+
+function OccupantDocumentInput({ id, applicant, kind, label, error, onUploaded, onUploadChange, preview }) {
+    const [name, setName] = useState(null);
+    const [uploading, setUploading] = useState(false);
+    const [uploadError, setUploadError] = useState(null);
+    const upload = async (file) => {
+        setUploadError(null);
+        if (file.size > 20 * 1024 * 1024) {
+            setUploadError("Choose a file up to 20 MB.");
+            return;
+        }
+        if (preview) {
+            onUploaded("preview");
+            setName(file.name);
+            return;
+        }
+
+        setUploading(true);
+        onUploadChange(1);
+        try {
+            const body = new FormData();
+            body.append("applicant", applicant.document_key);
+            body.append("kind", kind);
+            body.append("file", file);
+            const { data } = await axios.post("/apply/pre-tenancy/occupant-document", body, {
+                headers: { Accept: "application/json" },
+            });
+            onUploaded(data.token);
+            setName(data.name);
+        } catch (failure) {
+            setUploadError(failure.response?.data?.errors?.file?.[0] || "The file could not be uploaded. Please try again.");
+        } finally {
+            onUploadChange(-1);
+            setUploading(false);
+        }
+    };
+
+    return (
+        <Field label={label} htmlFor={id} required error={uploadError || error}>
+            <FileInput id={id} value={applicant[kind] ? { name: name || "File uploaded" } : null} onChange={upload} disabled={uploading} />
+        </Field>
     );
 }
 
@@ -74,7 +124,7 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
         current_address: prefill.current_address || "",
         visa_type: prefill.visa_type || "",
         has_additional_occupants: "no",
-        occupants: [emptyOccupant()],
+        occupants: [],
         valid_id: null,
         visa: null,
         account_name: "",
@@ -91,13 +141,50 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
         arriving_from_overseas: "",
         welcome_packages: [],
     });
+    const [uploadsInProgress, setUploadsInProgress] = useState(0);
+    const trackUpload = (change) => setUploadsInProgress((count) => count + change);
     const welcomePackages = Object.entries(options.welcome_packages || {});
     const welcomeTotal = welcomePackages.reduce((total, [key, item]) =>
         total + (data.welcome_packages.includes(key) ? item.price : 0), 0);
 
-    const setOccupant = (i, key, val) => setData("occupants", data.occupants.map((o, idx) => (idx === i ? { ...o, [key]: val } : o)));
-    const addOccupant = () => setData("occupants", [...data.occupants, emptyOccupant()]);
-    const removeOccupant = (i) => setData("occupants", data.occupants.filter((_, idx) => idx !== i));
+    const setOccupant = (applicantKey, field, value) => setData((previous) => ({
+        ...previous,
+        occupants: previous.occupants.map((occupant) => occupant.document_key === applicantKey
+            ? { ...occupant, [field]: value }
+            : occupant),
+    }));
+    const addOccupant = () => setData((previous) => ({
+        ...previous,
+        occupants: previous.occupants.length < 30 ? [...previous.occupants, emptyOccupant()] : previous.occupants,
+    }));
+    const removeOccupant = (applicantKey) => {
+        const occupantErrors = Object.keys(errors).filter((key) => key.startsWith("occupants."));
+        if (occupantErrors.length) clearErrors(...occupantErrors);
+        setData((previous) => ({
+            ...previous,
+            occupants: previous.occupants.filter((occupant) => occupant.document_key !== applicantKey),
+        }));
+    };
+    const setOccupantVisaType = (i, value) => {
+        clearErrors(`occupants.${i}.visa`);
+        setData((previous) => ({
+            ...previous,
+            occupants: previous.occupants.map((occupant, index) => index === i
+                ? { ...occupant, visa_type: value, visa: value === citizenshipOption ? null : occupant.visa }
+                : occupant),
+        }));
+    };
+    const setOccupantDocument = (key, kind, token) => {
+        const index = data.occupants.findIndex((occupant) => occupant.document_key === key);
+        if (index >= 0) clearErrors(`occupants.${index}.${kind}`);
+        setData((previous) => ({
+            ...previous,
+            occupants: previous.occupants.map((occupant) => occupant.document_key === key
+                && (kind !== "visa" || !citizenshipOption || occupant.visa_type !== citizenshipOption)
+                ? { ...occupant, [kind]: token }
+                : occupant),
+        }));
+    };
     const setOccupantsYesNo = (yes) => {
         setData((prev) => ({
             ...prev,
@@ -110,8 +197,11 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
     // The local /dev/pre-tenancy preview uses a fake token — never post it (that
     // 404s); just show the thank-you so the whole flow can be reviewed.
     const [previewDone, setPreviewDone] = useState(false);
+    const [submitError, setSubmitError] = useState(null);
     const submit = (e) => {
         e.preventDefault();
+        if (uploadsInProgress) return;
+        setSubmitError(null);
         if (token === "preview") {
             setPreviewDone(true);
             window.scrollTo({ top: 0, behavior: "smooth" });
@@ -126,7 +216,14 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
             forceFormData: true,
             preserveScroll: false,
             preserveState: general ? true : undefined,
-            onSuccess: () => { if (general && !renewal) { setPreviewDone(true); window.scrollTo({ top: 0, behavior: "smooth" }); } },
+            onSuccess: (page) => {
+                const { success, error } = page.props.flash || {};
+                if (error) setSubmitError(error);
+                if (general && !renewal && success) {
+                    setPreviewDone(true);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                }
+            },
         });
     };
 
@@ -183,7 +280,8 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
 
             <form onSubmit={submit} className="mx-auto max-w-3xl space-y-5 px-4 pb-20">
                 {/* Section 1 — Applicant */}
-                <SectionCard n="1" title="Your details">
+                {submitError && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">{submitError}</p>}
+                <SectionCard n="1" title="Tenant 1 — Your details">
                     <Field label="Full Legal Name (First, Middle, Surname)" hint="As per your valid ID" required error={errors.full_legal_name}>
                         <input className={inputClass} value={data.full_legal_name} onChange={(e) => setData("full_legal_name", e.target.value)} />
                     </Field>
@@ -215,6 +313,15 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
                             )}
                         </select>
                     </Field>
+                    <div className="space-y-4 border-t border-gray-100 pt-4">
+                        <h3 className="text-sm font-bold text-gray-900">Documents</h3>
+                        <Field label="Upload Valid ID (Passport or Driver's Licence)" htmlFor="valid_id" required error={errors.valid_id}>
+                            <FileInput id="valid_id" value={data.valid_id} onChange={(file) => setData("valid_id", file)} />
+                        </Field>
+                        {!isCitizen && <Field label="Upload Visa" htmlFor="visa" required error={errors.visa}>
+                            <FileInput id="visa" value={data.visa} onChange={(file) => setData("visa", file)} />
+                        </Field>}
+                    </div>
                 </SectionCard>
 
                 {/* Section 2 — Other Occupants (with a dynamic occupant list) */}
@@ -223,75 +330,78 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
                         <RadioGroup name="has_occ" options={["No (Just me)", "Yes"]} value={data.has_additional_occupants === "yes" ? "Yes" : "No (Just me)"} onChange={(v) => setOccupantsYesNo(v === "Yes")} />
                     </Field>
 
+                    {errors.occupants && <p className="text-xs font-medium text-rose-600">{errors.occupants}</p>}
                     {data.has_additional_occupants === "yes" && (
                         <div className="space-y-4">
                             {data.occupants.map((occ, i) => (
-                                <div key={i} className="rounded-2xl border border-gray-200 p-4 sm:p-5">
+                                <div key={occ.document_key} className="rounded-2xl border border-gray-200 p-4 sm:p-5">
                                     <div className="mb-4 flex items-center justify-between">
-                                        <h3 className="text-sm font-bold text-gray-900">Subtenant {i + 1}</h3>
+                                        <h3 className="text-sm font-bold text-gray-900">Tenant {i + 2}</h3>
                                         {data.occupants.length > 1 && (
-                                            <button type="button" onClick={() => removeOccupant(i)} className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:text-rose-700">
+                                            <button type="button" onClick={() => removeOccupant(occ.document_key)} className="inline-flex items-center gap-1 text-xs font-semibold text-rose-600 hover:text-rose-700">
                                                 <Trash2 size={13} /> Remove
                                             </button>
                                         )}
                                     </div>
                                     <div className="space-y-4">
-                                        <Field label="Full Name" hint="First, Middle, Last Name as per ID" required={i === 0} error={occupantError(i, "full_name")}>
-                                            <input className={inputClass} value={occ.full_name} onChange={(e) => setOccupant(i, "full_name", e.target.value)} />
+                                        <Field label="Full Name" hint="First, Middle, Last Name as per ID" required error={occupantError(i, "full_name")}>
+                                            <input className={inputClass} value={occ.full_name} onChange={(e) => setOccupant(occ.document_key, "full_name", e.target.value)} />
                                         </Field>
                                         <div className="grid gap-4 sm:grid-cols-2">
                                             <Field label="Passport / Driver's Licence" error={occupantError(i, "id_number")}>
-                                                <input className={inputClass} value={occ.id_number} onChange={(e) => setOccupant(i, "id_number", e.target.value)} />
+                                                <input className={inputClass} value={occ.id_number} onChange={(e) => setOccupant(occ.document_key, "id_number", e.target.value)} />
                                             </Field>
                                             <Field label="Date of Birth" error={occupantError(i, "dob")}>
-                                                <input type="date" className={inputClass} value={occ.dob} onChange={(e) => setOccupant(i, "dob", e.target.value)} />
+                                                <input type="date" className={inputClass} value={occ.dob} onChange={(e) => setOccupant(occ.document_key, "dob", e.target.value)} />
                                             </Field>
                                             <Field label="Age" error={occupantError(i, "age")}>
-                                                <input className={inputClass} value={occ.age} onChange={(e) => setOccupant(i, "age", e.target.value)} />
+                                                <input className={inputClass} value={occ.age} onChange={(e) => setOccupant(occ.document_key, "age", e.target.value)} />
                                             </Field>
                                             <Field label="Relationship to Main Tenant" error={occupantError(i, "relationship")}>
-                                                <input className={inputClass} value={occ.relationship} onChange={(e) => setOccupant(i, "relationship", e.target.value)} />
+                                                <input className={inputClass} value={occ.relationship} onChange={(e) => setOccupant(occ.document_key, "relationship", e.target.value)} />
                                             </Field>
                                         </div>
                                         <Field label="Email Address" hint="If the additional subtenant is under 18 years old, this is optional." error={occupantError(i, "email")}>
-                                            <input type="email" className={inputClass} value={occ.email} onChange={(e) => setOccupant(i, "email", e.target.value)} />
+                                            <input type="email" className={inputClass} value={occ.email} onChange={(e) => setOccupant(occ.document_key, "email", e.target.value)} />
                                         </Field>
                                         <Field label="Mobile Number" hint="If the additional subtenant is under 18 years old, this is optional." error={occupantError(i, "mobile")}>
-                                            <input className={inputClass} value={occ.mobile} onChange={(e) => setOccupant(i, "mobile", e.target.value)} />
+                                            <input className={inputClass} value={occ.mobile} onChange={(e) => setOccupant(occ.document_key, "mobile", e.target.value)} />
                                         </Field>
-                                        <Field label="Visa Type" error={occupantError(i, "visa_type")}>
-                                            <select className={inputClass} value={occ.visa_type || ""} onChange={(e) => setOccupant(i, "visa_type", e.target.value)}>
-                                                <option value="">Select a visa type…</option>
-                                                {(options.visa_types || []).map((v) => (
+                                        <Field label="Citizenship or Visa Type" htmlFor={`occupant-${i}-visa-type`} error={occupantError(i, "visa_type")}>
+                                            <select id={`occupant-${i}-visa-type`} className={inputClass} value={occ.visa_type || ""} onChange={(e) => setOccupantVisaType(i, e.target.value)}>
+                                                <option value="">Select citizenship or visa type…</option>
+                                                {applicantOptions.map((v) => (
                                                     <option key={v} value={v}>{v}</option>
                                                 ))}
-                                                {occ.visa_type && !(options.visa_types || []).includes(occ.visa_type) && (
+                                                {occ.visa_type && !applicantOptions.includes(occ.visa_type) && (
                                                     <option value={occ.visa_type}>{occ.visa_type}</option>
                                                 )}
                                             </select>
                                         </Field>
+                                        <div className="space-y-4 border-t border-gray-100 pt-4">
+                                            <h4 className="text-sm font-bold text-gray-900">Documents</h4>
+                                            <OccupantDocumentInput id={`occupant-${i}-valid-id`} applicant={occ} kind="valid_id"
+                                                label="Upload Valid ID (Passport or Driver's Licence)" error={occupantError(i, "valid_id")}
+                                                onUploaded={(value) => setOccupantDocument(occ.document_key, "valid_id", value)}
+                                                onUploadChange={trackUpload} preview={token === "preview"} />
+                                            {(!citizenshipOption || occ.visa_type !== citizenshipOption) && (
+                                                <OccupantDocumentInput id={`occupant-${i}-visa`} applicant={occ} kind="visa" label="Upload Visa"
+                                                    error={occupantError(i, "visa")} onUploaded={(value) => setOccupantDocument(occ.document_key, "visa", value)}
+                                                    onUploadChange={trackUpload} preview={token === "preview"} />
+                                            )}
+                                        </div>
                                     </div>
                                 </div>
                             ))}
-                            <button type="button" onClick={addOccupant} className="inline-flex items-center gap-2 rounded-xl border border-dashed border-[#1F5A8B] px-4 py-2.5 text-sm font-semibold text-[#1F5A8B] transition-colors hover:bg-[#1F5A8B]/5">
+                            <button type="button" onClick={addOccupant} disabled={data.occupants.length >= 30} className="inline-flex items-center gap-2 rounded-xl border border-dashed border-[#1F5A8B] px-4 py-2.5 text-sm font-semibold text-[#1F5A8B] transition-colors hover:bg-[#1F5A8B]/5">
                                 <Plus size={15} /> Add another subtenant
                             </button>
                         </div>
                     )}
                 </SectionCard>
 
-                {/* Section 3 — Upload Documents */}
-                <SectionCard n="3" title="Upload Documents">
-                    <Field label="Upload Valid ID (Passport or Driver's Licence)" required error={errors.valid_id}>
-                        <FileInput id="valid_id" value={data.valid_id} onChange={(f) => setData("valid_id", f)} error={errors.valid_id} />
-                    </Field>
-                    {!isCitizen && <Field label="Upload Visa" required error={errors.visa}>
-                        <FileInput id="visa" value={data.visa} onChange={(f) => setData("visa", f)} error={errors.visa} />
-                    </Field>}
-                </SectionCard>
-
                 {/* Section 7 — Bank Details */}
-                <SectionCard n="4" title="Bank Details" description={"These bank details will be used for your bond refund at the end of your tenancy. By providing these details, you confirm that this bank account belongs to you.\nWe expect weekly rent and utility payments to be made from this account. This information is kept confidential and used for tenancy administration purposes only."}>
+                <SectionCard n="3" title="Bank Details" description={"These bank details will be used for your bond refund at the end of your tenancy. By providing these details, you confirm that this bank account belongs to you.\nWe expect weekly rent and utility payments to be made from this account. This information is kept confidential and used for tenancy administration purposes only."}>
                     <Field label="Account name" required error={errors.account_name}>
                         <input className={inputClass} value={data.account_name} onChange={(e) => setData("account_name", e.target.value)} />
                     </Field>
@@ -301,7 +411,7 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
                 </SectionCard>
 
                 {/* Section 8 — Tenancy Details */}
-                <SectionCard n="5" title="Tenancy Details">
+                <SectionCard n="4" title="Tenancy Details">
                     <Field label="Property Address" required error={errors.property_address}>
                         <select className={inputClass} value={data.property_address} onChange={(e) => setData("property_address", e.target.value)}>
                             <option value="">Select a property…</option>
@@ -333,7 +443,7 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
                 </SectionCard>
 
                 {/* Section 9 — Reference */}
-                <SectionCard n="6" title="Reference" description={"Please provide the contact details of your current landlord or most recent landlord. This must be from the person or property manager responsible for the property you currently live in.\nWe do not accept references from friends, family members, co-workers, or personal acquaintances."}>
+                <SectionCard n="5" title="Reference" description={"Please provide the contact details of your current landlord or most recent landlord. This must be from the person or property manager responsible for the property you currently live in.\nWe do not accept references from friends, family members, co-workers, or personal acquaintances."}>
                     <Field label="Full name of referee" required error={errors.referee_name}>
                         <input className={inputClass} value={data.referee_name} onChange={(e) => setData("referee_name", e.target.value)} />
                     </Field>
@@ -345,7 +455,7 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
                     </Field>
                 </SectionCard>
 
-                <SectionCard n="7" title="Exalt Welcome Packages (Optional)">
+                <SectionCard n="6" title="Exalt Welcome Packages (Optional)">
                     <fieldset>
                         <legend className="mb-2 text-sm font-semibold text-gray-900">Are you arriving in New Zealand from overseas?</legend>
                         <div className="flex gap-5">
@@ -389,8 +499,8 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
                 </SectionCard>
 
                 <div className="flex items-center justify-end gap-3 pt-2">
-                    <button type="submit" disabled={processing} className="inline-flex items-center gap-2 rounded-full px-8 py-3 text-sm font-bold text-white shadow-sm transition-opacity disabled:opacity-50" style={{ backgroundColor: PRIMARY }}>
-                        {processing ? "Submitting…" : "Submit form"}
+                    <button type="submit" disabled={processing || uploadsInProgress > 0} className="inline-flex items-center gap-2 rounded-full px-8 py-3 text-sm font-bold text-white shadow-sm transition-opacity disabled:opacity-50" style={{ backgroundColor: PRIMARY }}>
+                        {processing ? "Submitting…" : uploadsInProgress ? "Uploading documents…" : "Submit form"}
                     </button>
                 </div>
             </form>

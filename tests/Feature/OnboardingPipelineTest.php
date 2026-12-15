@@ -571,6 +571,94 @@ class OnboardingPipelineTest extends TestCase
         }
     }
 
+    public function test_pre_tenancy_keeps_each_tenants_documents_separate_and_waives_only_the_citizens_visa(): void
+    {
+        $this->withoutVite();
+        Storage::fake('local');
+        Notification::fake();
+        $submission = $this->submission(['status' => 'pre_tenancy_form_sent']);
+        $visaType = 'Permanent Resident Visa';
+        $uploadUrl = '/apply/pre-tenancy/occupant-document';
+        // A browser sends the same session cookie for uploads and the final submission.
+        $this->withCredentials()->withCookie(config('session.cookie'), \Illuminate\Support\Str::random(40));
+        $this->postJson($uploadUrl, [
+            'applicant' => (string) \Illuminate\Support\Str::uuid(), 'kind' => 'valid_id',
+            'file' => UploadedFile::fake()->create('invalid.txt', 5, 'text/plain'),
+        ])->assertUnprocessable()->assertJsonValidationErrors('file');
+        $this->postJson($uploadUrl, [
+            'applicant' => (string) \Illuminate\Support\Str::uuid(), 'kind' => 'valid_id',
+            'file' => UploadedFile::fake()->create('oversized.pdf', 20481, 'application/pdf'),
+        ])->assertUnprocessable()->assertJsonValidationErrors('file');
+        foreach (['/apply/pre-tenancy', '/pre-tenancy/'.$submission->ensurePublicToken()] as $url) {
+            $adult = (string) \Illuminate\Support\Str::uuid();
+            $minor = (string) \Illuminate\Support\Str::uuid();
+            $upload = function (string $applicant, string $kind, string $filename) use ($uploadUrl): string {
+                return $this->postJson($uploadUrl, [
+                    'applicant' => $applicant, 'kind' => $kind,
+                    'file' => UploadedFile::fake()->create($filename, 5, 'application/pdf'),
+                ])->assertOk()->assertJsonPath('name', $filename)->json('token');
+            };
+            $adultId = $upload($adult, 'valid_id', 'adult-id.pdf');
+            $adultVisa = $upload($adult, 'visa', 'adult-visa.pdf');
+            $minorId = $upload($minor, 'valid_id', 'minor-id.pdf');
+            $minorExtraVisa = $upload($minor, 'visa', 'unneeded-minor-visa.pdf');
+            $payload = array_replace($this->preTenancyPayload($visaType), [
+                'valid_id' => UploadedFile::fake()->create('main-id.pdf', 5, 'application/pdf'),
+                'visa' => UploadedFile::fake()->create('main-visa.pdf', 5, 'application/pdf'),
+                'has_additional_occupants' => 'yes',
+                'occupants' => [
+                    ['document_key' => $adult, 'full_name' => 'Adult Applicant', 'visa_type' => $visaType],
+                    ['document_key' => $minor, 'full_name' => 'Minor Applicant', 'visa_type' => 'New Zealand citizen', 'dob' => now()->subYears(12)->toDateString()],
+                ],
+            ]);
+
+            $this->postJson($url, $payload)->assertUnprocessable()
+                ->assertJsonValidationErrors(['occupants.0.valid_id', 'occupants.0.visa', 'occupants.1.valid_id'])
+                ->assertJsonMissingValidationErrors('occupants.1.visa');
+            $payload['occupants'][0]['valid_id'] = $minorId;
+            $payload['occupants'][0]['visa'] = $adultVisa;
+            $payload['occupants'][1]['valid_id'] = $minorId;
+            $payload['occupants'][1]['visa'] = $minorExtraVisa;
+            $this->postJson($url, $payload)->assertUnprocessable()
+                ->assertJsonValidationErrors(['occupants.0.valid_id'])
+                ->assertJsonMissingValidationErrors(['occupants.1.valid_id', 'occupants.1.visa']);
+            $payload['occupants'][0]['valid_id'] = $adultId;
+            $this->from($url)->post($url, $payload)->assertRedirect($url)->assertSessionHas('success')->assertSessionHasNoErrors();
+        }
+
+        $form = PreTenancyForm::sole();
+        $onboardingPath = "/portal/accommodation/applications/{$submission->id}";
+        $generalPath = "/portal/accommodation/forms/pre-tenancy/{$form->id}";
+        foreach ([$form->data, $submission->fresh()->pre_tenancy_form_data] as $saved) {
+            $this->assertSame('main-id.pdf', $saved['documents']['valid_id']['name']);
+            $this->assertSame('adult-id.pdf', $saved['occupants'][0]['documents']['valid_id']['name']);
+            $this->assertSame('adult-visa.pdf', $saved['occupants'][0]['documents']['visa']['name']);
+            $this->assertSame('minor-id.pdf', $saved['occupants'][1]['documents']['valid_id']['name']);
+            $this->assertArrayNotHasKey('visa', $saved['occupants'][1]['documents']);
+            $this->assertArrayNotHasKey('document_key', $saved['occupants'][0]);
+            $this->assertArrayNotHasKey('valid_id', $saved['occupants'][0]);
+        }
+
+        $this->get("$generalPath/valid_id/download?occupant=0")->assertRedirect();
+        $this->actingAs(User::factory()->create(['role' => 'education']))
+            ->get("$generalPath/valid_id/download?occupant=0")->assertForbidden();
+        $this->actingAs($this->user());
+        $this->get($generalPath)->assertInertia(fn (AssertInertia $page) => $page
+            ->component('portal/accommodation/forms/PreTenancyFormDetail')
+            ->where('form.data.occupants.0.documents.visa.name', 'adult-visa.pdf')
+            ->where('form.data.occupants.1.documents.valid_id.name', 'minor-id.pdf'));
+        $this->get($onboardingPath)->assertInertia(fn (AssertInertia $page) => $page
+            ->where('submission.pre_tenancy_form_data.occupants.0.documents.visa.name', 'adult-visa.pdf'));
+        foreach ([$generalPath, "$onboardingPath/pre-tenancy"] as $base) {
+            $this->get("$base/valid_id/download")->assertDownload('main-id.pdf');
+            $this->get("$base/valid_id/download?occupant=0")->assertDownload('adult-id.pdf');
+            $this->get("$base/visa/download?occupant=0")->assertDownload('adult-visa.pdf');
+            $this->get("$base/valid_id/download?occupant=1")->assertDownload('minor-id.pdf');
+            $this->get("$base/visa/download?occupant=1")->assertNotFound();
+            $this->get("$base/valid_id/download?occupant=2")->assertNotFound();
+        }
+    }
+
     private function preTenancyPayload(string $visaType): array
     {
         return [
