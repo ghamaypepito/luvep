@@ -1,0 +1,48 @@
+name: Verify TKT-CJOFQI on production
+on:
+  push:
+    branches: [codex/live-cjofqi-agreement-bank]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 18
+    env:
+      QA_MERGE_SHA: '522351f9edaea4dd3a2b43800500f5af224678d0'
+      PRODUCTION_SSH_USER: ${{ secrets.VPS_USER }}
+      PRODUCTION_SSH_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for production deployment and its browser smoke test
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          deploy_run=
+          for attempt in $(seq 1 24); do
+            deploy_run=$(gh run list --workflow deploy-production.yml --branch main --commit "$QA_MERGE_SHA" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            if [ -n "$deploy_run" ]; then break; fi
+            sleep 5
+          done
+          test -n "$deploy_run"
+          gh run watch "$deploy_run" --exit-status --interval 10
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify the three live templates using a rolled-back synthetic application
+        run: |
+          set -euo pipefail
+          [[ "$QA_MERGE_SHA" =~ ^[0-9a-f]{40}$ ]]
+          for attempt in 1 2 3; do
+            if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=12 "$PRODUCTION_SSH_USER@$PRODUCTION_SSH_HOST" \
+              "cd /var/www/epathways-production && QA_MERGE_SHA=$QA_MERGE_SHA php" < .github/staging-tests/cjofqi-live-preview.php; then
+              exit 0
+            else
+              code=$?
+              if [ "$code" -ne 255 ]; then exit "$code"; fi
+            fi
+            sleep 4
+          done
+          exit 255
