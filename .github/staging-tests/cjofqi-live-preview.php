@@ -52,8 +52,11 @@ try {
             $request = Request::create('/portal/accommodation/forms/agreements/preview', 'POST', [
                 'agreement_type' => $type, 'source' => 'general', 'source_id' => $form->id, 'data' => $data,
             ], server: ['HTTP_ACCEPT' => 'application/json']);
-            $request->setUserResolver(fn () => $staff);
             $app->instance('request', $request);
+            $request->setUserResolver(fn () => $staff);
+            if (request()->user() !== $staff) {
+                throw new RuntimeException('The synthetic staff user is not bound to the current request.');
+            }
             $step = $type.' application preview';
             $payload = $controller->preview($request)->getData(true);
             $step = $type.' HTML verification';
