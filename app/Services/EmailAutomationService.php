@@ -68,6 +68,18 @@ class EmailAutomationService
 
             $department = $this->registry->departmentOf($eventKey);
 
+            if ($variant = LeadDocument::FINAL_VISA_OUTCOMES[$eventKey] ?? null) {
+                $documentId = null;
+                if ($lead->portalUser()->where('role', 'lead')->where('is_active', true)->exists()) {
+                    $documentId = $lead->documents()->sharedFinalVisaOutcome()
+                        ->where('source_variant', $variant)
+                        ->latest('created_at')->latest('id')->value('id');
+                }
+                $context['visa_outcome_url'] = $documentId
+                    ? route('portal.lead.documents.visa-outcome', ['docId' => $documentId])
+                    : route('portal.lead.documents');
+            }
+
             foreach ($messages as $msg) {
                 if (empty($msg->template_key)) {
                     continue;

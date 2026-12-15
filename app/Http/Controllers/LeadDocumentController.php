@@ -2695,9 +2695,24 @@ class LeadDocumentController extends Controller
         $doc->save();
     }
 
+    public function downloadVisaOutcome(Request $request, int $docId)
+    {
+        $user = $request->user();
+        abort_unless($user->isLead() && $user->lead_id, 404);
+
+        $document = LeadDocument::where('lead_id', $user->lead_id)
+            ->sharedFinalVisaOutcome()->findOrFail($docId);
+
+        return $this->streamDocument($request, $document);
+    }
+
     public function download(Request $request, $docId)
     {
-        $doc = LeadDocument::findOrFail($docId);
+        return $this->streamDocument($request, LeadDocument::findOrFail($docId));
+    }
+
+    private function streamDocument(Request $request, LeadDocument $doc)
+    {
         $user = Auth::user();
         if ($user->isLead() && $doc->source_variant === 'engagement:written_agreement') {
             abort_unless($doc->lead_id === $user->lead_id && $doc->isClientSharedWrittenAgreement(), 404);

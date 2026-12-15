@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Lead;
+use App\Models\LeadDocument;
 use Illuminate\Support\Str;
 
 /**
@@ -80,6 +81,10 @@ class EmailEventRegistry
         $stageEvents = [];
         foreach (Lead::IMMIGRATION_STAGES as $stage) {
             $vars = ['first_name', 'stage', 'adviser_name', 'tracker_url'];
+            $key = 'immigration.stage.'.Str::slug($stage, '_');
+            if (isset(LeadDocument::FINAL_VISA_OUTCOMES[$key])) {
+                $vars[] = 'visa_outcome_url';
+            }
             // The RFI move captures a response deadline + note, passed to the
             // email — advertise them so admins can use them in the template.
             if (in_array($stage, ['Request for Information', 'Request for Medical'], true)) {
@@ -87,7 +92,7 @@ class EmailEventRegistry
                 $vars[] = 'status_detail';
             }
             $stageEvents[] = [
-                'key' => 'immigration.stage.'.Str::slug($stage, '_'),
+                'key' => $key,
                 'label' => 'Moved to '.$stage,
                 'when' => 'When the case stage changes to “'.$stage.'”',
                 'vars' => $vars,

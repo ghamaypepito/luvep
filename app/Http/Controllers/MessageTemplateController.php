@@ -39,6 +39,7 @@ class MessageTemplateController extends Controller
         ['name' => 'assigned_staff_name', 'description' => 'Assigned staff member, or "the EP team"'],
         ['name' => 'status', 'description' => 'Application status (passed when staff send an update)'],
         ['name' => 'status_detail', 'description' => 'Optional note describing the status change'],
+        ['name' => 'visa_outcome_url', 'description' => 'Secure link to the latest shared document for an approval or decline email'],
         ['name' => 'event_name', 'description' => 'Event title (event_registration template)'],
         ['name' => 'event_date', 'description' => 'Event date (event_registration template)'],
         ['name' => 'event_time', 'description' => 'Event time (event_registration template)'],
@@ -589,6 +590,7 @@ class MessageTemplateController extends Controller
             'reason' => 'This is a sample reason.',
             'status' => 'Under Review',
             'status_detail' => 'Your application is currently being reviewed by our team.',
+            'visa_outcome_url' => route('portal.lead.documents'),
         ]);
 
         return back()->with('success', 'Test message sent.');

@@ -24,6 +24,19 @@ class LeadDocument extends Model
 
     public const STATUS_STAFF_SHARED = 'StaffShared';
 
+    public const FINAL_VISA_OUTCOMES = [
+        'immigration.stage.approved_visa' => 'outcome:approved_visa',
+        'immigration.stage.decline_visa' => 'decline',
+    ];
+
+    public function scopeSharedFinalVisaOutcome($query)
+    {
+        return $query->where('status', self::STATUS_STAFF_SHARED)
+            ->whereIn('source_variant', array_values(self::FINAL_VISA_OUTCOMES))
+            ->whereNull('checklist_key')
+            ->whereNull('dependent_id');
+    }
+
     public const SOURCE_UPLOAD = 'upload';
 
     public const SOURCE_GENERATED = 'generated';
