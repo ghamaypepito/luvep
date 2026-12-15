@@ -6,7 +6,7 @@ const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const origin = 'https://staging.epathways.co.nz';
 assert.equal(fixture.origin, origin);
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1600, height: 1450 }, timezoneId: 'Pacific/Auckland', locale: 'en-NZ' });
+const page = await browser.newPage({ viewport: { width: 1600, height: 1820 }, timezoneId: 'Pacific/Auckland', locale: 'en-NZ' });
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.name));
 page.on('response', (response) => {
@@ -51,9 +51,10 @@ try {
     await expiry.fill(fixture.expiry);
     await saveDates();
     await page.reload();
+    await expect(page.getByText('Approved Visa', { exact: true }).first()).toBeInViewport();
     await expect(approval).toHaveValue(fixture.approval);
     await expect(expiry).toHaveValue(fixture.expiry);
-    await datePanel.scrollIntoViewIfNeeded();
+    await expect(datePanel).toBeInViewport();
     await page.screenshot({ path: 'proof/01-approved-visa.png', animations: 'disabled' });
 
     step = 'save and reload the decline date';
@@ -64,8 +65,9 @@ try {
     await decline.fill(fixture.decline);
     await saveDates();
     await page.reload();
+    await expect(page.getByText('Decline Visa', { exact: true }).first()).toBeInViewport();
     await expect(decline).toHaveValue(fixture.decline);
-    await datePanel.scrollIntoViewIfNeeded();
+    await expect(datePanel).toBeInViewport();
     await page.screenshot({ path: 'proof/02-declined-visa.png', animations: 'disabled' });
     assert.deepEqual(errors, []);
     console.log('Verified stage-specific fields, invalid expiry, saved dates after reload, and the undecided stage.');

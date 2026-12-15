@@ -32,7 +32,19 @@ try {
                 $user->forceFill(['is_active' => false, 'remember_token' => null, 'password' => Str::random(56)])->saveQuietly();
                 DB::table('sessions')->where('user_id', $user->id)->delete();
             }
-            Lead::withoutEvents(fn () => $cases->get()->each->forceDelete());
+            $fixtures = $cases->get();
+            DB::table('visa_applications')->whereIn('lead_id', $fixtures->modelKeys())
+                ->whereColumn('root_lead_id', 'lead_id')->where('sequence', 1)->delete();
+            Lead::withoutEvents(fn () => $fixtures->each->forceDelete());
+
+            $priorUser = User::where('email', 'qa-315-49436403716-1@example.test')->where('role', $role)
+                ->where('name', 'Visa Dates QA Manager')->where('is_active', false)->first();
+            if ($priorUser) {
+                $priorCases = DB::table('case_audit_views')->where('viewer_id', $priorUser->id)->select('lead_id');
+                DB::table('visa_applications')->whereIn('lead_id', $priorCases)
+                    ->whereColumn('root_lead_id', 'lead_id')->where('sequence', 1)
+                    ->whereNotIn('lead_id', DB::table('leads')->select('id'))->delete();
+            }
         });
         echo "Temporary login disabled and synthetic cases removed.\n";
         exit(0);
