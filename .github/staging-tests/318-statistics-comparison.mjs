@@ -6,7 +6,7 @@ const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const origin = 'https://staging.epathways.co.nz';
 assert.equal(fixture.origin, origin);
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1500, height: 1260 }, locale: 'en-NZ', timezoneId: 'Pacific/Auckland' });
+const page = await browser.newPage({ viewport: { width: 1500, height: 1620 }, locale: 'en-NZ', timezoneId: 'Pacific/Auckland' });
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.name));
 page.on('response', (response) => {
@@ -77,7 +77,11 @@ try {
         await expect(row.locator('td span:last-child')).toHaveText(changes);
     }
     await expect(comparison.getByText('In progress', { exact: true })).toBeVisible();
-    await panel.screenshot({ path: 'proof/all-months-and-year-comparison.png', animations: 'disabled' });
+    await panel.screenshot({
+        path: 'proof/all-months-and-year-comparison.png',
+        animations: 'disabled',
+        style: 'button[aria-label="Open EP Assistant"] { visibility: hidden; }',
+    });
 
     step = 'confirm single-month and yearly views still work';
     await monthFilter.selectOption('11');
