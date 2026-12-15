@@ -113,6 +113,68 @@ class AccommodationAgreementEnhancementTest extends TestCase
         ];
     }
 
+    public function test_linked_bank_details_appear_only_under_the_primary_applicant_in_all_agreement_types(): void
+    {
+        [, , , $source, $data] = $this->setupAgreement();
+        $bank = ['account_name' => 'Synthetic <Primary> Holder', 'account_number' => '00-0000-0000000-00'];
+        $source->update(['data' => ['bank' => $bank]]);
+        $data['subtenants'][0]['bank_details'] = ['account_number' => 'untrusted-primary'];
+        $data['subtenants'][] = [
+            'first_name' => 'Co', 'last_name' => 'Tenant', 'email' => 'co@example.test', 'dob' => '1990-04-03',
+            'bank_details' => ['account_number' => 'untrusted-co-tenant'],
+        ];
+        $data['bank'] = ['particular' => 'Rent reference for primary', 'reference' => 'Synthetic property'];
+
+        foreach (array_keys(AccommodationAgreement::TYPES) as $type) {
+            $preview = $this->postJson('/portal/accommodation/forms/agreements/preview', [
+                'agreement_type' => $type, 'source' => 'general', 'source_id' => $source->id, 'data' => $data,
+            ])->assertOk()->assertJsonMissingPath('data.subtenants.0.bank_details');
+            $this->assertSameSectionOrder($preview->json('html'), [
+                '>Sub-Tenant 1 Details</div>', '>Bank Details</th>', $bank['account_number'], '>Sub-Tenant 2 Details</div>',
+            ]);
+            $this->assertStringContainsString('Synthetic &lt;Primary&gt; Holder', $preview->json('html'));
+            $this->assertStringNotContainsString('untrusted-', $preview->json('html'));
+            $this->assertStringContainsString('Rent reference for primary', $preview->json('html'));
+
+            $agreement = $this->generate($source, $data, $type);
+            $this->assertSame($bank, $agreement->data['subtenants'][0]['bank_details']);
+            $this->assertArrayNotHasKey('bank_details', $agreement->data['subtenants'][1]);
+            $pdf = (new Parser)->parseContent(Storage::disk('local')->get($agreement->pdf_path))->getText();
+            $this->assertStringContainsString($bank['account_number'], $pdf);
+            $this->assertStringNotContainsString('untrusted-', $pdf);
+        }
+
+        $root = '/portal/accommodation/forms/agreements/'.$agreement->id;
+        $source->update(['data' => ['bank' => ['account_number' => 'changed-after-issue']]]);
+        $edit = $this->getJson($root.'/edit')->assertOk()->assertJsonMissingPath('data.subtenants.0.bank_details');
+        $this->post($root.'/revise', ['version' => 1, 'data' => $edit->json('data')])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame($bank, $agreement->fresh()->data['subtenants'][0]['bank_details']);
+    }
+
+    public function test_onboarding_uses_its_own_bank_details_and_missing_source_details_stay_blank(): void
+    {
+        [, , $property, $general, $data] = $this->setupAgreement();
+        $general->update(['data' => ['bank' => ['account_number' => 'unrelated-source']]]);
+        $onboarding = $this->onboardingSource($property);
+        $onboarding->update([
+            'pre_tenancy_form_data' => ['bank' => ['account_name' => 'Onboarding Fixture', 'account_number' => '00-1111-0000000-00']],
+        ]);
+        $payload = ['agreement_type' => 'standard_flatmate', 'source' => 'onboarding', 'source_id' => $onboarding->id, 'data' => $data];
+        $preview = $this->postJson('/portal/accommodation/forms/agreements/preview', $payload)->assertOk();
+        $this->assertStringContainsString('00-1111-0000000-00', $preview->json('html'));
+        $this->assertStringNotContainsString('unrelated-source', $preview->json('html'));
+
+        $onboarding->update(['pre_tenancy_form_data' => []]);
+        $preview = $this->postJson('/portal/accommodation/forms/agreements/preview', $payload)->assertOk();
+        $this->assertStringContainsString('>Bank Details</th>', $preview->json('html'));
+        $this->assertStringNotContainsString('00-1111-0000000-00', $preview->json('html'));
+        $this->assertStringNotContainsString('unrelated-source', $preview->json('html'));
+
+        $visitor = User::factory()->create(['role' => 'education', 'portal_access' => ['accommodation']]);
+        $this->actingAs($visitor)->postJson('/portal/accommodation/forms/agreements/preview', $payload)->assertForbidden();
+    }
+
     public function test_welcome_packages_use_the_submitted_snapshot_in_preview_pdf_and_signing_document(): void
     {
         [, , , , $data] = $this->setupAgreement();
