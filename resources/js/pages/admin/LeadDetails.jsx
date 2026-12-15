@@ -629,7 +629,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
         });
     };
     const notePanelProps = {
-        leadId: backendLead.id, notes, currentUser, staffOptions, programOptions,
+        leadId: backendLead.id, notes, currentUser, staffOptions, programOptions, immigrationFollowUp,
         educationReport: portalBase === '/portal/education' || (portalBase === '/admin' && currentUser?.role === 'education'),
     };
     const pendingActivity = overview?.steps?.filter((step) => step.state === 'todo') || [];
@@ -1192,6 +1192,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
 
             {/* ── Lead Stats tab — dashboard-style quick stats + AI hero ── */}
             <div className={activeTab === 'stats' ? 'space-y-5' : 'hidden'}>
+                {immigrationFollowUp && <ImmigrationLeadFollowUpForm key={backendLead.id} leadId={backendLead.id} options={immigrationFollowUp} />}
                 {showRecentActivity && <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                     <NotesPanel key={backendLead.id} {...notePanelProps} activity={[...activity, ...recentCommunications]}
                         pending={pendingActivity} canAddNote={canAddRecentNote} />
@@ -1207,7 +1208,6 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
 
                 <ProposedProgramsCard proposal={proposal} leadId={backendLead.id} programOptions={programOptions}
                     onViewProgram={setViewProgramId} cardRef={canEditShortlistFromHeader ? shortlistCard : undefined} />
-                {immigrationFollowUp && <ImmigrationLeadFollowUpForm key={backendLead.id} leadId={backendLead.id} options={immigrationFollowUp} />}
                 <EnrolmentProgramsCard programText={studyPlan.preferred_course} programSchools={studyPlan.program_schools} unionSchools={backendLead.student_school} programOptions={programOptions} onViewProgram={setViewProgramId} planned={Boolean(studentEnrolmentProfile)} />
                 {isEducationStudentProfile && <EducationStudentTracking lead={backendLead} plan={studyPlan} />}
                 <AICapabilityHero lead={backendLead} />
@@ -5440,7 +5440,7 @@ const GOAL_STATUS_OPTS = ['Consultation Done', 'For Proposal', 'Proposal Sent', 
 // dropdown filtered to roles that legitimately pre-screen leads.
 const PRESCREEN_ROLES = ['sales', 'education', 'admin'];
 
-function NotesPanel({ leadId, notes, currentUser, staffOptions = [], programOptions = [], educationReport = false, activity, pending, canAddNote }) {
+function NotesPanel({ leadId, notes, currentUser, staffOptions = [], programOptions = [], educationReport = false, immigrationFollowUp, activity, pending, canAddNote }) {
     const [reportActivity, setReportActivity] = useState('update');
     const [notePrograms, setNotePrograms] = useState([]);
     const writeBase = useWriteBase();
@@ -5457,6 +5457,7 @@ function NotesPanel({ leadId, notes, currentUser, staffOptions = [], programOpti
     const [goalBy, setGoalBy] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [editingId, setEditingId] = useState(null);
+    const [classifyingNoteId, setClassifyingNoteId] = useState(null);
     const [editBody, setEditBody] = useState('');
     const [composerOpen, setComposerOpen] = useState(false);
     const [postedNotes, setPostedNotes] = useState(0);
@@ -5697,6 +5698,7 @@ function NotesPanel({ leadId, notes, currentUser, staffOptions = [], programOpti
 
     const renderNote = (n) => {
         const canEdit = currentUser && (currentUser.is_admin || currentUser.id === n.user_id);
+        const canClassify = immigrationFollowUp && currentUser?.id === n.user_id && !n.follow_up_activity;
         const isEditing = editingId === n.id;
         const kind = NOTE_KIND_META[n.kind];
         const label = kind?.label || ({ risk: 'Risk', client_contact: 'Client contact' })[n.kind] || 'Internal note';
@@ -5778,7 +5780,7 @@ function NotesPanel({ leadId, notes, currentUser, staffOptions = [], programOpti
                 ) : (
                     <>
                         <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap break-words">{n.body}</p>
-                        {(!activity || canAddNote) && <div className="flex items-center gap-3 mt-2 text-[10px] uppercase tracking-widest font-bold">
+                        {(!activity || canAddNote) && <div className="flex flex-wrap items-center gap-3 mt-2 text-[10px] uppercase tracking-widest font-bold">
                             <button type="button" onClick={() => togglePin(n)} className="text-gray-400 hover:text-amber-600 transition-colors">
                                 {n.pinned ? 'Unpin' : 'Pin'}
                             </button>
@@ -5788,7 +5790,12 @@ function NotesPanel({ leadId, notes, currentUser, staffOptions = [], programOpti
                                     <button type="button" onClick={() => remove(n)} className="text-gray-400 hover:text-red-600 transition-colors">Delete</button>
                                 </>
                             )}
+                            {canClassify && <button type="button" onClick={() => setClassifyingNoteId(n.id)} className="text-teal-800 hover:underline">
+                                Add to follow-up report
+                            </button>}
                         </div>}
+                        {canClassify && classifyingNoteId === n.id && <ImmigrationLeadFollowUpForm
+                            key={n.id} leadId={leadId} options={immigrationFollowUp} noteId={n.id} onClose={() => setClassifyingNoteId(null)} />}
                     </>
                 )}
             </li>
