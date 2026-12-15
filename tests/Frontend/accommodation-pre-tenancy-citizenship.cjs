@@ -28,7 +28,7 @@ const inertia = {
             errors,
             setData: (key, value) => updateData(typeof key === 'function' ? key : previous => ({ ...previous, [key]: value })),
             clearErrors: (...keys) => setErrors(previous => Object.fromEntries(Object.entries(previous).filter(([name]) => !keys.includes(name)))),
-            post: url => posts.push({ url, data }),
+            post: (url, options) => posts.push({ url, data, options }),
         };
     },
 };
@@ -102,6 +102,9 @@ const upload = (id, name) => React.act(async () => {
     assert.equal(uploads.length, 4);
     assert.notEqual(uploads[0].applicant, uploads[2].applicant);
     assert.ok(uploads.every(upload => upload.url === '/apply/pre-tenancy/occupant-document'));
+    await React.act(async () => posts[1].options.onSuccess({ props: { flash: { error: "Please try submitting again." } } }));
+    assert.ok(document.querySelector("form"));
+    assert.match(document.querySelector("[role=alert]").textContent, /Please try submitting again/);
     await React.act(async () => root.unmount());
     dom.window.close();
     console.log('Pre-Tenancy citizenship UI passed: option, separate uploads before birthdate, citizen waiver, and safe tenant removal.');
