@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Head, Link, router } from "@inertiajs/react";
+import VisaStatistics from "@/components/immigration/VisaStatistics";
 import {
     Globe, ClipboardCheck, Calendar, FolderOpen, FileBadge, AlertTriangle,
     CheckCircle2, Clock, TrendingUp, Star, ShieldCheck, FileCheck2, User,
@@ -30,7 +31,7 @@ const timeAgo = (iso) => {
 const fmtDate = (iso) => iso ? new Date(iso).toLocaleDateString("en-NZ", { day: "numeric", month: "short", year: "numeric" }) : "—";
 
 export default function ImmigrationDashboard({
-    tiles = {}, pipeline = [], inz_aging = null, iaa = null,
+    tiles = {}, visa_statistics = null, pipeline = [], inz_aging = null, iaa = null,
     monthly = [], urgent = {}, week_appointments = [],
     recent_intakes = [], recent_reviews = [],
 }) {
@@ -54,6 +55,8 @@ export default function ImmigrationDashboard({
             <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
                 {tileSpecs.map((t, i) => <TopTile key={i} {...t} />)}
             </div>
+
+            {visa_statistics && <VisaStatistics statistics={visa_statistics} />}
 
             {/* Two-column: visa-case pipeline + INZ pipeline */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
