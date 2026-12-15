@@ -27,10 +27,22 @@ const VISA_LABEL = {
 };
 
 export default function PersonalTab(props) {
-    return <PersonalForm key={props.lead?.id} {...props} />;
+    return <PersonalForm key={`${props.lead?.id}-${props.visaDecisionDates?.stage ?? ""}`} {...props} />;
 }
 
-function PersonalForm({ lead = {}, intake = null, assessmentCompleteness = null, activity = [], passportPrefillAvailable = false, canCorrectCaseNames = false }) {
+function PersonalForm({ lead = {}, intake = null, assessmentCompleteness = null, activity = [], passportPrefillAvailable = false, canCorrectCaseNames = false, visaDecisionDates = null }) {
+    const dates = useForm({
+        stage: visaDecisionDates?.stage,
+        effective_on: visaDecisionDates?.effective_on ?? "",
+        expiry_on: visaDecisionDates?.expiry_on ?? "",
+    });
+    const decisionFormId = `visa-decision-dates-${lead.id}`;
+    const approved = visaDecisionDates?.stage === "Approved Visa";
+    const submitDecisionDates = (event) => {
+        event.preventDefault();
+        dates.patch(`/portal/immigration/cases/${lead.id}/decision-dates`, { preserveScroll: true });
+    };
+
     const form = useForm({
         first_name:        lead.first_name || "",
         middle_name:       lead.middle_name || "",
@@ -243,6 +255,20 @@ function PersonalForm({ lead = {}, intake = null, assessmentCompleteness = null,
                             <input type="text" value={data.citizenship} onChange={(e) => setData("citizenship", e.target.value)} className={IC} maxLength={120} />
                         </F>
                     </Section>
+                    {visaDecisionDates && (
+                        <Section title="Visa decision dates">
+                            <DecisionDateField formId={decisionFormId} name="effective_on" label={approved ? "Approval Date" : "Declined Date"} dates={dates} />
+                            {approved && <DecisionDateField formId={decisionFormId} name="expiry_on" label="Expiry Date" dates={dates} />}
+                            <div className="col-span-full flex items-center gap-3 flex-wrap">
+                                <button type="submit" form={decisionFormId} disabled={dates.processing || !dates.isDirty}
+                                    className="rounded-lg bg-slate-900 px-3 py-2 text-[13px] font-semibold text-white disabled:opacity-50">
+                                    Save visa dates
+                                </button>
+                                {dates.recentlySuccessful && <span role="status" className="text-[13px] text-emerald-700">Visa dates saved</span>}
+                                {dates.errors.stage && <span role="alert" className="text-[13px] text-red-600">{dates.errors.stage}</span>}
+                            </div>
+                        </Section>
+                    )}
                 </div>
 
                 {/* RIGHT — verification / lodgement sidebar */}
@@ -321,6 +347,8 @@ function PersonalForm({ lead = {}, intake = null, assessmentCompleteness = null,
             </div>
           </fieldset>
         </form>
+        {/* Keep decision dates independent of the required Personal inputs. */}
+        {visaDecisionDates && <form id={decisionFormId} onSubmit={submitDecisionDates} />}
 
         {intake?.data ? (
             <AssessmentSubmission intake={intake} leadId={lead.id} completeness={assessmentCompleteness} />
@@ -333,6 +361,20 @@ function PersonalForm({ lead = {}, intake = null, assessmentCompleteness = null,
             </div>
         )}
       </div>
+    );
+}
+
+function DecisionDateField({ formId, name, label, dates }) {
+    const id = `${formId}-${name}`;
+
+    return (
+        <F label={label} htmlFor={id}>
+            <input id={id} form={formId} type="date" value={dates.data[name]}
+                onChange={(event) => dates.setData(name, event.target.value)} className={IC}
+                disabled={dates.processing} aria-invalid={Boolean(dates.errors[name])}
+                aria-describedby={dates.errors[name] ? `${id}-error` : undefined} />
+            {dates.errors[name] && <p id={`${id}-error`} role="alert" className="mt-1 text-xs text-red-600">{dates.errors[name]}</p>}
+        </F>
     );
 }
 
@@ -355,10 +397,10 @@ const BADGE = {
     lock: "bg-gray-100 text-gray-600",
 };
 
-function F({ label, required, badge, children }) {
+function F({ label, required, badge, children, htmlFor }) {
     return (
         <div className="min-w-0">
-            <label className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+            <label htmlFor={htmlFor} className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">
                 {label}{required && <span className="text-red-500">*</span>}
                 {badge && <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded normal-case tracking-normal ${BADGE[badge.tone] || BADGE.lock}`}>{badge.text}</span>}
             </label>

@@ -20,6 +20,73 @@ class VisaStatusDatesTest extends TestCase
         ]);
     }
 
+    public function test_personal_tab_saves_approval_and_expiry_without_contact_details(): void
+    {
+        $this->withoutVite();
+        $this->travelTo(Carbon::parse('2026-12-05T01:00:00Z'));
+        $case = $this->application('Visa 1', 'Approved Visa', [
+            ['department' => 'immigration', 'stage' => 'Approved Visa', 'at' => '2026-12-05T00:00:00Z', 'effective_on' => '2026-12-04'],
+        ]);
+        $url = "/portal/immigration/cases/{$case->id}";
+        $this->actingAs(User::factory()->create(['role' => 'immigration_manager']))
+            ->get($url.'/profile')->assertOk()
+            ->assertInertia(fn ($page) => $page->where('visaDecisionDates.effective_on', '2026-12-04'));
+
+        $this->patch($url.'/decision-dates', [
+            'stage' => 'Approved Visa', 'effective_on' => '2026-12-02', 'expiry_on' => '2026-12-01',
+        ])->assertSessionHasErrors('expiry_on');
+        $this->assertNull($case->fresh()->visa_expiry_on);
+        $this->assertSame('2026-12-04', $case->fresh()->stage_history[0]['effective_on']);
+
+        $this->patch($url.'/decision-dates', [
+            'stage' => 'Approved Visa', 'effective_on' => '2026-12-02', 'expiry_on' => '2027-12-02',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->get($url.'/profile')->assertInertia(fn ($page) => $page
+            ->where('visaDecisionDates.stage', 'Approved Visa')
+            ->where('visaDecisionDates.effective_on', '2026-12-02')
+            ->where('visaDecisionDates.expiry_on', '2027-12-02'));
+        $this->assertNull($case->fresh()->email);
+        $this->assertSame('2026-12-05T00:00:00Z', $case->fresh()->stage_history[0]['at']);
+        $this->get('/portal/immigration/reports?preset=custom&from=2026-12-02&to=2026-12-02')
+            ->assertInertia(fn ($page) => $page->where('activity.visas_approved', 1));
+    }
+
+    public function test_decline_date_works_on_older_cases_and_rejects_stale_or_unrelated_edits(): void
+    {
+        $this->withoutVite();
+        $this->travelTo(Carbon::parse('2026-12-05T01:00:00Z'));
+        $case = $this->application('Visa 2', 'Decline Visa');
+        $url = "/portal/immigration/cases/{$case->id}";
+        $this->actingAs(User::factory()->create(['role' => 'immigration_manager']))
+            ->get($url.'/profile')->assertInertia(fn ($page) => $page
+                ->where('visaDecisionDates.stage', 'Decline Visa')
+                ->where('visaDecisionDates.effective_on', null));
+
+        $this->patch($url.'/decision-dates', [
+            'stage' => 'Approved Visa', 'effective_on' => '2026-12-01',
+        ])->assertSessionHasErrors('stage');
+        $this->patch($url.'/decision-dates', [
+            'stage' => 'Decline Visa', 'effective_on' => '2026-12-01', 'expiry_on' => '2027-01-01',
+        ])->assertSessionHasErrors('expiry_on');
+        $this->patch($url.'/decision-dates', [
+            'stage' => 'Decline Visa', 'effective_on' => '2026-12-06',
+        ])->assertSessionHasErrors('effective_on');
+        $this->assertNull($case->fresh()->stage_history);
+
+        $this->patch($url.'/decision-dates', [
+            'stage' => 'Decline Visa', 'effective_on' => '2026-12-01',
+        ])->assertSessionHasNoErrors();
+        $this->assertSame('2026-12-01', $case->fresh()->stage_history[0]['effective_on']);
+        $this->get('/portal/immigration/reports?preset=custom&from=2026-12-01&to=2026-12-01')
+            ->assertInertia(fn ($page) => $page->has('outcomes.declined', 1));
+
+        $pending = $this->application('Visa 3', 'Visa Lodged');
+        $this->get("/portal/immigration/cases/{$pending->id}/profile")
+            ->assertInertia(fn ($page) => $page->where('visaDecisionDates', null));
+        $this->actingAs(User::factory()->create(['role' => 'education']))
+            ->patch($url.'/decision-dates', ['stage' => 'Decline Visa', 'effective_on' => null])->assertForbidden();
+    }
+
     public function test_late_approval_uses_the_effective_date_for_the_report_and_keeps_the_entry_timestamp(): void
     {
         $this->withoutVite();
