@@ -97,6 +97,11 @@
             <tr><td class="label">Email</td><td colspan="3">{!! $f($s['email'] ?? '') !!}</td></tr>
             <tr><td class="label">Mobile No / WhatsApp</td><td colspan="3">{!! $f($s['mobile'] ?? '') !!}</td></tr>
             <tr><td class="label">Visa Type</td><td colspan="3">{!! $f($s['visa_type'] ?? '') !!}</td></tr>
+            @if($i === 0 && isset($s['bank_details']))
+                <tr><th scope="rowgroup" colspan="4" class="label">Bank Details</th></tr>
+                <tr><td class="label">Account name</td><td colspan="3">{!! $f($s['bank_details']['account_name'] ?? '') !!}</td></tr>
+                <tr><td class="label">Account number</td><td colspan="3">{!! $f($s['bank_details']['account_number'] ?? '') !!}</td></tr>
+            @endif
             @if($i > 0)
                 <tr><td class="label">Relationship to Sub-Tenant 1</td><td colspan="3">{!! $f($s['relationship'] ?? '') !!}</td></tr>
             @endif

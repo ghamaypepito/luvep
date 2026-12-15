@@ -118,6 +118,9 @@ class AccommodationAgreementController extends Controller
             $agreement = AccommodationAgreement::findOrFail($v['revision_id']);
             abort_unless($agreement->canRevise(), 409);
             $data = $this->withWelcomePackages($data, ['data' => $agreement->data]);
+            $data = $this->withPrimaryBankDetails($data, $agreement->data['subtenants'][0]['bank_details'] ?? null);
+        } elseif ($ctx !== null) {
+            $data = $this->withPrimaryBankDetails($data, $ctx['data']['bank'] ?? []);
         }
         $data['signer_indexes'] = AgreementSigners::indexes($data['subtenants']);
         $data['layout_version'] = AccommodationAgreement::LAYOUT_EXALT_2026_11;
@@ -131,6 +134,8 @@ class AccommodationAgreementController extends Controller
             'adminSignature' => $signatory?->signatureDataUriTrimmed(),
             'adminName' => AgreementTerms::SIGNATORY,
         ])->render();
+
+        Arr::forget($data, 'subtenants.0.bank_details');
 
         return $request->expectsJson() ? response()->json(['html' => $html, 'data' => $data])
             : response($html)->header('Content-Type', 'text/html');
@@ -156,6 +161,7 @@ class AccommodationAgreementController extends Controller
 
         $data = app(AgreementTerms::class)->calculate($v['data'], issuing: true, agreementType: $v['agreement_type']);
         $data = $this->withWelcomePackages($data, $ctx);
+        $data = $this->withPrimaryBankDetails($data, $ctx['data']['bank'] ?? []);
         // Preserve the issued layout when the signing flow re-renders this agreement.
         $data['layout_version'] = AccommodationAgreement::LAYOUT_EXALT_2026_11;
         $signatory = app(AgreementTerms::class)->signatory();
@@ -247,10 +253,13 @@ class AccommodationAgreementController extends Controller
         $this->authorizeAgreementManagement($request);
         abort_unless($agreement->canRevise(), 409);
 
+        $data = Arr::only($agreement->data ?? [], ['property_id', 'notes', 'subtenants', 'tenancy', 'costs', 'bank']);
+        Arr::forget($data, 'subtenants.0.bank_details');
+
         return response()->json([
             'agreement_type' => $agreement->agreement_type,
             'version' => $agreement->data['revision'] ?? 1,
-            'data' => Arr::only($agreement->data ?? [], ['property_id', 'notes', 'subtenants', 'tenancy', 'costs', 'bank']),
+            'data' => $data,
         ]);
     }
 
@@ -289,6 +298,7 @@ class AccommodationAgreementController extends Controller
                     'data' => Arr::except($current->data ?? [], ['revisions']),
                 ];
                 $data = $this->withWelcomePackages($data, ['data' => $current->data]);
+                $data = $this->withPrimaryBankDetails($data, $current->data['subtenants'][0]['bank_details'] ?? null);
                 $data['layout_version'] = AccommodationAgreement::LAYOUT_EXALT_2026_11;
                 $data['admin_signature'] = $signature;
                 $data['admin_name'] = AgreementTerms::SIGNATORY;
@@ -463,6 +473,21 @@ class AccommodationAgreementController extends Controller
         $packages = $source['data']['welcome_packages'] ?? null;
         if (! empty($packages['packages'])) {
             $data['welcome_packages'] = $packages;
+        }
+
+        return $data;
+    }
+
+    private function withPrimaryBankDetails(array $data, mixed $bank): array
+    {
+        if (! isset($data['subtenants'][0]) || ! is_array($bank)) {
+            return $data;
+        }
+
+        // Use the linked applicant's saved values on issue and the stored snapshot on revision.
+        foreach (['account_name', 'account_number'] as $field) {
+            $value = $bank[$field] ?? null;
+            $data['subtenants'][0]['bank_details'][$field] = is_string($value) ? $value : '';
         }
 
         return $data;
