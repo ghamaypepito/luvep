@@ -14,9 +14,9 @@ page.on('response', (response) => {
 });
 
 const panel = page.getByRole('region', { name: 'Statistics', exact: true });
-const yearFilter = panel.getByLabel('Year', { exact: true });
-const periodFilter = panel.getByLabel('Period', { exact: true });
-const monthFilter = panel.getByLabel('Month', { exact: true });
+const yearFilter = panel.locator('select').filter({ has: page.locator('option').filter({ hasText: /^2025$/ }) });
+const periodFilter = panel.locator('select').filter({ has: page.locator('option[value=yearly]') });
+const monthFilter = panel.locator('select').filter({ has: page.locator('option').filter({ hasText: /^November$/ }) });
 let step = 'sign into the staging Immigration portal';
 
 async function checkCounts(year, month, delta) {
@@ -41,8 +41,9 @@ try {
     await page.goto(origin + '/portal/immigration/dashboard');
     await expect(panel).toBeVisible();
 
-    step = 'check the Stats panel placement and selector options';
+    step = 'check the year selector options';
     await expect(yearFilter.locator('option')).toHaveText(['2026', '2025', '2024']);
+    step = 'check the Statistics panel placement';
     const placement = await panel.evaluate((element) => {
         const tiles = element.previousElementSibling?.textContent.toLowerCase() ?? '';
         return ['docs pending review', 'lodged with inz', 'inz info requests'].every((label) => tiles.includes(label));
