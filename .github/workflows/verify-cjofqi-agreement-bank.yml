@@ -1,0 +1,148 @@
+name: Verify TKT-CJOFQI agreement bank details
+
+on:
+  push:
+    branches: [codex/verify-cjofqi-agreement-bank]
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: edbc428b53a6aed60535f2549ff1f7e631901fe2
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: npm ci
+      - run: npm run build
+      - name: Verify PDF worker build compatibility
+        run: node --test tests/js/pdf-worker-build.test.mjs tests/js/critical-dependencies.test.mjs tests/js/vif-supplement.test.mjs tests/js/vif-supplement-editing.test.mjs tests/js/vif-client-refresh.test.mjs
+      - name: Configure isolated test environment
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+      - name: Verify agreement bank details and generated PDFs
+        run: php vendor/bin/phpunit tests/Feature/AccommodationAgreementEnhancementTest.php --filter 'linked_bank_details|onboarding_uses_its_own_bank_details'
+      - name: Run complete regression suite
+        run: php -d memory_limit=1G vendor/bin/phpunit
+      - name: Verify workspace interactions and installation
+        run: |
+          node tests/Frontend/accommodation-carousel.cjs
+          node tests/Frontend/accommodation-tenant-link.cjs
+          node tests/Frontend/accommodation-agreements.cjs
+          node tests/Frontend/accommodation-welcome-packages.cjs
+          node tests/Frontend/accommodation-move-in.cjs
+          node tests/Frontend/accommodation-room-inventory.cjs
+          node tests/Frontend/accommodation-property-records.cjs
+          node tests/Frontend/accommodation-payment-schedule.cjs
+          node tests/Frontend/accommodation-weekly-property-summary.cjs
+          node tests/Frontend/accommodation-insights.cjs
+          node tests/Frontend/accommodation-shared-dtr.cjs
+          node tests/Frontend/accommodation-dtr-notes.cjs
+          node tests/Frontend/accommodation-gas-delivery.cjs
+          node tests/Frontend/accommodation-pre-tenancy-citizenship.cjs
+          node tests/Frontend/accommodation-viewing-booking.cjs
+          node tests/Frontend/accommodation-calendar.cjs
+          node tests/Frontend/accommodation-exalt-email-templates.cjs
+          node tests/Frontend/accommodation-onboarding.cjs
+          node tests/Frontend/accommodation-move-out.cjs
+          node tests/Frontend/brief-references.cjs
+          node tests/Frontend/accommodation-rental-invoices.cjs
+          node tests/Frontend/compose-studio.cjs
+          node tests/Frontend/compose-video.cjs
+          node tests/Frontend/accommodation-email-compose.cjs
+          node tests/Frontend/marketing-workflow-save.cjs
+          node tests/Frontend/calendar-social-post.cjs
+          node tests/Frontend/ghl-calendar.cjs
+          node tests/Frontend/ghl-post-media.cjs
+          node tests/Frontend/workspace-install.cjs
+          node tests/Frontend/assigned-task-focus.cjs
+          node tests/Frontend/assigned-case-helper.cjs
+          node tests/Frontend/immigration-case-list-order.cjs
+          node tests/Frontend/employer-job-checks.cjs
+          node tests/Frontend/client-pathway-menu.cjs
+          node tests/Frontend/user-view.cjs
+          node tests/Frontend/proposal-approval-confirmation.cjs
+          node tests/Frontend/agreement-custom-description.cjs
+          node tests/Frontend/consultancy-draft-delete.cjs
+          node tests/Frontend/confirm-dialog-keyboard.cjs
+          node tests/Frontend/education-cost-breakdown.cjs
+          node tests/Frontend/english-agreement-access.cjs
+          node tests/Frontend/offer-of-place-inbox.cjs
+          node tests/Frontend/partner-activity-tracker.cjs
+          node tests/Frontend/affiliate-performance.cjs
+          node tests/Frontend/education-lead-filter-headings.cjs
+          node tests/Frontend/education-parallel-stages.cjs
+          node tests/Frontend/affiliate-onboarding.cjs
+          node tests/Frontend/engagement-email-review.cjs
+          node tests/Frontend/case-invoice-draft.cjs
+          node tests/Frontend/staff-engagement-signature.cjs
+          node tests/Frontend/engagement-search.cjs
+          node tests/Frontend/engagement-delete.cjs
+          node tests/Frontend/reception-doorbell.cjs
+          node tests/Frontend/engagement-service-gst.cjs
+          node tests/Frontend/consultation-mode.cjs
+          node tests/Frontend/hr-return-link.cjs
+          node tests/Frontend/dtr-draft-history.cjs
+          node tests/Frontend/legacy-dtr-clock-correction.cjs
+          node tests/Frontend/hr-work-insights.cjs
+          node tests/Frontend/hr-report-changes.cjs
+          node tests/Frontend/hr-dtr-calendar.cjs
+          node tests/Frontend/hr-team.cjs
+          node tests/Frontend/hr-clock-maintenance.cjs
+          node tests/Frontend/hr-my-info.cjs
+          node tests/Frontend/hr-navigation.cjs
+          node tests/Frontend/hr-overview.cjs
+          node tests/Frontend/portal-layout-navigation.cjs
+          node tests/Frontend/help-center.cjs
+          node tests/Frontend/client-conversation-errors.cjs
+          node scripts/test-education-theme.mjs
+          node tests/Frontend/education-email.cjs
+          node tests/Frontend/school-visit-mail.cjs
+          node tests/Frontend/ticket-attachments.cjs
+          node tests/Frontend/ticket-request-edit.cjs
+          node tests/Frontend/ticket-board-actions.cjs
+          node tests/Frontend/ticket-analytics.cjs
+          node tests/Frontend/finance-analytics.cjs
+          node tests/Frontend/creative-analytics.cjs
+          node tests/Frontend/creative-request-actions.cjs
+          node tests/Frontend/creative-request-popup.cjs
+          node tests/Frontend/media-drive.cjs
+          node tests/Frontend/media-workspace.cjs
+          node tests/Frontend/education-note-activity.cjs
+          node tests/Frontend/education-report.cjs
+          node tests/Frontend/education-weekly-notes.cjs
+          node tests/Frontend/student-referral-name.cjs
+          node tests/Frontend/student-program-intakes.cjs
+          node tests/Frontend/education-dispositions.cjs
+          node tests/Frontend/education-leads.cjs
+          node tests/Frontend/education-intake-recovery.cjs
+          node tests/Frontend/assessment-case-link.cjs
+          node tests/Frontend/passport-prefill.cjs
+          node tests/Frontend/case-name-correction.cjs
+          node tests/Frontend/module-management-save.cjs
+          node tests/Frontend/nbi-client-pdf.cjs
+          node tests/Frontend/recent-visa.cjs
+          node tests/Frontend/resident-english-exception.cjs
+          node tests/Frontend/other-case-documents.cjs
+          node tests/Frontend/recent-visa-category.cjs
+          node tests/Frontend/education-personal-report.cjs
+          node tests/Frontend/education-dated-notes.cjs
+          node tests/Frontend/education-intake-monitoring.cjs
+          node tests/Frontend/education-application-forms.cjs
+          node tests/Frontend/education-note-documents.cjs
+          node tests/Frontend/education-activity-days.cjs
+          node tests/Frontend/education-age.cjs
+          node tests/Frontend/school-workspace.cjs
+          node --test tests/Frontend/ep-admin.test.cjs tests/js/ep-admin.test.mjs tests/js/ep-admin-time.test.mjs tests/Frontend/ep-agent.test.cjs tests/Frontend/ep-manager.test.cjs tests/Frontend/ep-navigation.test.cjs tests/js/ep-agent-client.test.mjs tests/Frontend/assessment-notes.cjs tests/js/task-comments.test.mjs tests/js/case-thread-replies.test.mjs tests/js/http-client-csrf.test.mjs tests/js/compose-message-panel.test.mjs tests/js/payment-proof-upload.test.mjs tests/js/payment-proof-review.test.mjs tests/js/hr-recent-days.test.mjs tests/js/hr-personal-task-editor.test.mjs
