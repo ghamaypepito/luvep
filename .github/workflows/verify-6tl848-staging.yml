@@ -20,17 +20,19 @@ jobs:
           php-version: '8.3'
           extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
           coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
       - run: composer install --no-interaction --prefer-dist
+      - run: npm ci
+      - run: npm run build
       - name: Verify dedicated actions and pathway regressions
         run: |
           cp .env.example .env
           php artisan key:generate
           php -d memory_limit=1G vendor/bin/phpunit tests/Feature/AccommodationMoveOutTest.php
-      - name: Install Chromium
-        run: |
-          npm --prefix /tmp/pathway-browser install --no-save --package-lock=false @playwright/test@1.59.1
-          /tmp/pathway-browser/node_modules/.bin/playwright install chromium
-          ln -s /tmp/pathway-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - run: npx playwright install chromium
       - name: Wait for staging deployment
         env:
           GH_TOKEN: ${{ github.token }}
