@@ -103,7 +103,7 @@ try {
         for (const [label, name] of files) {
             await expect(panel.getByRole('button', { name: label, exact: true })).toBeVisible();
             const path = await panel.getByRole('link', { name: 'Download ' + label, exact: true }).getAttribute('href');
-            const download = await page.request.get(path);
+            const download = await page.request.get(new URL(path, base).href);
             assert.equal(download.status(), 200);
             assert.ok(download.headers()['content-disposition'].includes(name));
         }
@@ -112,7 +112,7 @@ try {
     console.log('Authorized staff preview buttons and five tenant-scoped downloads passed.');
 } catch (error) {
     console.error('Browser verification failed during ' + step + ' (' + error.name + ').');
-    console.error(error.message);
+    console.error(error.message.replaceAll(fixture.password, '[redacted]'));
     process.exitCode = 1;
 } finally {
     await browser.close();
