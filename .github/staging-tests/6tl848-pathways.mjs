@@ -33,6 +33,7 @@ const counts = async () => {
     await loaded(dashboard);
     return [await count('Tenant Renewals', renewalPath), await count('Tenant Move-Outs', movePath)];
 };
+const query = name => 'search=' + encodeURIComponent(name);
 const record = (name) => page.getByRole('row').filter({ hasText: name });
 const choose = async (tenant, pathway, expected) => {
     await loaded(tenantPath(tenant));
@@ -82,7 +83,7 @@ try {
     await confirm();
 
     step = 'verify exclusive lists and save stages from list and tenant profile';
-    await loaded(renewalPath + '?view=table');
+    await loaded(renewalPath + '?view=table&' + query(renewalTenant.name));
     assert.deepEqual(await stages(page.getByLabel('Stage', { exact: true })), renewalStages);
     await expect(record(renewalTenant.name)).toHaveCount(1);
     await expect(record(moveTenant.name)).toHaveCount(0);
@@ -90,9 +91,9 @@ try {
     await loaded(tenantPath(renewalTenant));
     await expect(page.getByLabel('Pipeline stage')).toHaveValue('agreement');
     await save(page.getByLabel('Pipeline stage'), 'signed_agreement');
-    await loaded(renewalPath + '?view=table&stage=signed_agreement');
+    await loaded(renewalPath + '?view=table&stage=signed_agreement&' + query(renewalTenant.name));
     await expect(record(renewalTenant.name)).toHaveCount(1);
-    await loaded(movePath);
+    await loaded(movePath + '?' + query(moveTenant.name));
     assert.deepEqual(await stages(page.getByLabel('Stage', { exact: true })), moveStages);
     await expect(record(moveTenant.name)).toHaveCount(1);
     await expect(record(renewalTenant.name)).toHaveCount(0);
@@ -104,9 +105,9 @@ try {
     const expected = [baseline[0], baseline[1] + 2];
     assert.deepEqual(await counts(), expected);
     assert.deepEqual([await total(renewalPath), await total(movePath)], expected);
-    await loaded(movePath);
+    await loaded(movePath + '?' + query(renewalTenant.name));
     await expect(record(renewalTenant.name)).toHaveCount(1);
-    await loaded(renewalPath + '?scope=history&view=table');
+    await loaded(renewalPath + '?scope=history&view=table&' + query(renewalTenant.name));
     await expect(record(renewalTenant.name)).toContainText('Closed');
     await record(renewalTenant.name).getByRole('link', { name: /View move-out record/ }).click();
     await expect(page.getByText('Pathway closed after switch', { exact: true })).toBeVisible();
