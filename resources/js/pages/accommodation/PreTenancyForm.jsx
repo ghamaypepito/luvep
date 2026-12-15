@@ -186,9 +186,11 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
     // The local /dev/pre-tenancy preview uses a fake token — never post it (that
     // 404s); just show the thank-you so the whole flow can be reviewed.
     const [previewDone, setPreviewDone] = useState(false);
+    const [submitError, setSubmitError] = useState(null);
     const submit = (e) => {
         e.preventDefault();
         if (uploadsInProgress) return;
+        setSubmitError(null);
         if (token === "preview") {
             setPreviewDone(true);
             window.scrollTo({ top: 0, behavior: "smooth" });
@@ -203,7 +205,14 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
             forceFormData: true,
             preserveScroll: false,
             preserveState: general ? true : undefined,
-            onSuccess: () => { if (general && !renewal) { setPreviewDone(true); window.scrollTo({ top: 0, behavior: "smooth" }); } },
+            onSuccess: (page) => {
+                const { success, error } = page.props.flash || {};
+                if (error) setSubmitError(error);
+                if (general && !renewal && success) {
+                    setPreviewDone(true);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                }
+            },
         });
     };
 
@@ -260,6 +269,7 @@ export default function PreTenancyForm({ token, completed = false, prefill = {},
 
             <form onSubmit={submit} className="mx-auto max-w-3xl space-y-5 px-4 pb-20">
                 {/* Section 1 — Applicant */}
+                {submitError && <p role="alert" className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800">{submitError}</p>}
                 <SectionCard n="1" title="Tenant 1 — Your details">
                     <Field label="Full Legal Name (First, Middle, Surname)" hint="As per your valid ID" required error={errors.full_legal_name}>
                         <input className={inputClass} value={data.full_legal_name} onChange={(e) => setData("full_legal_name", e.target.value)} />
