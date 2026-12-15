@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Models\UserReview;
 use App\Services\Immigration\AssessmentCaseLink;
 use App\Services\Reports\ImmigrationLeadFollowUps;
+use App\Services\Reports\ImmigrationVisaStatistics;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Immigration\VisaProgressService;
 use App\Services\Reports\ReportWeek;
@@ -48,7 +49,7 @@ class ImmigrationController extends Controller
      * plate today", visa-case pipeline + INZ aging surface the active work,
      * and the public-submissions strip preserves the historical view.
      */
-    public function dashboard()
+    public function dashboard(ImmigrationVisaStatistics $statistics)
     {
         try {
             $now = now();
@@ -166,6 +167,7 @@ class ImmigrationController extends Controller
                     'cases_lodged' => $casesLodged,
                     'info_requests_outstanding' => $infoRequests,
                 ],
+                'visa_statistics' => $statistics->forDashboard(),
                 'pipeline' => $pipeline,
                 'inz_aging' => $inzAging,
                 'iaa' => $iaa,
