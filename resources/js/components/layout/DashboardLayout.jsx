@@ -43,7 +43,8 @@ import { AvatarPhoto } from "@/components/ui/Avatar";
  *     subtitle="Admin Panel"            // small label under the brand
  *     accent="bg-gray-900"              // colour for the avatar / portal dot
  *     nav={[{ name, href, icon }, { name, icon, children: [{ name, href, icon }] }]}
- *     settingsHref="/admin/settings"    // omit to hide the Settings link
+ *     settingsHref="/admin/settings"    // destination for general settings
+ *     settingsNav={[{ name, href, icon }]} // additional links grouped under Settings
  *   >
  *     {page}
  *   </DashboardLayout>
@@ -55,6 +56,7 @@ export default function DashboardLayout({
     subtitle = null,
     accent = "bg-gray-900",
     settingsHref = null,
+    settingsNav = [],
     footerNav = [],
 }) {
     const { hr } = usePage().props;
@@ -78,6 +80,21 @@ export default function DashboardLayout({
         : Object.entries(MODULE_NAV)
             .filter(([key]) => grantedModules.includes(key))
             .map(([, item]) => item);
+
+    const epAgent = props.auth?.ep_agent;
+    const settingsItems = [
+        ...(epAgent?.manager ? [{ name: "Ep Manager", href: "/ep-manager", icon: <Users size={16} /> }] : []),
+        ...(epAgent?.enabled && isPrivileged ? [{ name: "Ep Admin", href: "/admin/ep-agent", icon: <LayoutGrid size={16} /> }] : []),
+        ...settingsNav,
+    ];
+    const settingsGroup = settingsItems.length > 0 ? {
+        name: "Settings",
+        icon: <Settings size={18} />,
+        children: settingsHref ? [
+            { name: "General Settings", href: settingsHref, icon: <Settings size={16} /> },
+            ...settingsItems,
+        ] : settingsItems,
+    } : null;
 
     // Append a "Tools" section for granted admin modules, plus a collapsible
     // "Portals" group when the user can reach more than one portal.
@@ -163,6 +180,7 @@ export default function DashboardLayout({
     // The active group: a nav group whose child matches the URL, or the Portals
     // group whenever the user is anywhere inside one of their portals.
     const activeGroupName = () => {
+        if (settingsGroup && isAccordionActive(settingsGroup)) return settingsGroup.name;
         for (const item of navWithPortals) {
             if (item.children && isAccordionActive(item)) return item.name;
         }
@@ -191,12 +209,86 @@ export default function DashboardLayout({
     const getPageTitle = () => {
         if (url.split("?")[0] === "/help-center") return "Help Center";
         if (url.split("?")[0].endsWith("/media-drive")) return user?.role === "lead" ? "Shared folders" : "Media Drive";
+        const settingsChild = settingsGroup && activeChildFor(settingsGroup);
+        if (settingsChild) return settingsChild.name;
         for (const item of nav) {
             if (item.href && isPathMatch(item.href)) return item.name;
             const child = activeChildFor(item);
             if (child) return child.name;
         }
         return "Dashboard";
+    };
+
+    const renderNavGroup = (item) => {
+        const open = !!openAccordions[item.name];
+        const activeChild = activeChildFor(item);
+        const groupActive = activeChild !== null;
+        // Aggregate any child (or own) badge counts onto the group
+        // header so a collapsed group still signals pending items.
+        const groupBadge = (Number(item.badge) || 0)
+            + item.children.reduce((s, c) => s + (Number(c.badge) || 0), 0);
+        const groupBadgeTone = [item, ...item.children].some((x) => x.badgeTone === "danger")
+            ? "danger"
+            : [item, ...item.children].some((x) => x.badgeTone === "warning")
+                ? "warning"
+                : "default";
+        return (
+            <div key={item.name} className="flex flex-col">
+                <button
+                    type="button"
+                    onClick={() => toggleAccordion(item.name)}
+                    aria-expanded={open}
+                    className={`flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-200 group w-full text-left ${
+                        groupActive
+                            ? "bg-gray-100/80 text-gray-900 shadow-sm"
+                            : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                    }`}
+                >
+                    <div className={`${groupActive ? "text-gray-900" : "text-gray-500 group-hover:text-gray-600"}`}>
+                        {item.icon}
+                    </div>
+                    <span className="flex-1">{item.name}</span>
+                    {/* Show the rolled-up count only while collapsed —
+                        when open, each child shows its own badge. */}
+                    {! open && <NavBadge value={groupBadge} tone={groupBadgeTone} />}
+                    <ChevronDown
+                        size={16}
+                        className={`text-gray-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+                    />
+                </button>
+
+                <div
+                    className={`grid transition-all duration-300 ease-in-out ${
+                        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                    }`}
+                >
+                    <div className="overflow-hidden" inert={!open}>
+                        <div className="pl-4 pt-0.5 pb-0.5 flex flex-col gap-0.5 border-l border-gray-100 ml-6 mt-0.5">
+                            {item.children.map((child) => {
+                                const childActive = child === activeChild;
+                                return (
+                                    <Link
+                                        key={child.name}
+                                        href={child.href}
+                                        aria-current={childActive ? "page" : undefined}
+                                        onClick={() => setSidebarOpen(false)}
+                                        className={`flex items-center gap-3 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-200 ${
+                                            childActive
+                                                ? "bg-gray-900 text-white shadow-sm"
+                                                : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                                        }`}
+                                    >
+                                        <span className={childActive ? "text-white" : "text-gray-500"}>{child.icon}</span>
+                                        <span className="flex-1">{child.name}</span>
+                                        <NavBadge value={child.badge} tone={child.badgeTone} />
+                                    </Link>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        );
     };
 
     const SidebarContent = () => (
@@ -255,80 +347,9 @@ export default function DashboardLayout({
             )}
 
             </>}
-            {props.auth?.ep_agent?.manager && <div className="px-3 pb-2"><Link href="/ep-manager" onClick={() => setSidebarOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-[#254b3e] hover:bg-[#edf2e9]"><Users size={18} />Ep Manager</Link></div>}
-
-            {props.auth?.ep_agent?.enabled && ['admin', 'super_admin'].includes(user?.role) && <div className="px-3 pb-2"><Link href="/admin/ep-agent" onClick={() => setSidebarOpen(false)} className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold text-[#254b3e] hover:bg-[#edf2e9]"><LayoutGrid size={18} />Ep Admin</Link></div>}
-
             <div className="flex-1 overflow-y-auto px-3 py-1.5 flex flex-col gap-0.5 scrollbar-hide">
                 {navWithPortals.map((item) => {
-                    if (item.children) {
-                        const open = !!openAccordions[item.name];
-                        const activeChild = activeChildFor(item);
-                        const groupActive = activeChild !== null;
-                        // Aggregate any child (or own) badge counts onto the group
-                        // header so a collapsed group still signals pending items.
-                        const groupBadge = (Number(item.badge) || 0)
-                            + item.children.reduce((s, c) => s + (Number(c.badge) || 0), 0);
-                        const groupBadgeTone = [item, ...item.children].some((x) => x.badgeTone === "danger")
-                            ? "danger"
-                            : [item, ...item.children].some((x) => x.badgeTone === "warning")
-                                ? "warning"
-                                : "default";
-                        return (
-                            <div key={item.name} className="flex flex-col">
-                                <button
-                                    type="button"
-                                    onClick={() => toggleAccordion(item.name)}
-                                    className={`flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-200 group w-full text-left ${
-                                        groupActive
-                                            ? "bg-gray-100/80 text-gray-900 shadow-sm"
-                                            : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-                                    }`}
-                                >
-                                    <div className={`${groupActive ? "text-gray-900" : "text-gray-500 group-hover:text-gray-600"}`}>
-                                        {item.icon}
-                                    </div>
-                                    <span className="flex-1">{item.name}</span>
-                                    {/* Show the rolled-up count only while collapsed —
-                                        when open, each child shows its own badge. */}
-                                    {! open && <NavBadge value={groupBadge} tone={groupBadgeTone} />}
-                                    <ChevronDown
-                                        size={16}
-                                        className={`text-gray-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
-                                    />
-                                </button>
-
-                                <div
-                                    className={`grid transition-all duration-300 ease-in-out ${
-                                        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-                                    }`}
-                                >
-                                    <div className="overflow-hidden">
-                                        <div className="pl-4 pt-0.5 pb-0.5 flex flex-col gap-0.5 border-l border-gray-100 ml-6 mt-0.5">
-                                            {item.children.map((child) => {
-                                                const childActive = child === activeChild;
-                                                return (
-                                                    <Link
-                                                        key={child.name}
-                                                        href={child.href}
-                                                        className={`flex items-center gap-3 px-3 py-1.5 rounded-lg text-[13px] font-medium transition-all duration-200 ${
-                                                            childActive
-                                                                ? "bg-gray-900 text-white shadow-sm"
-                                                                : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
-                                                        }`}
-                                                    >
-                                                        <span className={childActive ? "text-white" : "text-gray-500"}>{child.icon}</span>
-                                                        <span className="flex-1">{child.name}</span>
-                                                        <NavBadge value={child.badge} tone={child.badgeTone} />
-                                                    </Link>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                </div>
-                            </div>
-                        );
-                    }
+                    if (item.children) return renderNavGroup(item);
 
                     // Allow non-link "section header" rows so the sidebar
                     // can be grouped (e.g. WORK / OUTREACH / ACCOUNT). A
@@ -388,7 +409,7 @@ export default function DashboardLayout({
                         <BookOpen size={18} aria-hidden="true" /> Help Center
                     </Link>
                 )}
-                {settingsHref && (
+                {settingsGroup ? renderNavGroup(settingsGroup) : settingsHref && (
                     <Link
                         href={settingsHref}
                         className="flex items-center gap-3 px-3 py-2 text-[13px] font-medium text-gray-600 hover:text-gray-900 hover:bg-gray-50 rounded-lg transition-colors"
