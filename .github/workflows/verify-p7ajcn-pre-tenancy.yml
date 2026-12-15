@@ -23,3 +23,35 @@ jobs:
           cp .env.example .env
           php artisan key:generate
       - run: php -d memory_limit=1G vendor/bin/phpunit --filter 'pre_tenancy_(keeps_each|citizens_can|visa_holders)'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npx playwright install chromium
+      - name: Check real uploads, submission and private staff downloads in Chromium
+        env:
+          APP_URL: http://127.0.0.1:8000
+          DB_CONNECTION: sqlite
+          SESSION_DRIVER: file
+          SESSION_SECURE_COOKIE: 'false'
+          CACHE_STORE: file
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: array
+        run: |
+          set -euo pipefail
+          export DB_DATABASE="$RUNNER_TEMP/p7ajcn-test.sqlite"
+          touch "$DB_DATABASE"
+          php artisan migrate --force
+          umask 077
+          fixture=$(mktemp)
+          php .github/p7ajcn-tests/fixture.php > "$fixture"
+          php artisan serve --host=127.0.0.1 --port=8000 > "$RUNNER_TEMP/p7ajcn-browser-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; rm -f "$fixture"' EXIT
+          for attempt in $(seq 1 25); do
+            if curl --fail --silent -o /dev/null http://127.0.0.1:8000/login; then break; fi
+            sleep 1
+          done
+          node .github/p7ajcn-tests/browser.mjs "$fixture"
