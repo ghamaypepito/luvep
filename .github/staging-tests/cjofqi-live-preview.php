@@ -53,6 +53,7 @@ try {
                 'agreement_type' => $type, 'source' => 'general', 'source_id' => $form->id, 'data' => $data,
             ], server: ['HTTP_ACCEPT' => 'application/json']);
             $request->setUserResolver(fn () => $staff);
+            $app->instance('request', $request);
             $step = $type.' application preview';
             $payload = $controller->preview($request)->getData(true);
             $step = $type.' HTML verification';
