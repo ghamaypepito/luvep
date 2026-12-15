@@ -1,0 +1,25 @@
+name: Verify TKT-P7AJCN pre-tenancy documents
+on:
+  push:
+    branches: [codex/test-p7ajcn-pre-tenancy]
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - name: Check PHP syntax and prepare an isolated test database
+        run: |
+          php -l app/Http/Controllers/PreTenancyFormController.php
+          php -l app/Http/Controllers/Portal/PreTenancyFormsController.php
+          php -l app/Services/Accommodation/PreTenancyDocuments.php
+          cp .env.example .env
+          php artisan key:generate
+      - run: php -d memory_limit=1G vendor/bin/phpunit --filter 'pre_tenancy_(keeps_each|citizens_can|visa_holders)'
