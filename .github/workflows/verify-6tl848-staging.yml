@@ -1,0 +1,68 @@
+name: Verify TKT-6TL848 tenant pipelines on staging
+on:
+  push:
+    branches: [codex/stage-6tl848-tenant-pipelines]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 16
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - name: Verify dedicated actions and pathway regressions
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          php -d memory_limit=1G vendor/bin/phpunit tests/Feature/AccommodationMoveOutTest.php
+      - name: Install Chromium
+        run: |
+          npm --prefix /tmp/pathway-browser install --no-save --package-lock=false @playwright/test@1.59.1
+          /tmp/pathway-browser/node_modules/.bin/playwright install chromium
+          ln -s /tmp/pathway-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - name: Wait for staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 49677954446 --exit-status --interval 10
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Test profiles, distinct lists, history and dashboard in staging
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          sha=$(sha256sum app/Http/Controllers/Portal/Accommodation/MoveOutController.php | cut -d' ' -f1)
+          run_fixture() {
+            for attempt in 1 2 3; do
+              if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=12 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+                "cd /var/www/epathways-staging && QA_MODE=$1 QA_RUN=$QA_RUN QA_SOURCE_HASH=$sha php" < .github/staging-tests/6tl848-pathways.php; then
+                return 0
+              else
+                code=$?
+                if [ "$code" -ne 255 ]; then return "$code"; fi
+              fi
+              sleep 4
+            done
+            return 255
+          }
+          cleanup() {
+            status=$?
+            run_fixture cleanup || status=1
+            rm -f -- "$fixture"
+            exit "$status"
+          }
+          trap cleanup EXIT
+          run_fixture setup > "$fixture"
+          node .github/staging-tests/6tl848-pathways.mjs "$fixture"
