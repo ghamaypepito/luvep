@@ -136,3 +136,7 @@ Schedule::command('education:course-completion-reminders')
     ->dailyAt('09:00')
     ->timezone('Pacific/Auckland')
     ->withoutOverlapping();
+
+
+Schedule::call(\App\Services\Accommodation\PreTenancyDocuments::pruneExpiredUploads(...))
+    ->name('accommodation:prune-pre-tenancy-uploads')->daily()->withoutOverlapping();

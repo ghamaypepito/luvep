@@ -6,6 +6,7 @@ use App\Models\AccommodationMoveOut;
 use App\Models\EoiSubmission;
 use App\Models\PreTenancyForm;
 use App\Models\Tenant;
+use App\Services\Accommodation\PreTenancyDocuments;
 use App\Services\Accommodation\WelcomePackages;
 use App\Services\OnboardingTransitionService;
 use App\Support\OnboardingPipeline;
@@ -25,9 +26,7 @@ class PreTenancyFormController extends Controller
 {
     private const NZ_CITIZEN = 'New Zealand citizen';
 
-    private const UPLOAD_RULES = 'required|file|mimes:pdf,jpg,jpeg,png,heic,webp|max:20480';
-
-    private const VISA_UPLOAD_RULES = 'exclude_if:visa_type,'.self::NZ_CITIZEN.'|'.self::UPLOAD_RULES;
+    public function __construct(private readonly PreTenancyDocuments $documents) {}
 
     private const ROOM_TYPES = [
         'One Room with its own private toilet and bathroom (ensuite)',
@@ -128,131 +127,88 @@ class PreTenancyFormController extends Controller
             return back()->with('error', 'This form has already been submitted.');
         }
 
-        $data = $request->validate([
-            // Main applicant
-            'full_legal_name' => 'required|string|max:191',
-            'id_number' => 'required|string|max:100',
-            'age' => 'required|string|max:10',
-            'email' => 'required|email|max:191',
-            'mobile' => 'required|string|max:40',
-            'current_address' => 'required|string|max:500',
-            'visa_type' => 'nullable|string|max:191',
-            // Other occupants
-            'has_additional_occupants' => 'required|in:no,yes',
-            // No fixed cap — the tenant adds as many occupants as they need; a
-            // generous ceiling only guards against abuse.
-            'occupants' => 'nullable|array|max:30',
-            'occupants.*.full_name' => 'nullable|string|max:191',
-            'occupants.*.id_number' => 'nullable|string|max:100',
-            'occupants.*.dob' => 'nullable|date',
-            'occupants.*.age' => 'nullable|string|max:10',
-            'occupants.*.relationship' => 'nullable|string|max:120',
-            'occupants.*.email' => 'nullable|email|max:191',
-            'occupants.*.mobile' => 'nullable|string|max:40',
-            'occupants.*.visa_type' => 'nullable|string|max:191',
-            // Documents
-            'valid_id' => self::UPLOAD_RULES,
-            'visa' => self::VISA_UPLOAD_RULES,
-            // Bank details
-            'account_name' => 'required|string|max:191',
-            'account_number' => 'required|string|max:60',
-            // Tenancy details
-            'property_address' => 'required|string|max:500',
-            'move_in_date' => 'required|date',
-            'length_of_stay' => ['required', 'in:'.implode(',', self::LENGTHS)],
-            'room_type' => ['required', 'in:'.implode(',', self::ROOM_TYPES)],
-            'rent_funding' => ['required', 'in:'.implode(',', self::FUNDING)],
-            'rent_funding_other' => 'nullable|string|max:191',
-            // Reference
-            'referee_name' => 'required|string|max:191',
-            'referee_phone' => 'required|string|max:40',
-            'referee_email' => 'required|email|max:191',
-        ] + WelcomePackages::rules());
-
-        // At least the first occupant's name when they said "yes".
-        if ($data['has_additional_occupants'] === 'yes' && empty($data['occupants'][0]['full_name'] ?? null)) {
-            throw ValidationException::withMessages([
-                'occupants.0.full_name' => "Please provide the first occupant's full name.",
-            ]);
-        }
-        // "Other" funding needs the free-text detail.
-        if ($data['rent_funding'] === 'Other' && empty($data['rent_funding_other'])) {
-            throw ValidationException::withMessages([
-                'rent_funding_other' => 'Please describe how you will fund your rent.',
-            ]);
-        }
-
+        $data = $this->validateApplication($request);
+        $stored = [];
+        $pending = [];
         try {
-            $documents = $this->storeDocuments($data, "pre-tenancy/{$submission->id}");
+            $completed = DB::transaction(function () use ($submission, $data, $service, &$stored, &$pending) {
+                $submission = EoiSubmission::lockForUpdate()->findOrFail($submission->id);
+                if ($submission->preTenancyFormCompleted()) {
+                    return null;
+                }
 
-            // Keep only occupant rows the tenant actually filled in.
-            $occupants = collect($data['has_additional_occupants'] === 'yes' ? ($data['occupants'] ?? []) : [])
-                ->filter(fn ($o) => ! empty($o['full_name']))
-                ->values()
-                ->all();
+                [$documents, $occupants] = $this->documents->store($data, "pre-tenancy/{$submission->id}", $stored, $pending);
 
-            $submission->pre_tenancy_form_data = [
-                'main' => [
-                    'full_legal_name' => $data['full_legal_name'],
-                    'id_number' => $data['id_number'],
-                    'age' => $data['age'],
-                    'email' => $data['email'],
-                    'mobile' => $data['mobile'],
-                    'current_address' => $data['current_address'],
-                    'visa_type' => $data['visa_type'] ?? '',
-                ],
-                'has_additional_occupants' => $data['has_additional_occupants'] === 'yes',
-                'occupants' => $occupants,
-                'documents' => $documents,
-                'bank' => [
-                    'account_name' => $data['account_name'],
-                    'account_number' => $data['account_number'],
-                ],
-                'tenancy' => [
-                    'property_address' => $data['property_address'],
-                    'move_in_date' => $data['move_in_date'],
-                    'length_of_stay' => $data['length_of_stay'],
-                    'room_type' => $data['room_type'],
-                    'rent_funding' => $data['rent_funding'] === 'Other'
-                        ? 'Other — '.$data['rent_funding_other']
-                        : $data['rent_funding'],
-                ],
-                'reference' => [
-                    'referee_name' => $data['referee_name'],
-                    'referee_phone' => $data['referee_phone'],
-                    'referee_email' => $data['referee_email'],
-                ],
-                'submitted_at' => now()->toIso8601String(),
-                'arriving_from_overseas' => $data['arriving_from_overseas'] ?? null,
-                'welcome_packages' => WelcomePackages::snapshot($data['welcome_packages'] ?? []),
-            ];
+                $submission->pre_tenancy_form_data = [
+                    'main' => [
+                        'full_legal_name' => $data['full_legal_name'],
+                        'id_number' => $data['id_number'],
+                        'age' => $data['age'],
+                        'email' => $data['email'],
+                        'mobile' => $data['mobile'],
+                        'current_address' => $data['current_address'],
+                        'visa_type' => $data['visa_type'] ?? '',
+                    ],
+                    'has_additional_occupants' => $data['has_additional_occupants'] === 'yes',
+                    'occupants' => $occupants,
+                    'documents' => $documents,
+                    'bank' => [
+                        'account_name' => $data['account_name'],
+                        'account_number' => $data['account_number'],
+                    ],
+                    'tenancy' => [
+                        'property_address' => $data['property_address'],
+                        'move_in_date' => $data['move_in_date'],
+                        'length_of_stay' => $data['length_of_stay'],
+                        'room_type' => $data['room_type'],
+                        'rent_funding' => $data['rent_funding'] === 'Other'
+                            ? 'Other — '.$data['rent_funding_other']
+                            : $data['rent_funding'],
+                    ],
+                    'reference' => [
+                        'referee_name' => $data['referee_name'],
+                        'referee_phone' => $data['referee_phone'],
+                        'referee_email' => $data['referee_email'],
+                    ],
+                    'submitted_at' => now()->toIso8601String(),
+                    'arriving_from_overseas' => $data['arriving_from_overseas'] ?? null,
+                    'welcome_packages' => WelcomePackages::snapshot($data['welcome_packages'] ?? []),
+                ];
 
-            // Mirror the corrected contact details + move-in onto the record so
-            // staff see the latest without opening the JSON.
-            $submission->full_legal_name = $data['full_legal_name'];
-            $submission->email = $data['email'];
-            $submission->mobile = $data['mobile'];
-            $submission->current_address = $data['current_address'];
-            $submission->move_in_date = $data['move_in_date'];
+                // Mirror the corrected contact details + move-in onto the record so
+                // staff see the latest without opening the JSON.
+                $submission->full_legal_name = $data['full_legal_name'];
+                $submission->email = $data['email'];
+                $submission->mobile = $data['mobile'];
+                $submission->current_address = $data['current_address'];
+                $submission->move_in_date = $data['move_in_date'];
 
-            // Advance the pipeline when the record is waiting on the form; else
-            // just stamp completion (staff may have moved it on manually).
-            if (OnboardingPipeline::canTransition($submission->status, 'pre_tenancy_form_completed')) {
-                $submission->save();
-                $service->transition($submission, 'pre_tenancy_form_completed');
-            } else {
-                $submission->pre_tenancy_form_completed_at = now();
-                $submission->save();
-            }
+                // Advance the pipeline when the record is waiting on the form; else
+                // just stamp completion (staff may have moved it on manually).
+                if (OnboardingPipeline::canTransition($submission->status, 'pre_tenancy_form_completed')) {
+                    $submission->save();
+                    $service->transition($submission, 'pre_tenancy_form_completed');
+                } else {
+                    $submission->pre_tenancy_form_completed_at = now();
+                    $submission->save();
+                }
 
-            $this->notifyStaff($submission);
-
-            return back()->with('success', 'Your pre-tenancy form has been submitted.');
+                return $submission;
+            });
         } catch (\Throwable $e) {
+            Storage::disk('local')->delete($stored);
             Log::error('Pre-tenancy form submit failed', ['submission' => $submission->id, 'error' => $e->getMessage()]);
 
             return back()->with('error', 'Something went wrong submitting the form. Please try again.');
         }
+
+        if ($completed === null) {
+            return back()->with('error', 'This form has already been submitted.');
+        }
+        Storage::disk('local')->delete($pending);
+        $this->notifyStaff($completed);
+
+        return back()->with('success', 'Your pre-tenancy form has been submitted.');
     }
 
     /**
@@ -328,16 +284,23 @@ class PreTenancyFormController extends Controller
 
     public function storeGeneral(Request $request)
     {
-        $data = $this->validateStandalone($request);
+        $data = $this->validateApplication($request);
+        $stored = [];
+        $pending = [];
         try {
-            $this->saveStandalone($data);
-
-            return back()->with('success', 'Your pre-tenancy form has been submitted.');
+            DB::transaction(function () use ($data, &$stored, &$pending) {
+                $this->saveStandalone($data, null, $stored, $pending);
+            });
         } catch (\Throwable $e) {
+            Storage::disk('local')->delete($stored);
             Log::error('General pre-tenancy submit failed', ['error' => $e->getMessage()]);
 
             return back()->with('error', 'Something went wrong submitting the form. Please try again.');
         }
+
+        Storage::disk('local')->delete($pending);
+
+        return back()->with('success', 'Your pre-tenancy form has been submitted.');
     }
 
     public function storeRenewal(Request $request, string $token)
@@ -346,10 +309,11 @@ class PreTenancyFormController extends Controller
         if ($invitation->renewal_form_id) {
             return to_route('pre-tenancy.renewal', $token);
         }
-        $data = $this->validateStandalone($request);
+        $data = $this->validateApplication($request);
         $stored = [];
+        $pending = [];
         try {
-            DB::transaction(function () use ($token, $data, &$stored) {
+            DB::transaction(function () use ($token, $data, &$stored, &$pending) {
                 $record = $this->renewalInvitation($token)->lockForUpdate()->firstOrFail();
                 if ($record->renewal_form_id) {
                     return;
@@ -359,7 +323,7 @@ class PreTenancyFormController extends Controller
                 if ($data['property_address'] !== $property) {
                     throw ValidationException::withMessages(['property_address' => 'Choose the property shown on your renewal form.']);
                 }
-                $form = $this->saveStandalone($data, $record, $stored);
+                $form = $this->saveStandalone($data, $record, $stored, $pending);
                 $record->renewal_form_id = $form->id;
                 $record->save();
                 $record->events()->create([
@@ -372,6 +336,8 @@ class PreTenancyFormController extends Controller
             Storage::disk('local')->delete($stored);
             throw $error;
         }
+
+        Storage::disk('local')->delete($pending);
 
         return to_route('pre-tenancy.renewal', $token)->with('success', 'Your renewal form has been submitted.');
     }
@@ -393,8 +359,26 @@ class PreTenancyFormController extends Controller
         return $record->property->address ?: $record->property->name;
     }
 
-    private function validateStandalone(Request $request): array
+    public function uploadOccupantDocument(Request $request)
     {
+        return response()->json($this->documents->upload($request))->header('Cache-Control', 'no-store');
+    }
+
+    private function validateApplication(Request $request): array
+    {
+        $attributes = [
+            'valid_id' => 'Tenant 1 valid ID',
+            'visa' => 'Tenant 1 visa',
+        ];
+        foreach (array_keys((array) $request->input('occupants', [])) as $index) {
+            if (is_int($index) && $index >= 0 && $index < 30) {
+                $tenant = 'Tenant '.($index + 2);
+                $attributes["occupants.$index.full_name"] = $tenant.' full name';
+                $attributes["occupants.$index.valid_id"] = $tenant.' valid ID';
+                $attributes["occupants.$index.visa"] = $tenant.' visa';
+            }
+        }
+
         $data = $request->validate([
             'full_legal_name' => 'required|string|max:191',
             'id_number' => 'required|string|max:100',
@@ -404,8 +388,9 @@ class PreTenancyFormController extends Controller
             'current_address' => 'required|string|max:500',
             'visa_type' => 'nullable|string|max:191',
             'has_additional_occupants' => 'required|in:no,yes',
-            'occupants' => 'nullable|array|max:30',
-            'occupants.*.full_name' => 'nullable|string|max:191',
+            'occupants' => 'exclude_unless:has_additional_occupants,yes|required|array|list|min:1|max:30',
+            'occupants.*' => 'required|array:full_name,id_number,dob,age,relationship,email,mobile,visa_type,document_key,valid_id,visa',
+            'occupants.*.full_name' => 'required|string|max:191',
             'occupants.*.id_number' => 'nullable|string|max:100',
             'occupants.*.dob' => 'nullable|date',
             'occupants.*.age' => 'nullable|string|max:10',
@@ -413,8 +398,11 @@ class PreTenancyFormController extends Controller
             'occupants.*.email' => 'nullable|email|max:191',
             'occupants.*.mobile' => 'nullable|string|max:40',
             'occupants.*.visa_type' => 'nullable|string|max:191',
-            'valid_id' => self::UPLOAD_RULES,
-            'visa' => self::VISA_UPLOAD_RULES,
+            'occupants.*.document_key' => 'required|uuid|distinct',
+            'occupants.*.valid_id' => 'required|string|max:4096',
+            'occupants.*.visa' => 'exclude_if:occupants.*.visa_type,'.self::NZ_CITIZEN.'|required|string|max:4096',
+            'valid_id' => PreTenancyDocuments::FILE_RULES,
+            'visa' => 'exclude_if:visa_type,'.self::NZ_CITIZEN.'|'.PreTenancyDocuments::FILE_RULES,
             'account_name' => 'required|string|max:191',
             'account_number' => 'required|string|max:60',
             'property_address' => 'required|string|max:500',
@@ -426,19 +414,19 @@ class PreTenancyFormController extends Controller
             'referee_name' => 'required|string|max:191',
             'referee_phone' => 'required|string|max:40',
             'referee_email' => 'required|email|max:191',
-        ] + WelcomePackages::rules());
-
-        if ($data['has_additional_occupants'] === 'yes' && empty($data['occupants'][0]['full_name'] ?? null)) {
-            throw ValidationException::withMessages(['occupants.0.full_name' => "Please provide the first occupant's full name."]);
-        }
+        ] + WelcomePackages::rules(), [], $attributes);
         if ($data['rent_funding'] === 'Other' && empty($data['rent_funding_other'])) {
             throw ValidationException::withMessages(['rent_funding_other' => 'Please describe how you will fund your rent.']);
+        }
+
+        if (isset($data['occupants'])) {
+            $data['occupants'] = $this->documents->resolveOccupants($request, $data['occupants']);
         }
 
         return $data;
     }
 
-    private function saveStandalone(array $data, ?AccommodationMoveOut $renewal = null, ?array &$stored = null): PreTenancyForm
+    private function saveStandalone(array $data, ?AccommodationMoveOut $renewal, array &$stored, array &$pending): PreTenancyForm
     {
         $form = PreTenancyForm::create([
             'full_legal_name' => $data['full_legal_name'],
@@ -450,10 +438,7 @@ class PreTenancyFormController extends Controller
             'renewal_move_out_id' => $renewal?->id,
         ]);
 
-        $documents = $this->storeDocuments($data, "pre-tenancy-general/{$form->id}", $stored);
-
-        $occupants = collect($data['has_additional_occupants'] === 'yes' ? ($data['occupants'] ?? []) : [])
-            ->filter(fn ($o) => ! empty($o['full_name']))->values()->all();
+        [$documents, $occupants] = $this->documents->store($data, "pre-tenancy-general/{$form->id}", $stored, $pending);
 
         $form->data = [
             'main' => [
@@ -493,42 +478,9 @@ class PreTenancyFormController extends Controller
         return $form;
     }
 
-    private function storeDocuments(array $data, string $directory, ?array &$stored = null): array
-    {
-        $documents = [];
-        foreach (array_intersect_key($data, ['valid_id' => true, 'visa' => true]) as $kind => $file) {
-            $path = $file->store($directory, 'local');
-            if ($stored !== null) {
-                if (! $path) {
-                    throw new \RuntimeException('Could not store the renewal attachment.');
-                }
-                $stored[] = $path;
-            }
-            $documents[$kind] = [
-                'path' => $path,
-                'name' => $file->getClientOriginalName(),
-            ];
-        }
-
-        return $documents;
-    }
-
-    /**
-     * Stream a tenant-uploaded pre-tenancy document to staff (private disk).
-     * Gated to the accommodation portal in routes.
-     */
+    /** Stream a tenant-uploaded document within the existing staff portal. */
     public function download(Request $request, EoiSubmission $submission, string $kind)
     {
-        abort_unless(in_array($kind, ['valid_id', 'visa'], true), 404);
-
-        $doc = $submission->pre_tenancy_form_data['documents'][$kind] ?? null;
-        abort_unless($doc && ! empty($doc['path']) && Storage::disk('local')->exists($doc['path']), 404);
-
-        $name = $doc['name'] ?? basename($doc['path']);
-        if ($request->boolean('inline')) {
-            return response()->file(Storage::disk('local')->path($doc['path']), ['Content-Disposition' => 'inline; filename="'.$name.'"']);
-        }
-
-        return Storage::disk('local')->download($doc['path'], $name);
+        return PreTenancyDocuments::download($request, $submission->pre_tenancy_form_data ?? [], $kind);
     }
 }

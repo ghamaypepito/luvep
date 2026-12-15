@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Head, Link } from "@inertiajs/react";
-import { ArrowLeft, Download, FileText, Eye } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
+import PreTenancyDocumentLinks from "@/components/onboarding/PreTenancyDocumentLinks";
 import PdfPreviewModal from "@/components/ui/PdfPreviewModal";
 
 // Staff view of one standalone/general pre-tenancy submission.
@@ -23,6 +24,7 @@ export default function PreTenancyFormDetail({ form }) {
         </div>
     );
 
+    const preview = (url, title, downloadUrl) => setDocPreview({ url, title, downloadUrl });
     const dlBase = `/portal/accommodation/forms/pre-tenancy/${form.id}`;
 
     return (
@@ -41,7 +43,7 @@ export default function PreTenancyFormDetail({ form }) {
                 {form.renewalMoveOutId && <Link href={`/portal/accommodation/move-out/${form.renewalMoveOutId}`} className="mt-2 inline-block text-sm font-semibold text-[#1F5A8B] underline">View tenant renewal</Link>}
             </div>
 
-            <Block title="Applicant">
+            <Block title="Tenant 1 — Applicant">
                 <RowKV label="Full legal name" value={d.main?.full_legal_name} />
                 <RowKV label="ID / Licence" value={d.main?.id_number} />
                 <RowKV label="Age" value={d.main?.age} />
@@ -49,6 +51,7 @@ export default function PreTenancyFormDetail({ form }) {
                 <RowKV label="Mobile" value={d.main?.mobile} />
                 <RowKV label="Current address" value={d.main?.current_address} />
                 <RowKV label="Visa type" value={d.main?.visa_type} />
+                {d.documents && <RowKV label="Documents" value={<PreTenancyDocumentLinks base={dlBase} documents={d.documents} onPreview={preview} />} />}
             </Block>
 
             {d.has_additional_occupants && (d.occupants || []).length > 0 && (
@@ -56,13 +59,14 @@ export default function PreTenancyFormDetail({ form }) {
                     <p className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-400">Additional subtenants</p>
                     {d.occupants.map((o, i) => (
                         <dl key={i} className="mb-2 divide-y divide-gray-50 rounded-xl border border-gray-100 p-2">
-                            <RowKV label={`Subtenant ${i + 1}`} value={o.full_name} />
+                            <RowKV label={`Tenant ${i + 2}`} value={o.full_name} />
                             <RowKV label="ID / Licence" value={o.id_number} />
                             <RowKV label="Date of birth" value={o.dob} />
                             <RowKV label="Relationship" value={o.relationship} />
                             <RowKV label="Email" value={o.email} />
                             <RowKV label="Mobile" value={o.mobile} />
                             <RowKV label="Visa type" value={o.visa_type} />
+                            {o.documents && <RowKV label="Documents" value={<PreTenancyDocumentLinks base={dlBase} documents={o.documents} occupant={i} onPreview={preview} />} />}
                         </dl>
                     ))}
                 </div>
@@ -86,24 +90,6 @@ export default function PreTenancyFormDetail({ form }) {
                 <RowKV label="Referee phone" value={d.reference?.referee_phone} />
                 <RowKV label="Referee email" value={d.reference?.referee_email} />
             </Block>
-
-            {d.documents && (
-                <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-                    <p className="mb-2 text-xs font-bold uppercase tracking-wider text-gray-400">Documents</p>
-                    <div className="flex flex-wrap gap-2">
-                        {["valid_id", "visa"].map((k) => d.documents[k] ? (
-                            <span key={k} className="inline-flex overflow-hidden rounded-lg border border-gray-200 bg-white">
-                                <button type="button" onClick={() => setDocPreview({ url: `${dlBase}/${k}/download?inline=1`, title: k === "valid_id" ? "Valid ID" : "Visa", downloadUrl: `${dlBase}/${k}/download` })} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-semibold text-gray-700 hover:bg-gray-50">
-                                    <Eye size={14} /> {k === "valid_id" ? "Valid ID" : "Visa"}
-                                </button>
-                                <a href={`${dlBase}/${k}/download`} title="Download" className="inline-flex items-center border-l border-gray-200 px-2.5 py-1.5 text-gray-500 hover:bg-gray-50">
-                                    <Download size={14} />
-                                </a>
-                            </span>
-                        ) : null)}
-                    </div>
-                </div>
-            )}
 
             <PdfPreviewModal open={!!docPreview} onClose={() => setDocPreview(null)} url={docPreview?.url} title={docPreview?.title} downloadUrl={docPreview?.downloadUrl} />
         </div>

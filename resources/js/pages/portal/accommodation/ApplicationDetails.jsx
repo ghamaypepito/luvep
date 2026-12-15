@@ -4,6 +4,7 @@ import { Archive, ArrowLeft, RotateCcw, Trash2, UserCog, Home, StickyNote, Histo
 import TransitionModal from "@/components/onboarding/TransitionModal";
 import ConvertTenantModal from "@/components/onboarding/ConvertTenantModal";
 import StageEmailModal from "@/components/onboarding/StageEmailModal";
+import PreTenancyDocumentLinks from "@/components/onboarding/PreTenancyDocumentLinks";
 import PdfPreviewModal from "@/components/ui/PdfPreviewModal";
 import { STATUS_STYLES, STATUS_DOT, statusLabel, tempBadge, daysStyle, STAGE_INPUTS } from "@/lib/onboardingMeta";
 import { hasStageEmail } from "@/lib/stageEmails";
@@ -75,7 +76,7 @@ function PreTenancyPanel({ submission, onPreview }) {
             ) : (
                 <div className="space-y-5">
                     <div>
-                        <p className="mb-1 text-xs font-bold uppercase tracking-wider text-gray-400">Applicant</p>
+                        <p className="mb-1 text-xs font-bold uppercase tracking-wider text-gray-400">Tenant 1 — Applicant</p>
                         <dl className="divide-y divide-gray-50">
                             <RowKV label="Full legal name" value={d.main?.full_legal_name} />
                             <RowKV label="ID / Licence" value={d.main?.id_number} />
@@ -83,6 +84,8 @@ function PreTenancyPanel({ submission, onPreview }) {
                             <RowKV label="Email" value={d.main?.email} />
                             <RowKV label="Mobile" value={d.main?.mobile} />
                             <RowKV label="Current address" value={d.main?.current_address} />
+                            <RowKV label="Visa type" value={d.main?.visa_type} />
+                            {d.documents && <RowKV label="Documents" value={<PreTenancyDocumentLinks base={dlBase} documents={d.documents} onPreview={onPreview} />} />}
                         </dl>
                     </div>
 
@@ -91,13 +94,15 @@ function PreTenancyPanel({ submission, onPreview }) {
                             <p className="mb-1 text-xs font-bold uppercase tracking-wider text-gray-400">Additional subtenants</p>
                             {d.occupants.map((o, i) => (
                                 <dl key={i} className="mb-2 divide-y divide-gray-50 rounded-xl border border-gray-100 p-2">
-                                    <RowKV label={`Subtenant ${i + 1}`} value={o.full_name} />
+                                    <RowKV label={`Tenant ${i + 2}`} value={o.full_name} />
                                     <RowKV label="ID / Licence" value={o.id_number} />
                                     <RowKV label="Date of birth" value={o.dob} />
                                     <RowKV label="Age" value={o.age} />
                                     <RowKV label="Relationship" value={o.relationship} />
                                     <RowKV label="Email" value={o.email} />
                                     <RowKV label="Mobile" value={o.mobile} />
+                                    <RowKV label="Visa type" value={o.visa_type} />
+                                    {o.documents && <RowKV label="Documents" value={<PreTenancyDocumentLinks base={dlBase} documents={o.documents} occupant={i} onPreview={onPreview} />} />}
                                 </dl>
                             ))}
                         </div>
@@ -131,21 +136,6 @@ function PreTenancyPanel({ submission, onPreview }) {
                         </dl>
                     </div>
 
-                    <div>
-                        <p className="mb-1.5 text-xs font-bold uppercase tracking-wider text-gray-400">Documents</p>
-                        <div className="flex flex-wrap gap-2">
-                            {[["valid_id", "Valid ID"], ["visa", "Visa"]].map(([k, label]) => d.documents?.[k] && (
-                                <span key={k} className="inline-flex overflow-hidden rounded-lg border border-gray-200">
-                                    <button type="button" onClick={() => onPreview(`${dlBase}/${k}/download?inline=1`, label, `${dlBase}/${k}/download`)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50">
-                                        <Eye size={13} /> {label}
-                                    </button>
-                                    <a href={`${dlBase}/${k}/download`} title="Download" className="inline-flex items-center border-l border-gray-200 px-2 py-1.5 text-gray-500 hover:bg-gray-50">
-                                        <Download size={13} />
-                                    </a>
-                                </span>
-                            ))}
-                        </div>
-                    </div>
                 </div>
             )}
         </Panel>
