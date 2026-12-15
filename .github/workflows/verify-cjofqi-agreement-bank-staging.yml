@@ -7,7 +7,7 @@ permissions:
   actions: read
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 18
     env:
       STAGING_SSH_USER: ${{ secrets.VPS_USER }}
@@ -35,7 +35,7 @@ jobs:
           source_hash=$(sha256sum resources/views/agreements/flatmate/agreement.blade.php | cut -d' ' -f1)
           run_fixture() {
             for attempt in 1 2 3; do
-              if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+              if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
                 "cd /var/www/epathways-staging && QA_MODE=$1 QA_RUN=$QA_RUN QA_SOURCE_HASH=$source_hash php" < .github/staging-tests/cjofqi-agreement-bank.php; then
                 return 0
               else
