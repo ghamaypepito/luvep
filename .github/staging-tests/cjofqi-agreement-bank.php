@@ -25,7 +25,7 @@ $applicantEmail = "qa-cjofqi-applicant-{$run}@example.test";
 $applicant = 'Synthetic Primary Applicant';
 $holder = 'Synthetic Account Holder';
 $number = '00-0000-0000000-00';
-$role = User::ROLE_ACCOMMODATION;
+$role = 'accommodation';
 
 try {
     if ($mode === 'cleanup') {

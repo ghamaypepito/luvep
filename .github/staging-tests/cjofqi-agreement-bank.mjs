@@ -30,6 +30,7 @@ try {
     assert.equal(response?.status(), 200);
     await page.getByRole('button', { name: 'Select a client…' }).click();
     await page.getByPlaceholder('Search clients…').fill(fixture.applicantEmail);
+    step = 'find the synthetic application in the client picker';
     await page.getByRole('button', { name: new RegExp(fixture.applicant) }).click();
 
     for (const [type, marker, screenshot] of templates) {
@@ -37,6 +38,7 @@ try {
         await page.getByRole('button', { name: type, exact: true }).click();
         await expect(preview.getByText(marker, { exact: type !== 'Standard Flatmate — Long-Term' }).first()).toBeVisible({ timeout: 20_000 });
 
+        step = 'check the first and second tenant tables in ' + type;
         const primaryTitle = preview.getByText('Sub-Tenant 1 Details', { exact: true });
         const primary = primaryTitle.locator('..');
         const secondary = preview.getByText('Sub-Tenant 2 Details', { exact: true }).locator('..');
