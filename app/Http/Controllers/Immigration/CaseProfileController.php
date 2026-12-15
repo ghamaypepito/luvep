@@ -23,6 +23,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 
 /**
@@ -76,6 +77,14 @@ class CaseProfileController extends Controller
 
         return Inertia::render($page, [
             'lead' => $this->serializeLead($lead),
+            'visaDecisionDates' => request()->routeIs('portal.immigration.cases.profile')
+                && in_array($lead->immigration_stage, VisaProgressService::DECISION_STAGES, true)
+                ? [
+                    'stage' => $lead->immigration_stage,
+                    'effective_on' => app(VisaProgressService::class)->currentStageEffectiveOn($lead),
+                    'expiry_on' => $lead->immigration_stage === 'Approved Visa' ? $lead->visa_expiry_on : null,
+                ]
+                : null,
             'passportPrefillAvailable' => ! request()->attributes->has('user_view_actor')
                 && \App\Services\Immigration\PassportPrefillService::enabledFor($user),
             'intake' => $intake ? ['type' => $intakeType, 'data' => $intake] : null,
@@ -1594,6 +1603,37 @@ class CaseProfileController extends Controller
         ]);
 
         return response()->json($result);
+    }
+
+    /** Save case decision dates independently of required contact information. */
+    public function updateDecisionDates(Request $request, Lead $lead, VisaProgressService $progress)
+    {
+        $this->guardListedCase($lead);
+        $data = $request->validate([
+            'stage' => ['required', Rule::in(VisaProgressService::DECISION_STAGES)],
+            'effective_on' => ['present', ...VisaProgressService::effectiveDateRules()],
+            'expiry_on' => ['prohibited_unless:stage,Approved Visa', 'nullable', 'date_format:Y-m-d'],
+        ]);
+
+        DB::transaction(function () use ($lead, $data, $progress) {
+            $case = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
+            if ($case->immigration_stage !== $data['stage']) {
+                throw ValidationException::withMessages(['stage' => 'The case stage changed. Reload the case and try again.']);
+            }
+
+            if ($case->immigration_stage === 'Approved Visa' && array_key_exists('expiry_on', $data)) {
+                $case->visa_expiry_on = $data['expiry_on'];
+            }
+            if ($case->immigration_stage === 'Approved Visa' && $case->visa_expiry_on
+                && $data['effective_on'] && $case->visa_expiry_on < $data['effective_on']) {
+                throw ValidationException::withMessages(['expiry_on' => 'The expiry date must be on or after the approval date.']);
+            }
+
+            $progress->setCurrentStageEffectiveOn($case, $data['effective_on']);
+            $case->save();
+        });
+
+        return back();
     }
 
     /** POST /portal/immigration/cases/{lead}/personal — edit the applicant's

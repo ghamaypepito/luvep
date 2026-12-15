@@ -2260,6 +2260,8 @@ Route::middleware(['auth'])->group(function () {
             // Edit the applicant's personal details from the Case Profile "Personal" tab.
             Route::post('/cases/{lead}/personal', [\App\Http\Controllers\Immigration\CaseProfileController::class, 'updatePersonal'])
                 ->name('cases.personal');
+            Route::patch('/cases/{lead}/decision-dates', [\App\Http\Controllers\Immigration\CaseProfileController::class, 'updateDecisionDates'])
+                ->name('cases.decision-dates');
             Route::post('/cases/{lead}/assessment-invitation', [\App\Http\Controllers\Immigration\CaseAssessmentInvitationController::class, 'store'])
                 ->name('cases.assessment-invitation');
             // On-demand AI note (OpenRouter) on what's missing from the assessment.

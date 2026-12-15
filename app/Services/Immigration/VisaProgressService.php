@@ -6,6 +6,7 @@ use App\Models\Lead;
 use App\Models\User;
 use App\Services\Reports\ReportPeriod;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Reads and writes the INZ-style visa sub-status tracker on an immigration case
@@ -18,6 +19,8 @@ use Illuminate\Support\Carbon;
  */
 class VisaProgressService
 {
+    public const DECISION_STAGES = ['Approved Visa', 'Decline Visa'];
+
     public const VISA_STAGES = [
         'Visa Lodged', 'Interim Visa Issued', 'Request for Medical',
         'Request for Information', 'RFI Responded', 'Approved in Principle',
@@ -36,21 +39,46 @@ class VisaProgressService
             return;
         }
 
-        $events = $lead->stage_history ?? [];
-        foreach (array_reverse($events, true) as $index => $event) {
-            if (($event['department'] ?? null) === 'immigration' && ($event['stage'] ?? null) === $stage
-                && empty($event['pathway_intake'])) {
-                $this->dateStageEvent($lead, $index, $effectiveOn);
+        $this->setCurrentStageEffectiveOn($lead, $effectiveOn);
+    }
 
-                return;
-            }
+    public function setCurrentStageEffectiveOn(Lead $lead, ?string $effectiveOn): void
+    {
+        $index = $this->currentStageEventIndex($lead);
+        if ($index !== null) {
+            $this->dateStageEvent($lead, $index, $effectiveOn);
+
+            return;
+        }
+        if ($effectiveOn === null) {
+            return;
         }
 
-        $lead->pushStageHistory('immigration', $stage, $lead->immigration_assignee);
+        $lead->pushStageHistory('immigration', $lead->immigration_stage, $lead->immigration_assignee);
         $this->dateStageEvent($lead, array_key_last($lead->stage_history), $effectiveOn);
     }
 
-    public function dateStageEvent(Lead $lead, int $index, string $effectiveOn): bool
+    public function currentStageEffectiveOn(Lead $lead): ?string
+    {
+        $index = $this->currentStageEventIndex($lead);
+
+        return $index === null ? null : ($lead->stage_history[$index]['effective_on'] ?? null);
+    }
+
+    private function currentStageEventIndex(Lead $lead): ?int
+    {
+        foreach (array_reverse($lead->stage_history ?? [], true) as $index => $event) {
+            if (($event['department'] ?? null) === 'immigration'
+                && ($event['stage'] ?? null) === $lead->immigration_stage
+                && empty($event['pathway_intake'])) {
+                return $index;
+            }
+        }
+
+        return null;
+    }
+
+    public function dateStageEvent(Lead $lead, int $index, ?string $effectiveOn): bool
     {
         $events = $lead->stage_history ?? [];
         $event = $events[$index] ?? null;
@@ -60,6 +88,11 @@ class VisaProgressService
         }
 
         if (($event['effective_on'] ?? null) !== $effectiveOn) {
+            if ($effectiveOn && $lead->visa_expiry_on && $effectiveOn > $lead->visa_expiry_on
+                && $lead->immigration_stage === 'Approved Visa' && $index === $this->currentStageEventIndex($lead)) {
+                throw ValidationException::withMessages(['effective_on' => 'The approval date must be on or before the expiry date.']);
+            }
+
             $events[$index]['effective_on'] = $effectiveOn;
             $events[$index]['effective_date_history'][] = [
                 'date' => $effectiveOn, 'at' => now()->toIso8601String(), 'by_id' => auth()->id(),
