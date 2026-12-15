@@ -43,7 +43,7 @@ function AllMonths({ year, months }) {
             <StatisticsTable heading="visa-monthly-breakdown" periodLabel="Month">
                 {MONTHS.map((name, index) => (
                     <tr key={name}>
-                        <th scope="row" className="whitespace-nowrap px-4 py-2.5 font-medium text-gray-800">{name} {year}</th>
+                        <th scope="row" className="whitespace-nowrap px-4 py-2.5 font-medium text-gray-800">{name}</th>
                         {METRICS.map(({ key }) => (
                             <td key={key} className="px-4 py-2.5 text-right tabular-nums text-gray-900">
                                 {months[index + 1][key].toLocaleString("en-NZ")}
