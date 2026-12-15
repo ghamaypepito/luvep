@@ -87,9 +87,18 @@ class AuthController extends Controller
 
             ActivityLog::record('login', ['description' => $user->name.' signed in']);
 
-            // Leads always land on their own dashboard — bypass intended()
-            // which can carry over an admin URL from a prior session and
-            // cause a misleading 403 immediately after login.
+            // The outcome email can return a client to their private file.
+            // Other intended URLs can come from a previous staff session.
+            if ($user->isLead()) {
+                $intended = $request->session()->pull('url.intended');
+                $path = is_string($intended) ? parse_url($intended, PHP_URL_PATH) : null;
+                if (is_string($path) && preg_match('#^/portal/lead/documents/([0-9]+)/visa-outcome$#D', $path, $matches)) {
+                    $outcomeUrl = route('portal.lead.documents.visa-outcome', ['docId' => $matches[1]]);
+                    if ($intended === $outcomeUrl || $intended === $path) {
+                        return $request->header('X-Inertia') ? Inertia::location($outcomeUrl) : redirect()->to($outcomeUrl);
+                    }
+                }
+            }
             if ($user->isLead() || $user->role === \App\Models\User::ROLE_EMPLOYER) {
                 return redirect()->to($user->homeRoute())
                     ->with('success', 'Welcome back, '.$user->name.'!');
