@@ -14,11 +14,12 @@ class DashboardVisaStatisticsTest extends TestCase
 
     private function application(string $stage, ?string $lodgedOn, array $history = []): Lead
     {
-        return Lead::create([
+        // Include legacy cases whose stages were recorded without a lodgement date.
+        return Lead::withoutEvents(fn () => Lead::create([
             'first_name' => 'Statistics', 'last_name' => 'Example',
             'is_immigration_case' => true, 'immigration_stage' => $stage,
             'inz_lodged_at' => $lodgedOn, 'stage_history' => $history ?: null,
-        ]);
+        ]));
     }
 
     private function decision(string $stage, ?string $effectiveOn, bool $intake = false): array
