@@ -579,6 +579,16 @@ class OnboardingPipelineTest extends TestCase
         $submission = $this->submission(['status' => 'pre_tenancy_form_sent']);
         $visaType = 'Permanent Resident Visa';
         $uploadUrl = '/apply/pre-tenancy/occupant-document';
+        // A browser sends the same session cookie for uploads and the final submission.
+        $this->withCredentials()->withCookie(config('session.cookie'), \Illuminate\Support\Str::random(40));
+        $this->postJson($uploadUrl, [
+            'applicant' => (string) \Illuminate\Support\Str::uuid(), 'kind' => 'valid_id',
+            'file' => UploadedFile::fake()->create('invalid.txt', 5, 'text/plain'),
+        ])->assertUnprocessable()->assertJsonValidationErrors('file');
+        $this->postJson($uploadUrl, [
+            'applicant' => (string) \Illuminate\Support\Str::uuid(), 'kind' => 'valid_id',
+            'file' => UploadedFile::fake()->create('oversized.pdf', 20481, 'application/pdf'),
+        ])->assertUnprocessable()->assertJsonValidationErrors('file');
         foreach (['/apply/pre-tenancy', '/pre-tenancy/'.$submission->ensurePublicToken()] as $url) {
             $adult = (string) \Illuminate\Support\Str::uuid();
             $minor = (string) \Illuminate\Support\Str::uuid();
