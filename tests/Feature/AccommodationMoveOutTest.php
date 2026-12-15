@@ -72,7 +72,7 @@ class AccommodationMoveOutTest extends TestCase
 
         foreach (['Jamie Example', 'jamie@example.test', '0212345678'] as $search) {
             $this->get(self::URL.'?'.http_build_query(['search' => $search, 'assignee' => 'mine', 'view' => 'pipeline', 'queue' => 'check-ins']))
-                ->assertInertia(fn (AssertableInertia $page) => $page->component('portal/accommodation/MoveOutIndex')->has('records.data', 1)
+                ->assertOk()->assertInertia(fn (AssertableInertia $page) => $page->component('portal/accommodation/MoveOutIndex')->has('records.data', 1)
                     ->where('records.data.0.assigneeId', $janille->id));
         }
         $this->get(self::URL.'?assignee=Alaine')->assertInertia(fn (AssertableInertia $page) => $page->has('records.data', 0));
