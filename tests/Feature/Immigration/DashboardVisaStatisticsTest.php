@@ -48,7 +48,9 @@ class DashboardVisaStatisticsTest extends TestCase
         $deleted = $this->application('Visa Lodged', '2026-11-01');
         $deleted->delete();
 
-        Lead::create(['first_name' => 'Not an immigration case', 'inz_lodged_at' => '2026-11-04']);
+        Lead::create([
+            'first_name' => 'Non-immigration', 'last_name' => 'Example', 'inz_lodged_at' => '2026-11-04',
+        ]);
 
         $this->actingAs(User::factory()->create(['role' => 'immigration_manager']))
             ->get('/portal/immigration/dashboard')
