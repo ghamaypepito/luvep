@@ -6,16 +6,16 @@ const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const origin = 'https://staging.epathways.co.nz';
 assert.equal(fixture.origin, origin);
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1500, height: 1120 }, locale: 'en-NZ' });
+const page = await browser.newPage({ viewport: { width: 1600, height: 1080 }, locale: 'en-NZ' });
 const errors = [];
 page.on('pageerror', (error) => errors.push(error.name));
 const path = '/portal/accommodation/forms/agreements';
 const preview = page.frameLocator('iframe[title="Agreement preview"]');
 
 const templates = [
-    ['Whole-Property House', 'Whole Property Tenancy Agreement', '01-whole-property.png'],
-    ['Transient Flatmate — Short-Term', 'Transient Flatmate Agreement — Short-Term', '02-transient-flatmate.png'],
-    ['Standard Flatmate — Long-Term', 'Standard Long-Term Payment Structure', '03-standard-flatmate.png'],
+    ['Whole-Property House', 'Whole Property Tenancy Agreement', '01-whole-property-full-screen.png'],
+    ['Transient Flatmate — Short-Term', 'Transient Flatmate Agreement — Short-Term', '02-transient-flatmate-full-screen.png'],
+    ['Standard Flatmate — Long-Term', 'Standard Long-Term Payment Structure', '03-standard-flatmate-full-screen.png'],
 ];
 
 let step = 'sign into the staging Accommodation portal';
@@ -49,7 +49,25 @@ try {
         await expect(secondary.getByText('Bank Details', { exact: true })).toHaveCount(0);
         await expect(secondary.getByText(fixture.number, { exact: true })).toHaveCount(0);
 
-        await primary.screenshot({ path: 'proof/' + screenshot, animations: 'disabled', timeout: 20_000 });
+        // Scroll the document inside the preview while retaining the surrounding portal.
+        await preview.locator('.doc-title').evaluate((title) => {
+            const frameWindow = title.ownerDocument.defaultView;
+            const top = title.getBoundingClientRect().top + frameWindow.scrollY;
+            frameWindow.scrollTo(0, Math.max(0, top - 12));
+        });
+        const builder = page.locator('#agreement-builder');
+        await builder.evaluate((element) => {
+            for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+                parent.scrollTop = 0;
+            }
+        });
+        const viewportBottom = await builder.evaluate((element) => Math.ceil(element.getBoundingClientRect().bottom - 1));
+        await page.setViewportSize({ width: 1600, height: viewportBottom });
+        const accountNumber = primary.getByText(fixture.number, { exact: true });
+        await expect(accountNumber).toBeInViewport({ ratio: 1 });
+        await expect(primaryTitle).toBeInViewport({ ratio: 1 });
+        await expect(page.getByRole('button', { name: type, exact: true })).toBeInViewport({ ratio: 1 });
+        await page.screenshot({ path: 'proof/' + screenshot, animations: 'disabled', timeout: 20_000 });
         console.log(type + ' passed: exact bank values under Sub-Tenant 1 only.');
     }
     assert.deepEqual(errors, []);
