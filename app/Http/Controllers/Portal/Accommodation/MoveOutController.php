@@ -46,19 +46,24 @@ class MoveOutController extends Controller
     public function index(Request $request)
     {
         $this->authorizeStaff($request);
+        $pathway = $request->routeIs('portal.accommodation.renewals') ? 'renewal'
+            : ($request->filled('renewals') || $request->query('queue') === 'check-ins' ? null : 'move_out');
+        $pipelineStages = AccommodationMoveOut::PATHWAYS[$pathway] ?? AccommodationMoveOut::STAGES;
         $filters = $request->validate([
             'search' => 'nullable|string|max:150',
-            'stage' => ['nullable', Rule::in(array_keys(AccommodationMoveOut::STAGES))],
+            'stage' => ['nullable', Rule::in(array_keys($pipelineStages))],
             'assignee' => ['nullable', Rule::in(['mine', 'unassigned', 'Alaine', 'Janille'])],
             'view' => 'nullable|in:table,pipeline',
             'renewals' => ['nullable', Rule::in(self::RENEWAL_VIEWS)],
+            'queue' => 'nullable|in:check-ins',
+            'scope' => 'nullable|in:history',
         ]);
         $owners = $this->owners();
         $assignee = $filters['assignee'] ?? null;
         $query = AccommodationMoveOut::with([
             'tenant:id,email,phone,first_name,family_name,display_name_override',
             'property:id,name,address',
-        ])->orderByRaw('CASE WHEN closed_at IS NULL THEN 0 ELSE 1 END')->orderBy('agreement_ends_on')->orderBy('id');
+        ])->withRenewalAgreementState()->orderByRaw('CASE WHEN closed_at IS NULL THEN 0 ELSE 1 END')->orderBy('agreement_ends_on')->orderBy('id');
         if (filled($filters['search'] ?? null)) {
             $search = '%'.trim($filters['search']).'%';
             $query->where(fn ($matches) => $matches->where('tenant_label', 'like', $search)
@@ -69,7 +74,17 @@ class MoveOutController extends Controller
                     ->orWhereRaw("CONCAT(COALESCE(first_name, ''), ' ', COALESCE(family_name, '')) LIKE ?", [$search]))));
         }
         if (filled($filters['stage'] ?? null)) {
-            $query->where('stage', $filters['stage']);
+            $pathway ? $query->atPathwayStage($pathway, $filters['stage']) : $query->where('stage', $filters['stage']);
+        }
+        if ($pathway) {
+            if (($filters['scope'] ?? null) === 'history') {
+                $query->where('decision', $pathway)
+                    ->whereNotIn('id', AccommodationMoveOut::activePathway($pathway)->select('id'));
+            } else {
+                $query->activePathway($pathway);
+            }
+        } elseif (($filters['queue'] ?? null) === 'check-ins') {
+            $query->whereNull('decision');
         }
         if (($filters['renewals'] ?? null) === 'pending') {
             $query->pendingRenewals();
@@ -92,7 +107,7 @@ class MoveOutController extends Controller
 
         return inertia('portal/accommodation/MoveOutIndex', [
             'records' => $query->paginate(30)->withQueryString()->through(fn ($record) => $this->row($record)),
-            'filters' => $filters, 'stages' => AccommodationMoveOut::STAGES, 'owners' => $owners,
+            'filters' => $filters, 'stages' => $pipelineStages, 'owners' => $owners, 'pathway' => $pathway,
             'renewalLabels' => RenewalMessages::SUBJECTS,
             'automaticEmail' => Setting::get(AccommodationMoveOut::AUTOMATION_SETTING, false),
             'canManageAutomation' => $this->canManageAutomation($request, $owners),
@@ -158,11 +173,13 @@ class MoveOutController extends Controller
         $events = $moveOut->events()->orderBy('id')->get();
         $actions = collect(MoveOutWorkflow::ACTIONS)->filter(fn ($stages) => in_array($moveOut->stage, $stages, true))->keys();
         $done = $events->pluck('action');
-        $renewalView = $request->query('renewals');
+        $renewalView = $request->query('renewals', $moveOut->decision === 'renewal' && $moveOut->pathway_stage ? 'pipeline' : null);
         $renewalView = in_array($renewalView, self::RENEWAL_VIEWS, true) ? $renewalView : null;
         $agreementSent = $moveOut->renewalAgreementSent();
         $renewalActions = [...array_keys(RenewalMessages::SUBJECTS), 'resend_renewal', 'complete_renewal'];
         $actions = $renewalView ? $actions->intersect($renewalActions) : $actions->reject(fn ($action) => $action === 'send_renewal_agreement');
+        $actions = $actions->reject(fn ($action) => ($action === 'renew' && $moveOut->decision === 'move_out')
+            || ($action === 'confirm_move' && $moveOut->decision === 'renewal'));
 
         return inertia('portal/accommodation/MoveOutShow', [
             'record' => $this->row($moveOut) + [
@@ -171,6 +188,8 @@ class MoveOutController extends Controller
                 'checkInOn' => $moveOut->check_in_on->toDateString(),
                 'reminderOn' => $moveOut->reminder_on?->toDateString(),
                 'automaticEmail' => $moveOut->automatic_email, 'renewalAgreementSent' => $agreementSent,
+                'renewalInvitationCreated' => (bool) $moveOut->renewal_token_hash,
+                'pipelineStageLabel' => AccommodationMoveOut::PATHWAYS[$moveOut->decision][$moveOut->pipelineStage()] ?? null,
             ],
             'today' => now('Pacific/Auckland')->toDateString(),
             'renewalView' => $renewalView, 'renewalLabels' => RenewalMessages::SUBJECTS,
@@ -200,6 +219,103 @@ class MoveOutController extends Controller
                     'at' => $event->created_at->timezone('Pacific/Auckland')->format('j M Y, g:i a'), 'details' => $details];
             }),
         ]);
+    }
+
+    public function setPathway(Request $request, Tenant $tenant)
+    {
+        $this->authorizeStaff($request);
+        $pathway = $request->validate(['pathway' => ['required', 'string', Rule::in(array_keys(AccommodationMoveOut::PATHWAYS))]])['pathway'];
+        $data = $request->validate([
+            'stage' => ['required', 'string', Rule::in(array_keys(AccommodationMoveOut::PATHWAYS[$pathway]))],
+            'expected_record_id' => 'present|nullable|integer',
+        ]);
+
+        DB::transaction(function () use ($request, $tenant, $data, $pathway) {
+            $tenant = Tenant::lockForUpdate()->findOrFail($tenant->id);
+            if (! $tenant->property_id || ! $tenant->contract_end || ! in_array($tenant->current_status, Tenant::ACTIVE_STATUSES, true)) {
+                throw ValidationException::withMessages(['pathway' => 'Choose a current tenant with a property and an agreement end date.']);
+            }
+
+            $term = $tenant->contract_end->toDateString();
+            $active = AccommodationMoveOut::where('tenant_id', $tenant->id)->where('property_id', $tenant->property_id)
+                ->whereNull('closed_at')->whereIn('decision', array_keys(AccommodationMoveOut::PATHWAYS))
+                ->orderByDesc('id')->lockForUpdate()->get();
+            $current = $active->first();
+            if ($current?->decision !== $pathway && $current?->id !== (isset($data['expected_record_id']) ? (int) $data['expected_record_id'] : null)) {
+                throw ValidationException::withMessages(['pathway' => 'The active pathway changed. Refresh the tenant profile and try again.']);
+            }
+
+            foreach ($active as $previous) {
+                if ($previous->id === $current?->id && $previous->decision === $pathway) {
+                    continue;
+                }
+                $previous->update(['pathway_stage' => $previous->pipelineStage(), 'closed_at' => now()]);
+                $previous->events()->create([
+                    'action' => 'pathway_closed', 'actor' => $request->user()->name,
+                    'details' => ['previous_pathway' => $previous->decision, 'next_pathway' => $pathway],
+                ]);
+            }
+
+            if ($current?->decision === $pathway) {
+                $this->recordStage($current, $data['stage'], $request->user()->name);
+
+                return;
+            }
+
+            $termRecords = AccommodationMoveOut::where('tenant_id', $tenant->id)->whereDate('agreement_ends_on', $term);
+            $record = (clone $termRecords)->where('property_id', $tenant->property_id)
+                ->whereNull('closed_at')->whereNull('decision')->lockForUpdate()->first();
+            if (! $record) {
+                $sequence = (clone $termRecords)->max('pathway_sequence');
+                $record = AccommodationMoveOut::create([
+                    'tenant_id' => $tenant->id, 'tenant_label' => $tenant->display_name,
+                    'property_id' => $tenant->property_id,
+                    'property_label' => $tenant->property->address ?: $tenant->property->name,
+                    'agreement_ends_on' => $term, 'stage' => 'decision',
+                    'check_in_on' => $tenant->contract_end->toImmutable()->subMonthNoOverflow()->toDateString(),
+                    'pathway_sequence' => $sequence === null ? 0 : $sequence + 1,
+                ]);
+                $agreements = $this->agreements($record);
+                if ($agreements->count() === 1) {
+                    $record->agreement_id = $agreements->first()->id;
+                }
+            }
+
+            $record->fill(['decision' => $pathway, 'stage' => 'decision', 'pathway_stage' => $data['stage']])->save();
+            $record->events()->create([
+                'action' => 'pathway_started', 'actor' => $request->user()->name,
+                'details' => ['pathway' => $pathway, 'stage' => $data['stage'], 'previous_record_id' => $current?->id],
+            ]);
+        }, 3);
+
+        return back()->with('success', 'Tenant pathway saved.');
+    }
+
+    public function setPathwayStage(Request $request, AccommodationMoveOut $moveOut)
+    {
+        $this->authorizeStaff($request);
+
+        DB::transaction(function () use ($request, $moveOut) {
+            $record = AccommodationMoveOut::lockForUpdate()->findOrFail($moveOut->id);
+            $stages = AccommodationMoveOut::PATHWAYS[$record->decision] ?? [];
+            abort_if($stages === [] || ! AccommodationMoveOut::activePathway($record->decision)->whereKey($record->id)->exists(),
+                422, 'This pathway is no longer active.');
+            $data = $request->validate(['stage' => ['required', Rule::in(array_keys($stages))]]);
+            $this->recordStage($record, $data['stage'], $request->user()->name);
+        });
+
+        return back()->with('success', 'Pipeline stage saved.');
+    }
+
+    private function recordStage(AccommodationMoveOut $record, string $stage, string $actor): void
+    {
+        $previous = $record->pipelineStage();
+        if ($previous === $stage) {
+            return;
+        }
+
+        $record->update(['pathway_stage' => $stage]);
+        $record->events()->create(['action' => 'pathway_stage_changed', 'actor' => $actor, 'details' => ['from' => $previous, 'to' => $stage]]);
     }
 
     private function canManageAutomation(Request $request, array $owners): bool
@@ -321,6 +437,10 @@ class MoveOutController extends Controller
         try {
             DB::transaction(function () use ($request, $moveOut, $workflow, $action, $data, &$stored) {
                 $record = AccommodationMoveOut::whereKey($moveOut->id)->lockForUpdate()->firstOrFail();
+                if (($action === 'renew' && $record->decision === 'move_out')
+                    || ($action === 'confirm_move' && $record->decision === 'renewal')) {
+                    throw ValidationException::withMessages(['action' => 'Switch the pathway from the tenant profile first.']);
+                }
                 $workflow->apply($record, $action, $data, $request->user()->name, $stored, $request->user()->id);
             });
         } catch (Throwable $error) {
@@ -349,6 +469,7 @@ class MoveOutController extends Controller
             'ends' => $record->agreement_ends_on->toDateString(), 'moveOut' => $record->move_out_on?->toDateString(),
             'stage' => $record->stage, 'assigneeId' => $record->assignee_id, 'decision' => $record->decision,
             'closed' => (bool) $record->closed_at,
+            'pipelineStage' => $record->pipelineStage(),
             'renewalFormId' => $record->renewal_form_id,
         ];
     }

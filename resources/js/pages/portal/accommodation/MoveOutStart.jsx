@@ -7,7 +7,7 @@ export default function MoveOutStart({ tenants, renewalView = false }) {
     return <>
         <Head title="Start move-out record" />
         <main className="mx-auto max-w-2xl space-y-4 p-6">
-            <Link className="text-[#1C5685]" href={renewalView ? root + '?renewals=pipeline' : root}>
+            <Link className="text-[#1C5685]" href={renewalView ? '/portal/accommodation/renewals' : root + '?queue=check-ins'}>
                 {renewalView ? 'Back to Tenant Renewal Pipeline' : 'Back to Move-Out Pipeline'}
             </Link>
             <form className="space-y-4 rounded-xl border bg-white p-5" onSubmit={(event) => { event.preventDefault(); form.post(root); }}>

@@ -57,7 +57,8 @@ class MoveOutWorkflow
             case 'confirm_move':
                 $require($record->property_id && $record->tenant->property_id === $record->property_id
                     && in_array($record->tenant->current_status, Tenant::ACTIVE_STATUSES, true), 'The tenant or property has changed. Review the current tenancy first.');
-                $require(($record->stage === 'check_in' && $has('check_in')) || filled($input['notes'] ?? null), 'Record the tenant’s decision or explain the change.');
+                $newMoveOut = $action === 'confirm_move' && $record->decision === 'move_out' && $record->pathway_stage && ! $record->move_out_on;
+                $require($newMoveOut || ($record->stage === 'check_in' && $has('check_in')) || filled($input['notes'] ?? null), 'Record the tenant’s decision or explain the change.');
                 $details['previous_decision'] = $record->decision;
                 $details['previous_move_out_on'] = $record->move_out_on?->toDateString();
                 $record->stage = 'decision';
@@ -246,6 +247,17 @@ class MoveOutWorkflow
                 'body' => $renewalUrl ? str_replace($renewalUrl, '[Private renewal link sent by email]', $body) : $body];
         }
 
+        $nextStage = match ($action) {
+            'confirm_move' => 'one_week_reminder',
+            'remind' => 'room_inspection',
+            'inspect' => 'inspection_feedback',
+            'feedback' => 'bond_and_thanks',
+            'send_renewal_agreement', 'complete_renewal' => 'signed_agreement',
+            default => null,
+        };
+        if ($nextStage) {
+            $record->advanceTrackedStage($nextStage);
+        }
         $record->save();
         $record->events()->create(['action' => $action, 'actor' => $actor, 'details' => $details]);
     }

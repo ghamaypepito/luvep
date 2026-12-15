@@ -38,13 +38,13 @@ const change = (label, value) => act(async () => {
     node.dispatchEvent(new Event(node.tagName==='SELECT'?'change':'input',{bubbles:true}));
 });
 (async () => {
-    await render(Dashboard,{inventoryStats:stats, propertyStats:{available:9,unavailable:3}, applicationStats:{total:12}, viewingTotal:8, pendingRenewals:2});
-    const expectedCards = [['Total Active Properties','11'],['Total Rooms','43'],['Total Active Agreements','38'],['Total Occupied Rooms','40'],['Total Vacant Rooms','3'],['Total Leads','12'],['Total Viewings','8'],['Tenant Renewals','2']];
+    await render(Dashboard,{inventoryStats:stats, propertyStats:{available:9,unavailable:3}, applicationStats:{total:12}, viewingTotal:8, pipelineCounts:{renewals:2,moveOuts:3}});
+    const expectedCards = [['Total Active Properties','11'],['Total Rooms','43'],['Total Active Agreements','38'],['Total Occupied Rooms','40'],['Total Vacant Rooms','3'],['Total Leads','12'],['Total Viewings','8'],['Tenant Renewals','2'],['Tenant Move-Outs','3']];
     assert.deepEqual([...document.querySelector('[aria-label="Property and room totals"]').children].map(node=>node.querySelector('p').textContent), expectedCards.map(([label])=>label));
     for(const [label,expected] of expectedCards) assert.equal(value(label),expected);
     assert.equal(card('Total Leads').getAttribute('href'),'/portal/accommodation/onboarding');
     assert.equal(card('Total Viewings').getAttribute('href'),'/portal/accommodation/viewings');
-    assert.equal(card('Tenant Renewals').getAttribute('href'),'/portal/accommodation/move-out?renewals=pending');
+    assert.equal(card('Tenant Renewals').getAttribute('href'),'/portal/accommodation/renewals');
     await act(async()=>card('Total Vacant Rooms').click());
     assert.equal(document.querySelectorAll('#room-inventory tbody tr').length,2);
     assert.ok(document.querySelector('#room-inventory a[href="/portal/accommodation/properties/4"]'));
