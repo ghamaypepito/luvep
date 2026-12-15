@@ -30,6 +30,22 @@ $multi = "{$prefix}-multi@example.test";
 $property = "Synthetic QA Property {$run}";
 $disk = Storage::disk('local');
 
+function prepareSyntheticDirectory(string $directory): void
+{
+    $prefix = '/var/www/epathways-staging/storage/app/private/pre-tenancy-general/';
+    if (! str_starts_with($directory, $prefix)
+        || ! preg_match('/^\d+$/D', substr($directory, strlen($prefix)))
+        || realpath($directory) !== $directory) {
+        throw new RuntimeException('Refusing to change permissions outside the synthetic application directory.');
+    }
+
+    $output = [];
+    exec('sudo -n /usr/bin/chown -Rh deploy:www-data -- '.escapeshellarg($directory).' 2>&1', $output, $status);
+    if ($status !== 0) {
+        throw new RuntimeException('Could not set ownership on the synthetic application directory.');
+    }
+}
+
 try {
     if ($mode === 'cleanup') {
         DB::transaction(function () use ($disk, $email, $legacy, $single, $multi, $property, $prefix) {
@@ -41,8 +57,13 @@ try {
             $forms = PreTenancyForm::whereIn('email', [$legacy, $single, $multi])->where('property_address', $property)
                 ->whereNull('renewal_move_out_id')->get();
             foreach ($forms as $form) {
-                if (! $disk->deleteDirectory("pre-tenancy-general/{$form->id}")) {
-                    throw new RuntimeException('Synthetic document cleanup failed.');
+                $relativeDirectory = "pre-tenancy-general/{$form->id}";
+                $directory = $disk->path($relativeDirectory);
+                if (is_dir($directory)) {
+                    prepareSyntheticDirectory($directory);
+                    if (! $disk->deleteDirectory($relativeDirectory)) {
+                        throw new RuntimeException('Synthetic document cleanup failed.');
+                    }
                 }
                 $form->delete();
             }
@@ -74,6 +95,11 @@ try {
         $path = "pre-tenancy-general/{$form->id}/legacy-id.pdf";
         if (! $disk->put($path, "%PDF-1.4\n% Synthetic legacy download fixture\n")) {
             throw new RuntimeException('The synthetic legacy attachment could not be stored.');
+        }
+        $directory = $disk->path(dirname($path));
+        prepareSyntheticDirectory($directory);
+        if (! chmod($directory, 02750) || ! chmod($disk->path($path), 0640)) {
+            throw new RuntimeException('The synthetic legacy attachment could not be made readable by the staging web process.');
         }
         $form->update(['data' => ['main' => ['full_legal_name' => 'Synthetic Legacy Applicant'],
             'documents' => ['valid_id' => ['name' => 'legacy-id.pdf', 'path' => $path]]]]);
