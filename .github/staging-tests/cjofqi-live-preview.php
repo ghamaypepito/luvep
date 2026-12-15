@@ -48,11 +48,14 @@ try {
 
         foreach ($types as $type => $marker) {
             $step = $type;
+            $step = $type.' request creation';
             $request = Request::create('/portal/accommodation/forms/agreements/preview', 'POST', [
                 'agreement_type' => $type, 'source' => 'general', 'source_id' => $form->id, 'data' => $data,
             ], server: ['HTTP_ACCEPT' => 'application/json']);
             $request->setUserResolver(fn () => $staff);
+            $step = $type.' application preview';
             $payload = $controller->preview($request)->getData(true);
+            $step = $type.' HTML verification';
             $document = new DOMDocument();
             $document->loadHTML($payload['html'], LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
             $xpath = new DOMXPath($document);
@@ -74,6 +77,6 @@ try {
     }
     echo "Synthetic test transaction rolled back. No agreement or email was generated.\n";
 } catch (Throwable $error) {
-    fwrite(STDERR, 'Production smoke test failed during '.$step.' ('.$error::class.').'.PHP_EOL);
+    fwrite(STDERR, 'Production smoke test failed during '.$step.' ('.$error::class.' at '.basename($error->getFile()).':'.$error->getLine().').'.PHP_EOL);
     exit(1);
 }
