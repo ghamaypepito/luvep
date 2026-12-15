@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Portal;
 use App\Http\Controllers\Controller;
 use App\Models\PreTenancyForm;
 use App\Models\TenantDocument;
+use App\Services\Accommodation\PreTenancyDocuments;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * Forms → Pre-Tenancy module. Shows the one shared public form link (copy &
@@ -61,15 +61,6 @@ class PreTenancyFormsController extends Controller
             TenantDocument::authorizeStaff($request->user());
         }
 
-        abort_unless(in_array($kind, ['valid_id', 'visa'], true), 404);
-        $doc = $form->data['documents'][$kind] ?? null;
-        abort_unless($doc && ! empty($doc['path']) && Storage::disk('local')->exists($doc['path']), 404);
-
-        $name = $doc['name'] ?? basename($doc['path']);
-        if ($request->boolean('inline')) {
-            return response()->file(Storage::disk('local')->path($doc['path']), ['Content-Disposition' => 'inline; filename="'.$name.'"']);
-        }
-
-        return Storage::disk('local')->download($doc['path'], $name);
+        return PreTenancyDocuments::download($request, $form->data ?? [], $kind);
     }
 }

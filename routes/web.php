@@ -266,6 +266,8 @@ Route::post('/accommodation/expression-of-interest-hot', [PublicAccommodationCon
 // Native Pre-Tenancy form — the tokenised public form the onboarding email
 // links to (replaces the external Google Form). No auth: the token is the
 // bearer credential. Throttled like the other public intake forms.
+Route::post('/apply/pre-tenancy/occupant-document', [\App\Http\Controllers\PreTenancyFormController::class, 'uploadOccupantDocument'])
+    ->middleware('throttle:90,1')->name('pre-tenancy.occupant-document');
 Route::middleware('throttle:30,1')->group(function () {
     Route::get('/pre-tenancy/{token}', [\App\Http\Controllers\PreTenancyFormController::class, 'show'])->name('pre-tenancy.show');
     Route::post('/pre-tenancy/{token}', [\App\Http\Controllers\PreTenancyFormController::class, 'submit'])->name('pre-tenancy.submit');
