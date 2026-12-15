@@ -53,7 +53,7 @@ try {
     step = 'verify annual 2024, 2025, and 2026 totals';
     await checkCounts(2024, null, [1, 0, 1]);
     await checkCounts(2025, null, [1, 0, 0]);
-    await checkCounts(2026, null, [2, 1, 1]);
+    await checkCounts(2026, null, [3, 2, 1]);
     await expect(panel.getByRole('heading', { name: '2026 totals' })).toBeVisible();
     await panel.screenshot({ path: 'proof/01-yearly-statistics-2026.png', animations: 'disabled' });
 
@@ -61,10 +61,11 @@ try {
     await checkCounts(2024, 6, [1, 0, 1]);
     await checkCounts(2025, 1, [1, 0, 0]);
     await checkCounts(2026, 10, [0, 0, 0]);
+    await checkCounts(2026, 12, [0, 1, 0]);
     await checkCounts(2026, 11, [2, 1, 1]);
     await expect(panel.getByRole('heading', { name: 'November 2026' })).toBeVisible();
     await panel.screenshot({ path: 'proof/02-monthly-statistics-november-2026.png', animations: 'disabled' });
-    await checkCounts(2026, null, [2, 1, 1]);
+    await checkCounts(2026, null, [3, 2, 1]);
     assert.deepEqual(errors, []);
 
     console.log('Verified three yearly totals, the selected months, and the expected count changes for cross-year and missing-date cases.');
