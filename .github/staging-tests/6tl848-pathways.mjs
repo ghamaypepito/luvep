@@ -38,8 +38,10 @@ const record = (name) => page.getByRole('row').filter({ hasText: name });
 const choose = async (tenant, pathway, expected) => {
     await loaded(tenantPath(tenant));
     await page.getByRole('button', { name: /Set renewal or move-out pathway|Change pathway/ }).click();
-    await page.getByLabel('Pathway', { exact: true }).selectOption(pathway);
-    assert.deepEqual(await stages(page.getByLabel('Stage', { exact: true })), expected);
+    const form = page.locator('form').filter({ has: page.getByRole('button', { name: 'Confirm pathway' }) });
+    const pathwayControl = form.getByRole('combobox').filter({ has: page.locator('option[value=renewal]') });
+    await pathwayControl.selectOption(pathway);
+    assert.deepEqual(await stages(form.getByRole('combobox').filter({ hasNot: page.locator('option[value=renewal]') })), expected);
 };
 const confirm = async () => {
     const response = page.waitForResponse(r => r.url().endsWith('/pathway') && r.request().method() === 'PUT');

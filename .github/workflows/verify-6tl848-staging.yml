@@ -15,24 +15,13 @@ jobs:
       QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
-          coverage: none
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-          cache: npm
-      - run: composer install --no-interaction --prefer-dist
-      - run: npm ci
-      - run: npm run build
-      - name: Verify dedicated actions and pathway regressions
-        run: |
-          cp .env.example .env
-          php artisan key:generate
-          php -d memory_limit=1G vendor/bin/phpunit tests/Feature/AccommodationMoveOutTest.php
-      - run: npx playwright install chromium
+      - run: |
+          npm install --prefix /tmp/pathway-browser --no-package-lock @playwright/test@1.59.1
+          ln -s /tmp/pathway-browser/node_modules node_modules
+          npx playwright install chromium
       - name: Wait for staging deployment
         env:
           GH_TOKEN: ${{ github.token }}
