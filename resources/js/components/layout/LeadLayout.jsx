@@ -7,7 +7,6 @@ import { LayoutDashboard, User, Users, FileText, Eye, ClipboardList } from "luci
 // dependants. Profile sits with Settings in the account group at the foot.
 const LEAD_NAV = [
     { name: "Dashboard",  href: "/portal/lead/dashboard",  icon: <LayoutDashboard size={20} /> },
-    { name: "Visa Application Process", href: "/portal/lead/visa-application-process", icon: <ClipboardList size={20} /> },
     { name: "Forms",      href: "/portal/lead/forms",      icon: <ClipboardList size={20} /> },
     { name: "Documents",  href: "/portal/lead/documents",  icon: <FileText size={20} /> },
     { name: "Family",     href: "/portal/lead/family",     icon: <Users size={20} /> },

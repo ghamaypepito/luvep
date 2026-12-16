@@ -2688,7 +2688,6 @@ Route::middleware(['auth'])->group(function () {
             // Requirements = the tracker's checklist view (sidebar item).
             Route::get('/requirements', [App\Http\Controllers\LeadPortalController::class, 'requirements'])->name('requirements');
             Route::get('/journey', [App\Http\Controllers\LeadPortalController::class, 'journey'])->name('journey');
-            Route::get('/visa-application-process', App\Http\Controllers\ClientEducationVisaProcessController::class)->name('visa-application-process');
             Route::get('/checklist', [App\Http\Controllers\LeadPortalController::class, 'checklist'])->name('checklist');
             Route::get('/visa-forms', [App\Http\Controllers\LeadPortalController::class, 'visaForms'])->name('visa-forms');
             Route::get('/visa-forms/{id}/preview', [App\Http\Controllers\LeadPortalController::class, 'visaFormPreview'])->name('visa-forms.preview');
