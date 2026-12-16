@@ -7,9 +7,9 @@ export default function PublicVisaApplicationProcess() {
     return (
         <div className="min-h-screen bg-white font-urbanist">
             <Navbar />
-            <div className="pt-24">
+            <main className="pt-24">
                 <VisaApplicationFlow />
-            </div>
+            </main>
             <Footer />
         </div>
     );
