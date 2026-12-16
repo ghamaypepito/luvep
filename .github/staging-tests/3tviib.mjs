@@ -69,6 +69,9 @@ try {
     await visit(admin, '/admin/agents/applications');
     await admin.getByRole('textbox', { name: 'Applicant name or email' }).fill(setup.email);
     await admin.getByRole('button', { name: 'Search', exact: true }).click();
+    await admin.waitForURL(url => url.searchParams.get('search') === setup.email);
+    await expect(admin.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
+    await expect(admin.locator('tbody tr')).toHaveCount(1);
     const applicationLink = admin.getByRole('link', { name: setup.name, exact: true });
     await expect(applicationLink).toBeVisible();
     await expect(admin.getByRole('row').filter({ hasText: setup.email })).toContainText('Awaiting review');
@@ -124,6 +127,7 @@ try {
     await login(partner, { email: setup.email, password: passwordTest.password });
     await expect(partner.getByRole('link', { name: 'My Leads', exact: true })).toBeVisible();
     await expect(partner.getByRole('link', { name: 'My Affiliate Link', exact: true })).toBeVisible();
+    await partner.waitForLoadState('networkidle');
     await save(partner, '07-affiliate-portal-access');
     await admin.reload();
     await expect(row).toContainText('Active');
