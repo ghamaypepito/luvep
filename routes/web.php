@@ -1843,7 +1843,6 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/cost-breakdowns', [\App\Http\Controllers\EducationCostBreakdownController::class, 'generate']);
 
             Route::get('/dashboard', [EducationController::class, 'dashboard'])->name('dashboard');
-            Route::get('/visa-application-process', fn () => inertia('portal/education/VisaApplicationProcess'))->name('visa-application-process');
             Route::get('/leads', [EducationController::class, 'leads'])->name('leads');
             Route::get('/leads/proposals-agreements', [SalesController::class, 'proposalsAgreementsPage'])->name('leads.proposals-agreements');
             // Events tab — registrants for one event (JSON drawer), same as sales.
@@ -2689,6 +2688,7 @@ Route::middleware(['auth'])->group(function () {
             // Requirements = the tracker's checklist view (sidebar item).
             Route::get('/requirements', [App\Http\Controllers\LeadPortalController::class, 'requirements'])->name('requirements');
             Route::get('/journey', [App\Http\Controllers\LeadPortalController::class, 'journey'])->name('journey');
+            Route::get('/visa-application-process', fn () => inertia('portal/lead/VisaApplicationProcess'))->name('visa-application-process');
             Route::get('/checklist', [App\Http\Controllers\LeadPortalController::class, 'checklist'])->name('checklist');
             Route::get('/visa-forms', [App\Http\Controllers\LeadPortalController::class, 'visaForms'])->name('visa-forms');
             Route::get('/visa-forms/{id}/preview', [App\Http\Controllers\LeadPortalController::class, 'visaFormPreview'])->name('visa-forms.preview');

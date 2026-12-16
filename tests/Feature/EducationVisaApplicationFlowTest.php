@@ -11,20 +11,20 @@ class EducationVisaApplicationFlowTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_only_education_staff_and_admin_can_open_the_presentation(): void
+    public function test_signed_in_clients_can_open_the_general_guide(): void
     {
-        $path = '/portal/education/visa-application-process';
+        $path = '/portal/lead/visa-application-process';
 
         $this->get($path)->assertRedirect('/login');
 
-        foreach (['education', 'admin'] as $role) {
+        foreach (['lead', 'admin'] as $role) {
             $this->actingAs(User::factory()->create(['role' => $role]))->get($path)->assertOk()
                 ->assertInertia(fn (Assert $page) => $page
-                    ->component('portal/education/VisaApplicationProcess')
+                    ->component('portal/lead/VisaApplicationProcess')
                     ->missing('currentStep')
                 );
         }
 
-        $this->actingAs(User::factory()->create(['role' => 'lead']))->get($path)->assertForbidden();
+        $this->actingAs(User::factory()->create(['role' => 'education']))->get($path)->assertForbidden();
     }
 }
