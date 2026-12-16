@@ -56,8 +56,7 @@ try {
     step = 'client Documents and upload control';
     const client = await browser.newPage();
     await signIn(client, fixture.clientEmail);
-    await go(client, '/portal/lead/tracker');
-    await client.getByRole('button', { name: /^Documents(?:\s|$)/ }).click();
+    await go(client, '/portal/lead/requirements');
     await checkHeading(client);
     const medical = client.getByRole('row').filter({ hasText: 'Medical certificate' });
     const upload = medical.getByRole('button', { name: 'Upload', exact: true });
