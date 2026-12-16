@@ -1,0 +1,70 @@
+name: Verify TKT-6J4RQF option on staging
+on:
+  push:
+    branches: [codex/stage-6j4rqf-options]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install browser
+        run: |
+          npm install --prefix /tmp/flow-browser --no-package-lock @playwright/test@1.59.1
+          ln -s /tmp/flow-browser/node_modules node_modules
+          npx playwright install chromium
+      - name: Wait for the selected staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          deployment=$(jq -r '.deployment' .github/staging-tests/6j4rqf-option.json)
+          gh run watch "$deployment" --exit-status --interval 5
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Check the staged option and capture screenshots
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          option=$(jq -r '.option' .github/staging-tests/6j4rqf-option.json)
+          sha=$(jq -r '.source_hash' .github/staging-tests/6j4rqf-option.json)
+          run_fixture() {
+            for attempt in 1 2 3; do
+              if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=12 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+                "cd /var/www/epathways-staging && QA_MODE=$1 QA_RUN=$QA_RUN QA_OPTION=$option QA_SOURCE_HASH=$sha php" < .github/staging-tests/6j4rqf-option.php; then
+                return 0
+              else
+                code=$?
+                if [ "$code" -ne 255 ]; then return "$code"; fi
+              fi
+              sleep 4
+            done
+            return 255
+          }
+          cleanup() {
+            status=$?
+            run_fixture cleanup || status=1
+            rm -f -- "$fixture"
+            exit "$status"
+          }
+          trap cleanup EXIT
+          run_fixture setup > "$fixture"
+          QA_EVIDENCE="$RUNNER_TEMP/tkt-6j4rqf-screenshots" node .github/staging-tests/6j4rqf-option.mjs "$fixture"
+      - name: Save screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: tkt-6j4rqf-option-screenshots
+          path: ${{ runner.temp }}/tkt-6j4rqf-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 14
