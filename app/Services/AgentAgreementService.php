@@ -375,7 +375,7 @@ class AgentAgreementService
             $locked->rendered_html = $this->replaceSlot($locked->rendered_html, 'signature:'.$side, $signatureHtml);
             $locked->rendered_html = $this->replaceSlot($locked->rendered_html, 'date:'.$side, e(now()->format('j M Y')));
             $this->writeDocument($locked);
-            $onboarding->activateWhenSigned($partner, $locked, $application);
+            $onboarding->recordCompletedSignatures($locked, $application);
             ActivityLog::record('affiliate.agreement.'.$side.'_signed', ['properties' => ['agreement_id' => $locked->id, 'version' => $locked->version]]);
 
             return $locked;

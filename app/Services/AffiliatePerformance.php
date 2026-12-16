@@ -15,7 +15,7 @@ class AffiliatePerformance
     public function report(Request $request): array
     {
         $filters = $request->validate([
-            'account_state' => 'nullable|in:active,disabled,archived,awaiting_signatures',
+            'account_state' => 'nullable|in:active,disabled,archived,awaiting_signatures,awaiting_portal_approval',
             'agent_id' => ['nullable', 'integer', Rule::exists('users', 'id')->where('role', 'agent')],
             'from' => ['nullable', 'date_format:Y-m-d'],
             'to' => ['nullable', 'date_format:Y-m-d'],
@@ -35,13 +35,14 @@ class AffiliatePerformance
             $partners->onlyTrashed();
         } elseif ($state === 'active') {
             $partners->where('is_active', true);
-        } elseif ($state === 'disabled' || $state === 'awaiting_signatures') {
+        } elseif (in_array($state, ['disabled', 'awaiting_signatures', 'awaiting_portal_approval'], true)) {
             $pending = fn ($q) => $q->whereNull('activated_at');
             $partners->where('is_active', false);
             if ($state === 'disabled') {
                 $partners->whereDoesntHave('affiliateApplication', $pending);
             } else {
-                $partners->whereHas('affiliateApplication', $pending);
+                $partners->whereHas('affiliateApplication', fn ($q) => $pending($q)
+                    ->whereNull('agreement_signed_at', 'and', $state === 'awaiting_portal_approval'));
             }
         }
         $query = Lead::query()->whereIn(\Illuminate\Support\Facades\DB::raw($partner), (clone $partners)->select('id'))

@@ -98,6 +98,8 @@ export default function PortalInvitations({ invitations = [] }) {
                 <p className="text-sm text-gray-600 mt-1.5 max-w-2xl">
                     Sales agents request portal access; you approve so the invitation email is sent. Active accounts can be revoked any time.
                 </p>
+                {["admin", "super_admin"].includes(auth?.user?.role) &&
+                    <Link className="mt-2 mr-4 inline-block text-sm font-semibold text-teal-800 underline" href="/admin/portal-invitations/affiliates">Affiliate Partner Invitations</Link>}
                 {auth?.modules?.includes("employer_portal_invitation") &&
                     <Link className="mt-2 inline-block text-sm font-semibold text-teal-800 underline" href="/admin/portal-invitations/employers">Employer Portal Invitations</Link>}
             </div>

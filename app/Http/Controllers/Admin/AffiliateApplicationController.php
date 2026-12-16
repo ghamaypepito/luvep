@@ -9,10 +9,17 @@ use Illuminate\Http\Request;
 
 class AffiliateApplicationController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
+        $search = trim($request->validate(['search' => 'nullable|string|max:255'])['search'] ?? '');
+
         return inertia('admin/agents/Applications', [
-            'applications' => AffiliateApplication::latest('id')->paginate(25)->through(fn ($application) => [
+            'search' => $search,
+            'applications' => AffiliateApplication::query()
+                ->when($search !== '', fn ($query) => $query->where(fn ($match) => $match
+                    ->where('email', 'like', '%'.$search.'%')->orWhere('name', 'like', '%'.$search.'%')))
+                ->orderByRaw('CASE WHEN verified_at IS NOT NULL AND submitted_at IS NOT NULL AND decision IS NULL THEN 0 ELSE 1 END')
+                ->latest('id')->paginate(25)->withQueryString()->through(fn ($application) => [
                 'id' => $application->id, 'name' => $application->name, 'email' => $application->email, 'location' => $application->location,
                 'status' => $application->status(), 'submitted_at' => $application->submitted_at?->toIso8601String(),
                 'detail_url' => route('admin.agents.applications.show', $application),

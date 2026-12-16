@@ -244,7 +244,7 @@ class UserController extends Controller
 
     private function changeAccount(Request $request, $id, string $action)
     {
-        $expected = $request->validate(['expected' => 'required|in:active,disabled,awaiting_signatures,archived'])['expected'];
+        $expected = $request->validate(['expected' => 'required|in:active,disabled,awaiting_signatures,awaiting_portal_approval,archived'])['expected'];
 
         return DB::transaction(function () use ($id, $request, $action, $expected) {
             $user = User::withTrashed()->lockForUpdate()->findOrFail($id);

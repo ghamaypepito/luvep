@@ -141,7 +141,9 @@ const input = async (selector, value) => act(async () => {
     await act(async () => { review.options.onError({ application: 'Account conflict' }); review.options.onFinish(); });
     assert.equal(document.querySelector('[role=alert]').textContent, 'Account conflict');
 
-    await render(AccountActions, { agent: { account_state: 'awaiting_signatures', account_actions: ['archive'], lifecycle_url: '/change' } });
+    await render(AccountActions, { agent: { id: 10, portal_access: 'available', account_state: 'awaiting_signatures', account_actions: ['archive'], lifecycle_url: '/change' } });
+    await click(button('Request portal access'));
+    assert.equal(requests.pop().url, '/affiliate-partners/10/portal-invitation');
     assert.equal(button('Reactivate account'), undefined);
     await click(button('Archive partner'));
     await click(button('Archive partner', document.querySelector('[role=dialog]')));

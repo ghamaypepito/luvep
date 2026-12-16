@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { Head, Link, router } from '@inertiajs/react';
+import PortalAccessRequest from '@/components/affiliate/PortalAccessRequest';
 import {
     ArrowLeft, MapPin, Users, Search, Mail, Phone, StickyNote,
     ChevronRight as ChevronRightIcon,
@@ -64,6 +65,7 @@ export default function AgentLeads({ agent, leads = [], statuses = [], portalBas
                         <ArrowLeft size={16} /> Back to Leads
                     </Link>
                 )}
+                {agent.portal_access && <PortalAccessRequest agent={agent} />}
                 <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
                     <div className="flex items-center gap-3">
                         <div
