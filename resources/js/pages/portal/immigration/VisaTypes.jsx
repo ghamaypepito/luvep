@@ -219,13 +219,36 @@ export default function VisaTypes({ visaTypes = [], permissions = {} }) {
     );
 }
 
+function prepareChecklistSave(data) {
+    const usedKeys = new Set(['svf', 'rfi', ...data.checklist_items.map((item) => item.key)]);
+
+    return {
+        ...data,
+        checklist_items: data.checklist_items.map((item) => {
+            if (item.key || !item.label?.trim()) return item;
+
+            const base = item.label.normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+                .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 80) || 'document';
+            let key = base;
+            let sequence = 2;
+            while (usedKeys.has(key)) {
+                const suffix = `_${sequence++}`;
+                key = base.slice(0, 80 - suffix.length) + suffix;
+            }
+            usedKeys.add(key);
+
+            return { ...item, key };
+        }),
+    };
+}
+
 /**
  * Create-new-visa-type modal. Mirrors the EditModal's field set but
  * exposes `code` (required, immutable after create) and doesn't surface
  * pricing-reason / history affordances.
  */
 function CreateModal({ onClose }) {
-    const { data, setData, post, processing, errors, reset, clearErrors } = useForm({
+    const { data, setData, post, transform, processing, errors, reset, clearErrors } = useForm({
         code: '',
         name: '',
         short_description: '',
@@ -253,6 +276,7 @@ function CreateModal({ onClose }) {
     const submit = (e) => {
         e.preventDefault();
         clearErrors();
+        transform(prepareChecklistSave);
         post(`/portal/immigration/visa-types`, {
             preserveScroll: true,
             onSuccess: () => { reset(); onClose(); },
@@ -560,7 +584,7 @@ function DeleteModal({ visaType, onClose }) {
 }
 
 function EditModal({ visaType, onClose, canViewHistory }) {
-    const { data, setData, post, processing, errors, reset, clearErrors, isDirty } = useForm({
+    const { data, setData, post, transform, processing, errors, reset, clearErrors, isDirty } = useForm({
         name: visaType.name,
         code: visaType.code || '',
         short_description: visaType.short_description || '',
@@ -593,6 +617,7 @@ function EditModal({ visaType, onClose, canViewHistory }) {
     const submit = (e) => {
         e.preventDefault();
         clearErrors();
+        transform(prepareChecklistSave);
         post(`/portal/immigration/visa-types/${visaType.id}`, {
             preserveScroll: true,
             onSuccess: () => { reset(); onClose(); },
@@ -1340,9 +1365,11 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
         onChange([...items.slice(0, i + 1), copy, ...items.slice(i + 1)]);
     };
 
-    // Append a new document to a given section (category).
-    const addTo = (category) =>
+    const addTo = (category) => {
         onChange([...items, { key: '', category: category || '', label: '', hint: '', required: true, filename: '' }]);
+        setCollapsedSections((current) => ({ ...current, [category]: false }));
+        setExpanded(items.length);
+    };
 
     const moveToSection = (i, category) => set(i, { category });
 
@@ -1381,6 +1408,7 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
     const overrideCount = items.filter((it) => String(it.filename || '').trim() !== '').length;
 
     const errAt = (i, field) => errors[`checklist_items.${i}.${field}`];
+    const saveError = Object.entries(errors).find(([key]) => key.startsWith('checklist_items'))?.[1];
 
     // ── Loadable templates ──────────────────────────────────────────────
     // Fetched lazily the first time the picker is focused. Applying one
@@ -1431,7 +1459,7 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
             <div className="lg:col-span-3 min-w-0 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                     <p className="text-[12px] text-gray-500 leading-relaxed">
-                        What the lead must submit for this visa. Click any row to edit its wording, key or filename.
+                        Add at least one named document to a section to show it on the case and client checklist.
                     </p>
                     <div className="flex items-center gap-2 flex-shrink-0">
                         <button type="button" onClick={collapseAll} className="text-[11px] font-medium text-gray-500 hover:text-gray-900 whitespace-nowrap">Collapse all</button>
@@ -1449,6 +1477,8 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
                         </select>
                     </div>
                 </div>
+
+                {saveError && <p role="alert" className="text-xs text-red-700">{saveError}</p>}
 
                 {items.length === 0 && (
                     <div className="border-2 border-dashed border-gray-200 rounded-xl px-4 py-8 text-center bg-white">
@@ -1500,13 +1530,13 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
                                                     <div>
                                                         <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Label the client sees</label>
                                                         <input value={it.label || ''} onChange={(e) => set(idx, { label: e.target.value })}
-                                                            placeholder="Passport (PDF)" className={inputClass(errAt(idx, 'label'))} />
+                                                            placeholder="Passport (PDF)" aria-label="Label the client sees" autoFocus maxLength={120} className={inputClass(errAt(idx, 'label'))} />
                                                         {errAt(idx, 'label') && <p className="text-[10px] text-red-500 mt-0.5">{errAt(idx, 'label')}</p>}
                                                     </div>
                                                     <div>
                                                         <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Match key <span className="text-gray-400 normal-case font-normal">· auto from label</span></label>
                                                         <input value={it.key || ''} onChange={(e) => set(idx, { key: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') })}
-                                                            placeholder="passport_pdf" className={inputClass(errAt(idx, 'key')) + ' font-mono'} />
+                                                            placeholder="Generated when saved" aria-label="Match key" maxLength={80} className={inputClass(errAt(idx, 'key')) + ' font-mono'} />
                                                         {errAt(idx, 'key') && <p className="text-[10px] text-red-500 mt-0.5">{errAt(idx, 'key')}</p>}
                                                     </div>
                                                     <div>
