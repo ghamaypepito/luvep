@@ -1,3 +1,4 @@
+import PathwayStageSelect from '../../../components/accommodation/PathwayStageSelect';
 import MediaAttachButton from '@/components/media/MediaAttachButton';
 import TenancyRooms from '../../../components/accommodation/TenancyRooms';
 import { useEffect, useRef, useState } from "react";
@@ -58,7 +59,50 @@ function Modal({ title, onClose, children }) {
 const FIELD = "w-full rounded-xl border border-gray-200 px-4 py-2.5 text-sm focus:border-[#1F5A8B] focus:ring-[#1F5A8B]";
 const LABEL = "block text-xs font-semibold uppercase tracking-wider text-gray-500 mb-1.5";
 
-export default function TenantDetail({ tenant, historical = [], properties = [], documents = [], signedAgreements = [], preTenancySources = [], canActivate = false, onboardingUrl = null }) {
+function TenantPathwayModal({ tenant, pathways, activePathway, onClose }) {
+    const initialPathway = activePathway?.name || 'renewal';
+    const { data, setData, put, processing, errors } = useForm({
+        pathway: initialPathway,
+        stage: activePathway?.stage || Object.keys(pathways[initialPathway])[0],
+        expected_record_id: activePathway?.id ?? null,
+    });
+    const choose = (pathway) => {
+        setData((values) => ({ ...values, pathway,
+            stage: pathway === activePathway?.name ? activePathway.stage : Object.keys(pathways[pathway])[0] }));
+    };
+    const submit = (event) => {
+        event.preventDefault();
+        put(`/portal/accommodation/tenants/${tenant.id}/pathway`, { preserveScroll: true, onSuccess: onClose });
+    };
+
+    return <Modal title="Choose tenant pathway" onClose={onClose}>
+        <form onSubmit={submit} className="space-y-4">
+            <label className="block">
+                <span className={LABEL}>Pathway</span>
+                <select className={FIELD} value={data.pathway} onChange={(event) => choose(event.target.value)}>
+                    <option value="renewal">Tenant Renewal</option>
+                    <option value="move_out">Move-Out</option>
+                </select>
+            </label>
+            <label className="block">
+                <span className={LABEL}>Stage</span>
+                <select className={FIELD} value={data.stage} onChange={(event) => setData('stage', event.target.value)}>
+                    {Object.entries(pathways[data.pathway]).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+                </select>
+            </label>
+            {activePathway && data.pathway !== activePathway.name && <p className="text-sm text-gray-700">
+                Switching will close the current pathway and keep its history.
+            </p>}
+            {(errors.pathway || errors.stage) && <p role="alert" className="text-sm text-red-700">{errors.pathway || errors.stage}</p>}
+            <div className="flex justify-end gap-2">
+                <button type="button" onClick={onClose} disabled={processing} className="rounded-lg border px-4 py-2 text-sm">Cancel</button>
+                <button type="submit" disabled={processing} className="rounded-lg bg-[#1F5A8B] px-4 py-2 text-sm font-semibold text-white">Confirm pathway</button>
+            </div>
+        </form>
+    </Modal>;
+}
+
+export default function TenantDetail({ tenant, historical = [], properties = [], documents = [], signedAgreements = [], preTenancySources = [], canActivate = false, onboardingUrl = null, pathways = {}, activePathway = null, canStartPathway = false }) {
     const [tab, setTab] = useState("overview");
     const [modal, setModal] = useState(null); // notice | vacate | renew | move
     const isArchived = Boolean(tenant.deleted_at);
@@ -110,6 +154,7 @@ export default function TenantDetail({ tenant, historical = [], properties = [],
                 {!isArchived && <div className="flex flex-wrap items-center gap-2">
                     <Link href={`/portal/accommodation/purchase-invoices?tenant=${tenant.id}`} className="inline-flex items-center gap-2 rounded-full border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"><FileText size={15} /> Invoices &amp; Receipts</Link>
                     <Link href={`/portal/accommodation/tenants/${tenant.id}/edit`} className="inline-flex items-center gap-2 rounded-full bg-[#1F5A8B] px-4 py-2 text-sm font-semibold text-white hover:bg-[#184A73]"><Pencil size={15} /> Edit</Link>
+                    {canStartPathway && <button type="button" onClick={() => setModal("pathway")} className="rounded-full border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">{activePathway ? "Change pathway" : "Set renewal or move-out pathway"}</button>}
                     {canActivate && <button onClick={() => setModal('activate')} className="inline-flex items-center gap-2 rounded-full bg-emerald-700 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800">Complete payment review</button>}
                     {!isVacated && tenant.current_status !== 'pending_payment' && <>
                         <button onClick={() => setModal("notice")} className="inline-flex items-center gap-2 rounded-full border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50"><BellRing size={15} /> Notice</button>
@@ -119,6 +164,12 @@ export default function TenantDetail({ tenant, historical = [], properties = [],
                     </>}
                 </div>}
             </div>
+
+            {activePathway && <section aria-label="Active tenancy pathway" className="flex flex-wrap items-center gap-3 rounded-xl border border-gray-200 bg-white p-4 text-sm">
+                <strong>{activePathway.name === 'renewal' ? 'Tenant Renewal' : 'Move-Out'}</strong>
+                <PathwayStageSelect recordId={activePathway.id} stage={activePathway.stage} stages={pathways[activePathway.name]} />
+                <Link className="text-[#1C5685] underline" href={'/portal/accommodation/move-out/' + activePathway.id + (activePathway.name === 'renewal' ? '?renewals=pipeline' : '')}>View pathway record</Link>
+            </section>}
 
             {!isArchived && tenant.current_status === 'pending_payment' && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
                 This signed tenant is awaiting payment and move-in review.
@@ -213,6 +264,7 @@ export default function TenantDetail({ tenant, historical = [], properties = [],
             {tab === "activity" && <Placeholder icon={<Activity size={40} />} title="Activity log coming soon" text="Status changes, contract updates and notes will be shown here once the audit presentation layer is built." />}
 
             {modal === "notice" && <NoticeModal tenant={tenant} onClose={() => setModal(null)} />}
+            {modal === "pathway" && <TenantPathwayModal tenant={tenant} pathways={pathways} activePathway={activePathway} onClose={() => setModal(null)} />}
             {modal === "vacate" && <VacateModal tenant={tenant} onClose={() => setModal(null)} />}
             {modal === "renew" && <RenewModal tenant={tenant} onClose={() => setModal(null)} />}
             {modal === "move" && <MoveModal tenant={tenant} properties={properties} onClose={() => setModal(null)} />}

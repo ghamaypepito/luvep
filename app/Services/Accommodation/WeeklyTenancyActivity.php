@@ -35,6 +35,7 @@ class WeeklyTenancyActivity
 
         $moveOuts = (clone $closedRecords)
             ->where('decision', 'move_out')
+            ->whereDoesntHave('events', fn ($events) => $events->where('action', 'pathway_closed'))
             ->where('move_out_on', '>=', $start)->where('move_out_on', '<', $end)
             ->orderByDesc('move_out_on')->orderByDesc('id')
             ->get()

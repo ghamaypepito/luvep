@@ -325,6 +325,7 @@ class PreTenancyFormController extends Controller
                 }
                 $form = $this->saveStandalone($data, $record, $stored, $pending);
                 $record->renewal_form_id = $form->id;
+                $record->advanceTrackedStage('agreement');
                 $record->save();
                 $record->events()->create([
                     'action' => 'renewal_form_submitted',

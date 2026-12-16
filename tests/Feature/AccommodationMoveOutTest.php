@@ -71,8 +71,8 @@ class AccommodationMoveOutTest extends TestCase
         }
 
         foreach (['Jamie Example', 'jamie@example.test', '0212345678'] as $search) {
-            $this->get(self::URL.'?'.http_build_query(['search' => $search, 'assignee' => 'mine', 'view' => 'pipeline']))
-                ->assertInertia(fn (AssertableInertia $page) => $page->component('portal/accommodation/MoveOutIndex')->has('records.data', 1)
+            $this->get(self::URL.'?'.http_build_query(['search' => $search, 'assignee' => 'mine', 'view' => 'pipeline', 'queue' => 'check-ins']))
+                ->assertOk()->assertInertia(fn (AssertableInertia $page) => $page->component('portal/accommodation/MoveOutIndex')->has('records.data', 1)
                     ->where('records.data.0.assigneeId', $janille->id));
         }
         $this->get(self::URL.'?assignee=Alaine')->assertInertia(fn (AssertableInertia $page) => $page->has('records.data', 0));
@@ -101,8 +101,13 @@ class AccommodationMoveOutTest extends TestCase
         $this->patch(self::URL.'/automation', ['enabled' => true])->assertSessionHasNoErrors();
         $this->action($changed, 'confirm_move', ['move_out_on' => '2026-12-07', 'notes' => 'Tenant called.'])->assertSessionHasNoErrors();
         $this->get(self::URL.'/'.$changed->id)->assertInertia(fn (AssertableInertia $page) => $page
-            ->where('actions', ['renew', 'confirm_move', 'remind', 'inspect']));
-        $this->action($changed, 'renew', ['notes' => 'Tenant renewed instead.'])->assertSessionHasNoErrors();
+            ->where('actions', ['confirm_move', 'remind', 'inspect']));
+        $this->action($changed, 'renew', ['notes' => 'Tenant renewed instead.'])->assertInvalid(['action']);
+        $this->put('/portal/accommodation/tenants/'.$changed->tenant_id.'/pathway', [
+            'pathway' => 'renewal', 'stage' => 'pre_tenancy_form', 'expected_record_id' => $changed->id,
+        ])->assertSessionHasNoErrors();
+        $renewal = AccommodationMoveOut::activePathway('renewal')->where('tenant_id', $changed->tenant_id)->sole();
+        $this->action($renewal, 'resend_renewal')->assertSessionHasNoErrors();
 
         $this->artisan('accommodation:send-move-out-emails')->assertSuccessful();
         $this->artisan('accommodation:send-move-out-emails')->assertSuccessful();
@@ -113,7 +118,9 @@ class AccommodationMoveOutTest extends TestCase
         foreach ([$paused, $missed, $changed] as $record) {
             $this->assertFalse($record->events()->whereIn('action', ['check_in', 'remind'])->exists());
         }
-        $this->assertNull($changed->fresh()->reminder_on);
+        $this->assertNotNull($changed->fresh()->closed_at);
+        $this->assertNotNull($changed->fresh()->reminder_on);
+        $this->assertNull($renewal->fresh()->reminder_on);
     }
 
     public function test_move_out_requires_resolution_confirmation_and_proof_and_emails_once(): void
@@ -299,6 +306,64 @@ class AccommodationMoveOutTest extends TestCase
         Event::assertDispatchedTimes(MessageSent::class, 3);
     }
 
+    public function test_profile_and_pipeline_share_stages_and_switch_preserves_history_without_sending_email(): void
+    {
+        $this->withoutVite();
+        Event::fake([MessageSent::class]);
+        $staff = User::factory()->create(['role' => 'accommodation']);
+        $first = $this->tenant(['first_name' => 'Renewal Test']);
+        $second = $this->tenant(['first_name' => 'Move-Out Test']);
+        $profile = "/portal/accommodation/tenants/{$first->id}";
+        $moveProfile = "/portal/accommodation/tenants/{$second->id}";
+        $renewals = '/portal/accommodation/renewals';
+        $this->actingAs($staff);
+
+        $this->from($profile)->put("$profile/pathway", [
+            'pathway' => 'renewal', 'stage' => 'one_week_reminder', 'expected_record_id' => null,
+        ])->assertInvalid(['stage']);
+        $this->assertDatabaseCount('accommodation_move_outs', 0);
+        $input = ['pathway' => 'renewal', 'stage' => 'pre_tenancy_form', 'expected_record_id' => null];
+        $this->from($profile)->put("$profile/pathway", $input)->assertSessionHasNoErrors();
+        $this->from($profile)->put("$profile/pathway", $input)->assertSessionHasNoErrors();
+        $renewal = AccommodationMoveOut::where('tenant_id', $first->id)->sole();
+        $this->assertSame(1, $renewal->events()->count());
+        $this->from($moveProfile)->put("$moveProfile/pathway", [
+            'pathway' => 'move_out', 'stage' => 'move_information', 'expected_record_id' => null,
+        ])->assertSessionHasNoErrors();
+        $move = AccommodationMoveOut::where('tenant_id', $second->id)->sole();
+
+        $this->get($renewals)->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('records.data', 1)->where('records.data.0.id', $renewal->id)->where('records.data.0.pipelineStage', 'pre_tenancy_form')
+            ->where('stages', AccommodationMoveOut::PATHWAYS['renewal']));
+        $this->get(self::URL)->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('records.data', 1)->where('records.data.0.id', $move->id)->where('stages', AccommodationMoveOut::PATHWAYS['move_out']));
+        $this->get('/portal/accommodation/dashboard')->assertInertia(fn (AssertableInertia $page) =>
+            $page->where('pipelineCounts', ['renewals' => 1, 'moveOuts' => 1]));
+        $this->from($renewals)->patch(self::URL."/{$renewal->id}/stage", ['stage' => 'agreement'])->assertSessionHasNoErrors();
+        $this->get("$renewals?stage=agreement")->assertInertia(fn (AssertableInertia $page) =>
+            $page->has('records.data', 1)->where('records.data.0.id', $renewal->id));
+        $this->get($profile)->assertInertia(fn (AssertableInertia $page) => $page->where('activePathway.stage', 'agreement'));
+        $this->from($profile)->patch(self::URL."/{$renewal->id}/stage", ['stage' => 'signed_agreement'])->assertSessionHasNoErrors();
+        $this->get($renewals)->assertInertia(fn (AssertableInertia $page) => $page->where('records.data.0.pipelineStage', 'signed_agreement'));
+
+        $switch = ['pathway' => 'move_out', 'stage' => 'one_week_reminder', 'expected_record_id' => $renewal->id];
+        $this->from($profile)->put("$profile/pathway", $switch)->assertSessionHasNoErrors();
+        $this->from($profile)->put("$profile/pathway", $switch)->assertSessionHasNoErrors();
+        $new = AccommodationMoveOut::activePathway('move_out')->where('tenant_id', $first->id)->sole();
+        $this->assertNotSame($renewal->id, $new->id);
+        $this->assertNotNull($renewal->fresh()->closed_at);
+        $this->assertSame('renewal', $renewal->fresh()->decision);
+        $this->assertSame(['pathway_started', 'pathway_stage_changed', 'pathway_stage_changed', 'pathway_closed'], $renewal->events()->orderBy('id')->pluck('action')->all());
+        $this->assertSame(1, $new->events()->count());
+        $this->patch(self::URL."/{$renewal->id}/stage", ['stage' => 'agreement'])->assertStatus(422);
+        $this->get("$renewals?scope=history")->assertInertia(fn (AssertableInertia $page) =>
+            $page->where('records.data.0.id', $renewal->id)->where('records.data.0.closed', true));
+        $this->get($profile)->assertInertia(fn (AssertableInertia $page) => $page->where('activePathway.id', $new->id));
+        $this->get('/portal/accommodation/dashboard')->assertInertia(fn (AssertableInertia $page) =>
+            $page->where('pipelineCounts', ['renewals' => 0, 'moveOuts' => 2]));
+        Event::assertNotDispatched(MessageSent::class);
+    }
+
     public function test_replacement_expired_and_cancelled_renewal_links_cannot_submit(): void
     {
         Event::fake([MessageSent::class]);
@@ -320,7 +385,11 @@ class AccommodationMoveOutTest extends TestCase
         $this->assertNotSame($old, $replacement);
         $this->get($replacement)->assertOk();
         $this->post($old)->assertNotFound();
-        $this->action($record, 'confirm_move', ['move_out_on' => '2026-12-31', 'notes' => 'Tenant decided to move.'])->assertSessionHasNoErrors();
+        $this->action($record, 'confirm_move', ['move_out_on' => '2026-12-31', 'notes' => 'Tenant decided to move.'])->assertInvalid(['action']);
+        $this->put('/portal/accommodation/tenants/'.$record->tenant_id.'/pathway', [
+            'pathway' => 'move_out', 'stage' => 'move_information', 'expected_record_id' => $record->id,
+        ])->assertSessionHasNoErrors();
+        $this->assertNotNull($record->fresh()->closed_at);
         $this->post($replacement)->assertNotFound();
         $this->assertDatabaseCount('pre_tenancy_forms', 0);
     }

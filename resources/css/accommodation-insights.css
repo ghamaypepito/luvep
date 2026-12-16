@@ -111,3 +111,16 @@
 @media(max-width:1100px){.accommodation-insights .ai-summary>a{padding:20px}.accommodation-insights .ai-main-grid{grid-template-columns:minmax(0,1fr)}.accommodation-insights .ai-calendar{max-width:none}.accommodation-insights .ai-calendar-grid{max-width:420px;margin:auto}.accommodation-insights .ai-header{align-items:flex-start}.accommodation-insights .ai-header-actions{max-width:240px}}
 @media(max-width:640px){.accommodation-insights{gap:18px;padding-top:0}.accommodation-insights .ai-header{flex-direction:column;gap:16px}.accommodation-insights .ai-header-actions{align-items:flex-start;max-width:none;width:100%;flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between}.accommodation-insights .ai-snapshot{font-size:11px}.accommodation-insights .ai-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.accommodation-insights .ai-summary>a{padding:18px 16px!important;border-bottom:1px solid var(--ai-line)!important}.accommodation-insights .ai-summary>a:nth-last-child(-n+2){border-bottom:0!important}.accommodation-insights .ai-summary>a:nth-child(2n):after{display:none}.accommodation-insights .ai-summary>a:after{top:15px;bottom:15px}.accommodation-insights .ai-metric-value{font-size:32px}.accommodation-insights .ai-metric-note{font-size:10px}.accommodation-insights .ai-panel{padding:20px}.accommodation-insights .ai-panel-heading{flex-wrap:wrap}.accommodation-insights .ai-occupancy-head{align-items:flex-start;flex-direction:column}.accommodation-insights .ai-bottom-grid{grid-template-columns:1fr}.accommodation-insights .ai-bar-caption a{max-width:70%}.accommodation-insights .ai-task-chart{gap:8px}.accommodation-insights h2{font-size:18px}}
 @media(prefers-reduced-motion:reduce){.accommodation-insights *{transition:none!important}}
+
+.accommodation-insights .ai-pipeline-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+.accommodation-insights .ai-pipeline-summary>a{border-right:1px solid var(--ai-line);border-bottom:1px solid var(--ai-line)}
+.accommodation-insights .ai-pipeline-summary>a:after{display:none}
+.accommodation-insights .ai-pipeline-summary>a:nth-child(3n){border-right:0}
+.accommodation-insights .ai-pipeline-summary>a:nth-last-child(-n+3){border-bottom:0}
+@media(max-width:640px){
+  .accommodation-insights .ai-pipeline-summary{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .accommodation-insights .ai-pipeline-summary>a:nth-child(3n){border-right:1px solid var(--ai-line)}
+  .accommodation-insights .ai-pipeline-summary>a:nth-child(2n),.accommodation-insights .ai-pipeline-summary>a:last-child{border-right:0}
+  .accommodation-insights .ai-pipeline-summary>a:nth-last-child(-n+3){border-bottom:1px solid var(--ai-line)!important}
+  .accommodation-insights .ai-pipeline-summary>a:last-child{border-bottom:0!important}
+}
