@@ -1,4 +1,4 @@
-import PathwayStageSelect from '@/components/accommodation/PathwayStageSelect';
+import PathwayStageSelect from '../../../components/accommodation/PathwayStageSelect';
 import MediaAttachButton from '@/components/media/MediaAttachButton';
 import TenancyRooms from '../../../components/accommodation/TenancyRooms';
 import { useEffect, useRef, useState } from "react";
