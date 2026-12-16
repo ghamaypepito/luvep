@@ -94,6 +94,65 @@ class UploadChecklistTest extends TestCase
 
     // ─── visa.checklist payload (covers spec tests 4, 5, 6) ──────────────
 
+    public function test_manager_can_add_a_medical_upload_to_an_existing_visa_checklist(): void
+    {
+        $identity = ['key' => 'passport', 'category' => 'Identity', 'label' => 'Passport', 'required' => true];
+        $medical = ['key' => 'medical_certificate', 'category' => 'Health / Medical', 'label' => 'Medical certificate', 'required' => true];
+        $visitor = VisaType::create([
+            'code' => 'GVVE',
+            'name' => 'General Visitor Visa - Extension',
+            'consultation_price_nzd' => 250,
+            'consultation_duration_minutes' => 60,
+            'estimated_minutes' => 15,
+            'icon' => 'Globe',
+            'active' => true,
+            'checklist_items' => [$identity],
+        ]);
+        $lead = $this->makeImmigrationLead(['inz_visa_type' => $visitor->name]);
+        $manager = User::factory()->create(['role' => User::ROLE_IMMIGRATION_MANAGER]);
+
+        $this->viewApplication($lead)
+            ->assertInertia(fn ($page) => $page->has('visa.checklist', 2)
+                ->where('visa.checklist.1.key', 'passport'));
+
+        $this->actingAs($manager)
+            ->from('/portal/immigration/visa-types')
+            ->post("/portal/immigration/visa-types/{$visitor->id}", [
+                ...$visitor->only(['code', 'name', 'consultation_price_nzd', 'consultation_duration_minutes', 'estimated_minutes', 'icon', 'active']),
+                'checklist_items' => [$identity, $medical],
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect('/portal/immigration/visa-types');
+        $this->assertEquals([$identity, $medical], $visitor->fresh()->checklist_items);
+
+        $profile = "/portal/immigration/cases/{$lead->id}/profile";
+        $this->actingAs($manager)->get($profile)->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('checklistGrouped.Identity.0.key', 'passport')
+                ->where('checklistGrouped.Health / Medical.0.key', 'medical_certificate'));
+
+        $this->viewApplication($lead)
+            ->assertInertia(fn ($page) => $page->has('visa.checklist', 3)
+                ->where('visa.checklist.1.key', 'passport')
+                ->where('visa.checklist.2.category', 'Health / Medical')
+                ->where('visa.checklist.2.key', 'medical_certificate')
+                ->where('visa.checklist.2.status', 'missing'));
+        $this->uploadChecklist($lead, 'medical_certificate');
+        $this->assertDatabaseHas('lead_documents', [
+            'lead_id' => $lead->id,
+            'checklist_key' => 'medical_certificate',
+            'status' => LeadDocument::STATUS_SUBMITTED,
+        ]);
+        $this->viewApplication($lead)
+            ->assertInertia(fn ($page) => $page->where('visa.checklist.2.status', 'submitted'));
+
+        $lead->update(['hidden_track_documents' => ['medical_certificate']]);
+        $this->viewApplication($lead)
+            ->assertInertia(fn ($page) => $page->has('visa.checklist', 2)
+                ->where('visa.checklist.1.key', 'passport'));
+    }
+
+
     public function test_04_track_payload_carries_full_visa_checklist_for_immigration_case(): void
     {
         $this->seedStudentVisa();
