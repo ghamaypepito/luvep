@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { chromium, expect } from '@playwright/test';
+
+const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const browser = await chromium.launch();
+const catalogue = '/portal/immigration/visa-types';
+const checkHeading = (page) => expect(page.getByText('Health / Medical', { exact: true })).toBeVisible();
+const go = async (page, path) => assert.equal((await page.goto(fixture.origin + path)).status(), 200);
+const signIn = async (page, email) => {
+    await go(page, '/login');
+    await page.getByLabel('Your Email').fill(email);
+    await page.locator('input[type=password]').fill(fixture.password);
+    await page.getByRole('button', { name: 'Login', exact: true }).click();
+    await page.waitForURL(url => url.pathname !== '/login');
+};
+
+let step = 'manager sign-in and visa editor';
+try {
+    const staff = await browser.newPage();
+    await signIn(staff, fixture.managerEmail);
+    await go(staff, catalogue);
+    const row = staff.getByRole('row').filter({ hasText: fixture.visaName });
+    const edit = async () => {
+        await row.getByRole('button', { name: 'Edit', exact: true }).click();
+        await staff.getByRole('button', { name: /Visa checklist/ }).click();
+    };
+    await edit();
+    await expect(staff.getByText('Existing passport', { exact: true })).toBeVisible();
+    staff.once('dialog', dialog => dialog.accept('Health / Medical'));
+    await staff.getByRole('button', { name: /New section/ }).click();
+    const label = staff.getByRole('textbox', { name: 'Label the client sees' });
+    await expect(label).toBeFocused();
+    await label.fill('Medical certificate');
+    await expect(staff.getByRole('textbox', { name: 'Match key' })).toHaveValue('');
+
+    step = 'save and reopen the catalogue checklist';
+    const saved = staff.waitForResponse(response => response.url().endsWith(catalogue + '/' + fixture.visaId)
+        && response.request().method() === 'POST');
+    await staff.getByRole('button', { name: 'Save checklist' }).click();
+    assert.ok((await saved).status() < 400);
+    await expect(staff.getByRole('button', { name: 'Save checklist' })).toHaveCount(0);
+    await staff.reload();
+    await edit();
+    await expect(staff.getByText('Existing passport', { exact: true })).toBeVisible();
+    await checkHeading(staff);
+    await expect(staff.getByText('medical_certificate', { exact: true })).toBeVisible();
+
+    step = 'staff case Documents';
+    await go(staff, '/portal/immigration/cases/' + fixture.leadId + '/profile');
+    await staff.getByRole('button', { name: 'Documents', exact: true }).click();
+    await checkHeading(staff);
+    await expect(staff.getByText('Medical certificate', { exact: true })).toBeVisible();
+    await expect(staff.getByText('Existing passport', { exact: true })).toBeVisible();
+
+    step = 'client Documents and upload control';
+    const client = await browser.newPage();
+    await signIn(client, fixture.clientEmail);
+    await go(client, '/portal/lead/tracker');
+    await client.getByRole('button', { name: /^Documents(?:\s|$)/ }).click();
+    await checkHeading(client);
+    const medical = client.getByRole('row').filter({ hasText: 'Medical certificate' });
+    const upload = medical.getByRole('button', { name: 'Upload', exact: true });
+    await expect(upload).toBeEnabled();
+    await upload.click();
+    await expect(client.locator('input[type=file]')).toBeAttached();
+    console.log('Staging passed: manager saved Health / Medical, existing passport stayed intact, case and client Documents show the new item, and its upload opens.');
+} catch (error) {
+    console.error('Staging check failed during ' + step + ' (' + error.name + ').');
+    console.error(error.message.replaceAll(fixture.password, '[redacted]').slice(0, 1400));
+    process.exitCode = 1;
+} finally {
+    await browser.close();
+}

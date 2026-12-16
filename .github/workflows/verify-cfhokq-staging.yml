@@ -1,0 +1,58 @@
+name: Verify TKT-CFHOKQ visa checklist on staging
+on:
+  push:
+    branches: [codex/stage-cfhokq-medical-checklist]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 16
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: |
+          npm install --prefix /tmp/pathway-browser --no-package-lock @playwright/test@1.59.1
+          ln -s /tmp/pathway-browser/node_modules node_modules
+          npx playwright install chromium
+      - name: Wait for staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 49691834592 --exit-status --interval 10
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Test manager save and both document views on staging
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          run_fixture() {
+            for attempt in 1 2 3; do
+              if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=12 "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+                "cd /var/www/epathways-staging && QA_MODE=$1 QA_RUN=$QA_RUN php" < .github/staging-tests/cfhokq-medical-checklist.php; then
+                return 0
+              else
+                code=$?
+                if [ "$code" -ne 255 ]; then return "$code"; fi
+              fi
+              sleep 4
+            done
+            return 255
+          }
+          cleanup() {
+            status=$?
+            run_fixture cleanup || status=1
+            rm -f -- "$fixture"
+            exit "$status"
+          }
+          trap cleanup EXIT
+          run_fixture setup > "$fixture"
+          node .github/staging-tests/cfhokq-medical-checklist.mjs "$fixture"
