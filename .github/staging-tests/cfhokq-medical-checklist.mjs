@@ -17,7 +17,8 @@ const signIn = async (page, email) => {
 
 let step = 'manager sign-in and visa editor';
 try {
-    const staff = await browser.newPage();
+    const staff = await browser.newPage({ viewport: { width: 1480, height: 1000 } });
+    staff.setDefaultTimeout(10000);
     await signIn(staff, fixture.managerEmail);
     await go(staff, catalogue);
     const row = staff.getByRole('row').filter({ hasText: fixture.visaName });
@@ -44,7 +45,7 @@ try {
     await edit();
     await expect(staff.getByText('Existing passport', { exact: true })).toBeVisible();
     await expect(staff.getByRole('button', { name: /^Health \/ Medical 1 document/ })).toBeVisible();
-    await staff.getByRole('button', { name: /^Medical certificate/ }).click();
+    await staff.getByRole('button').filter({ has: staff.getByText('Medical certificate', { exact: true }) }).click();
     await expect(staff.getByRole('textbox', { name: 'Match key' })).toHaveValue('medical_certificate');
 
     step = 'staff case Documents';
@@ -57,7 +58,8 @@ try {
     await expect(staff.getByText('Existing passport', { exact: true })).toBeVisible();
 
     step = 'client Documents and upload control';
-    const client = await browser.newPage();
+    const client = await browser.newPage({ viewport: { width: 1480, height: 1000 } });
+    client.setDefaultTimeout(10000);
     await signIn(client, fixture.clientEmail);
     await go(client, '/portal/lead/requirements');
     await checkHeading(client);
