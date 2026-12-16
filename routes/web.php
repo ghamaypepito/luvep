@@ -949,6 +949,16 @@ Route::middleware(['auth'])->group(function () {
 
     });
 
+    $affiliateInvitations = \App\Http\Controllers\Admin\AffiliatePortalInvitationController::class;
+    Route::post('/affiliate-partners/{agent}/portal-invitation', [$affiliateInvitations, 'requestAccess'])
+        ->middleware('portal:admin,sales,education')->name('affiliate.portal-invitation.request');
+    Route::middleware(['portal:admin', 'can:administer-accounts', 'module:portal_invitation'])
+        ->prefix('/admin/portal-invitations/affiliates')->name('admin.portal-invitations.affiliates.')->group(function () use ($affiliateInvitations) {
+            Route::get('/', [$affiliateInvitations, 'index'])->name('index');
+            Route::post('/{agent}/approve', [$affiliateInvitations, 'approve'])->name('approve');
+            Route::post('/{agent}/resend', [$affiliateInvitations, 'resend'])->middleware('throttle:10,1')->name('resend');
+        });
+
     // Lead Portal invitations — admin approval / rejection / revocation.
     // Module-gated (NOT portal:admin) so the "Portal Invitations" module can be
     // granted to non-admin staff via Module Management and they can actually

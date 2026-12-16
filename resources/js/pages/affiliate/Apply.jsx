@@ -20,9 +20,9 @@ export default function Apply({ submitted = false }) {
         setComplete(false);
     };
     const title = complete ? "Check your email" : renewal ? "Request a private link" : "Become an Affiliate Partner";
-    const description = complete ? "Use the latest private link from EP to confirm your email or check your application. If you can’t find it, check your spam folder or request a fresh link."
+    const description = complete ? "Use the latest private link from EP to confirm your email and check your application. If you saved a draft, finish it and select Submit application for review. Check spam or request a fresh link if needed."
         : renewal ? "Enter the email address on your application. We’ll send a fresh link to that inbox."
-        : "Save your details, submit for EP review, then read and sign your agreement right here. Your portal opens after approval and both signatures.";
+        : "Save your details, submit for EP review, then read and sign your agreement right here. EP can approve portal access after both parties sign.";
 
     return <ApplicationLayout title={title} description={description}>
         {!complete && !renewal && <ApplicationForm onSuccess={email => { form.setData("email", email); setComplete(true); }} />}

@@ -52,6 +52,7 @@ class AffiliateOnboarding
             ! $application->verified_at => 'Open your private link to confirm your email address and continue your EP affiliate application.',
             ! $application->submitted_at => 'Your application is saved. Use your private link to finish your details and submit them to EP.',
             (bool) $application->activated_at => 'Your EP affiliate application is complete. Open your application for your signed agreement and password setup.',
+            (bool) $application->agreement_signed_at => 'Both signatures are recorded. EP will email your password setup instructions once portal access is approved.',
             default => 'Open your private EP affiliate application to see its progress.',
         };
         Mail::to($application->email)->queue(new AffiliateApplicationMail('Your EP affiliate application', $text, $application->signedUrl('status', $version)));
@@ -87,7 +88,7 @@ class AffiliateOnboarding
     /** Agreement callers hold the partner lock before locking the version, then its application. */
     public function issued(AgentAgreement $agreement): void
     {
-        AffiliateApplication::where('user_id', $agreement->agent_id)->where('decision', 'approved')->whereNull('activated_at')->update(['agreement_id' => $agreement->id]);
+        AffiliateApplication::where('user_id', $agreement->agent_id)->where('decision', 'approved')->whereNull('activated_at')->update(['agreement_id' => $agreement->id, 'agreement_signed_at' => null]);
     }
 
     public function assertSigningAllowed(User $partner, AgentAgreement $agreement, ?AffiliateApplication $privateApplication): ?AffiliateApplication
@@ -103,16 +104,14 @@ class AffiliateOnboarding
         return $application;
     }
 
-    public function activateWhenSigned(User $partner, AgentAgreement $agreement, ?AffiliateApplication $application): void
+    public function recordCompletedSignatures(AgentAgreement $agreement, ?AffiliateApplication $application): void
     {
         if (! $application || $application->activated_at || ! $agreement->isSignedByAgent() || ! $agreement->isSignedByCompany()) {
             return;
         }
-        // Eligibility and selected version were checked under these same locks before signing.
-        $application->update(['activated_at' => now()]);
-        $partner->update(['is_active' => true]);
-        ActivityLog::record('affiliate.application.activated', ['entity_type' => AffiliateApplication::class, 'entity_id' => $application->id,
-            'properties' => ['partner_id' => $partner->id, 'agreement_id' => $agreement->id]]);
+        $application->update(['agreement_signed_at' => now()]);
+        ActivityLog::record('affiliate.application.agreement_signed', ['entity_type' => AffiliateApplication::class, 'entity_id' => $application->id,
+            'properties' => ['partner_id' => $agreement->agent_id, 'agreement_id' => $agreement->id]]);
         $this->sendStatus($application);
     }
 
@@ -130,6 +129,7 @@ class AffiliateOnboarding
         return match (true) {
             $partner->trashed() => 'archived',
             $partner->is_active => 'active',
+            $application?->agreement_signed_at && ! $application->activated_at => 'awaiting_portal_approval',
             $application && ! $application->activated_at => 'awaiting_signatures',
             default => 'disabled',
         };
@@ -141,7 +141,7 @@ class AffiliateOnboarding
             'archived' => ['restore'],
             'active' => ['disable', 'archive'],
             'disabled' => ['activate', 'archive'],
-            'awaiting_signatures' => ['archive'],
+            'awaiting_signatures', 'awaiting_portal_approval' => ['archive'],
             default => [],
         };
     }
@@ -166,7 +166,7 @@ class AffiliateOnboarding
         }
         if ($action === 'archive') {
             if ($application && ! $application->activated_at) {
-                $application->update(['agreement_id' => null]);
+                $application->update(['agreement_id' => null, 'agreement_signed_at' => null, 'portal_access_requested_at' => null, 'portal_access_requested_by' => null]);
             }
             if ($application || $user->role === 'agent') {
                 $user->update(['is_active' => false]);

@@ -91,6 +91,7 @@ class AgentModuleController extends Controller
                 'account_state' => $state,
                 'account_actions' => $onboarding->accountActions($state),
                 'lifecycle_url' => route('admin.agents.lifecycle', $agent),
+                'portal_access' => $application?->portalAccessStatus($agent),
                 'application_url' => $application ? route('admin.agents.applications.show', $application) : null,
                 'registered_at' => $agent->created_at?->toIso8601String(),
                 'referral' => ($code = $agent->ensureReferralCode()) ? ['code' => $code, 'url' => route('affiliate.registration', ['code' => $code])] : null,
@@ -290,7 +291,7 @@ class AgentModuleController extends Controller
 
     public function lifecycle(Request $request, User $agent, AffiliateOnboarding $onboarding)
     {
-        $data = $request->validate(['action' => 'required|in:activate,disable,archive,restore', 'expected' => 'required|in:active,disabled,archived,awaiting_signatures']);
+        $data = $request->validate(['action' => 'required|in:activate,disable,archive,restore', 'expected' => 'required|in:active,disabled,archived,awaiting_signatures,awaiting_portal_approval']);
         $onboarding->changeAccount($agent, $data['action'], $data['expected']);
 
         return back()->with('success', 'Affiliate account updated.');
