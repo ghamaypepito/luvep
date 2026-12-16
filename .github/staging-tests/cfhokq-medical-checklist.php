@@ -41,9 +41,9 @@ try {
         exit(0);
     }
 
-    $manifest = json_decode(file_get_contents('public/build/manifest.json'), true, 512, JSON_THROW_ON_ERROR);
-    if ($mode !== 'setup' || ($manifest['resources/js/pages/portal/immigration/VisaTypes.jsx']['file'] ?? '') === '') {
-        throw new RuntimeException('The compiled staging visa editor is unavailable.');
+    if ($mode !== 'setup' || ! hash_equals((string) getenv('QA_SOURCE_HASH'),
+        hash_file('sha256', 'resources/js/pages/portal/immigration/VisaTypes.jsx'))) {
+        throw new RuntimeException('The expected visa checklist editor is unavailable.');
     }
 
     $password = Str::random(56);
