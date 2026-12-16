@@ -44,12 +44,15 @@ try {
     await edit();
     await expect(staff.getByText('Existing passport', { exact: true })).toBeVisible();
     await expect(staff.getByRole('button', { name: /^Health \/ Medical 1 document/ })).toBeVisible();
-    await expect(staff.getByText('medical_certificate', { exact: true })).toBeVisible();
+    await staff.getByRole('button', { name: /^Medical certificate/ }).click();
+    await expect(staff.getByRole('textbox', { name: 'Match key' })).toHaveValue('medical_certificate');
 
     step = 'staff case Documents';
     await go(staff, '/portal/immigration/cases/' + fixture.leadId + '/profile');
     await staff.getByRole('button', { name: 'Documents', exact: true }).click();
     await checkHeading(staff);
+    await staff.getByText('Health / Medical', { exact: true }).click();
+    await staff.getByText('Identity', { exact: true }).click();
     await expect(staff.getByText('Medical certificate', { exact: true })).toBeVisible();
     await expect(staff.getByText('Existing passport', { exact: true })).toBeVisible();
 
@@ -62,6 +65,7 @@ try {
     const upload = medical.getByRole('button', { name: 'Upload', exact: true });
     await expect(upload).toBeEnabled();
     await upload.click();
+    await expect(client.getByText('Upload · Medical certificate', { exact: true })).toBeVisible();
     await expect(client.locator('input[type=file]')).toBeAttached();
     console.log('Staging passed: manager saved Health / Medical, existing passport stayed intact, case and client Documents show the new item, and its upload opens.');
 } catch (error) {
