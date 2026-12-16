@@ -13,9 +13,9 @@ const STEPS = [
 
 export default function VisaApplicationFlow({ currentStep = null }) {
     return (
-        <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
+        <section aria-labelledby="visa-application-process-title" className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
             <Head title="Visa Application Process" />
-            <h1 className="text-2xl font-semibold text-gray-900 sm:text-3xl">Visa Application Process</h1>
+            <h1 id="visa-application-process-title" className="text-2xl font-semibold text-gray-900 sm:text-3xl">Visa Application Process</h1>
             {currentStep === null && <p className="mt-2 text-sm text-gray-600">Your current step is unavailable.</p>}
             <ol className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
                 {STEPS.map((label, index) => (
@@ -34,6 +34,6 @@ export default function VisaApplicationFlow({ currentStep = null }) {
                     </li>
                 ))}
             </ol>
-        </main>
+        </section>
     );
 }
