@@ -1,6 +1,6 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
-import PathwayStageSelect from '@/components/accommodation/PathwayStageSelect';
+import PathwayStageSelect from '../../../components/accommodation/PathwayStageSelect';
 
 const root = '/portal/accommodation/move-out';
 const field = 'rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm';
