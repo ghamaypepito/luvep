@@ -6,7 +6,7 @@ const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const browser = await chromium.launch();
 const catalogue = '/portal/immigration/visa-types';
 const checkHeading = (page) => expect(page.getByText('Health / Medical', { exact: true })).toBeVisible();
-const go = async (page, path) => assert.equal((await page.goto(fixture.origin + path)).status(), 200);
+const go = async (page, path) => assert.equal((await page.goto(fixture.origin + path)).status(), 200, 'Unexpected response at ' + path);
 const signIn = async (page, email) => {
     await go(page, '/login');
     await page.getByLabel('Your Email').fill(email);

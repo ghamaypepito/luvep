@@ -58,7 +58,7 @@ try {
         $lead = Lead::withoutEvents(fn () => Lead::create([
             'first_name' => 'Synthetic', 'last_name' => 'Visa Checklist QA',
             'email' => $clientEmail, 'is_immigration_case' => true, 'inz_visa_type' => $visaName,
-            'status' => 'New Leads',
+            'status' => 'New Leads', 'tracking_code' => Str::upper(Str::random(10)),
         ]));
         User::withoutEvents(fn () => User::create([
             'name' => 'Synthetic Immigration Manager QA', 'email' => $managerEmail,
