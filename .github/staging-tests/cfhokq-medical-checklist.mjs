@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium, expect } from '@playwright/test';
 
 const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const browser = await chromium.launch();
 const catalogue = '/portal/immigration/visa-types';
+const evidence = process.env.QA_EVIDENCE;
+mkdirSync(evidence, { recursive: true });
+const capture = (page, file) => page.screenshot({ path: evidence + '/' + file, animations: 'disabled', caret: 'hide' });
 const checkHeading = (page) => expect(page.getByText('Health / Medical', { exact: true })).toBeVisible();
 const go = async (page, path) => assert.equal((await page.goto(fixture.origin + path)).status(), 200, 'Unexpected response at ' + path);
 const signIn = async (page, email) => {
@@ -46,7 +49,10 @@ try {
     await expect(staff.getByText('Existing passport', { exact: true })).toBeVisible();
     await expect(staff.getByRole('button', { name: /^Health \/ Medical 1 document/ })).toBeVisible();
     await staff.getByRole('button').filter({ has: staff.getByText('Medical certificate', { exact: true }) }).click();
-    await expect(staff.getByRole('textbox', { name: 'Match key' })).toHaveValue('medical_certificate');
+    const matchKey = staff.getByRole('textbox', { name: 'Match key' });
+    await expect(matchKey).toHaveValue('medical_certificate');
+    await matchKey.scrollIntoViewIfNeeded();
+    await capture(staff, '01-visa-checklist-editor.png');
 
     step = 'staff case Documents';
     await go(staff, '/portal/immigration/cases/' + fixture.leadId + '/profile');
@@ -56,6 +62,8 @@ try {
     await staff.getByText('Identity', { exact: true }).click();
     await expect(staff.getByText('Medical certificate', { exact: true })).toBeVisible();
     await expect(staff.getByText('Existing passport', { exact: true })).toBeVisible();
+    await staff.getByText('Medical certificate', { exact: true }).scrollIntoViewIfNeeded();
+    await capture(staff, '02-staff-case-documents.png');
 
     step = 'client Documents and upload control';
     const client = await browser.newPage({ viewport: { width: 1480, height: 1000 } });
@@ -66,9 +74,12 @@ try {
     const medical = client.getByRole('row').filter({ hasText: 'Medical certificate' });
     const upload = medical.getByRole('button', { name: 'Upload', exact: true });
     await expect(upload).toBeEnabled();
+    await upload.scrollIntoViewIfNeeded();
+    await capture(client, '03-client-document-checklist.png');
     await upload.click();
     await expect(client.getByText('Upload · Medical certificate', { exact: true })).toBeVisible();
     await expect(client.locator('input[type=file]')).toBeAttached();
+    await capture(client, '04-client-medical-upload.png');
     console.log('Staging passed: manager saved Health / Medical, existing passport stayed intact, case and client Documents show the new item, and its upload opens.');
 } catch (error) {
     console.error('Staging check failed during ' + step + ' (' + error.name + ').');

@@ -56,4 +56,11 @@ jobs:
           }
           trap cleanup EXIT
           run_fixture setup > "$fixture"
-          node .github/staging-tests/cfhokq-medical-checklist.mjs "$fixture"
+          QA_EVIDENCE="$RUNNER_TEMP/cfhokq-screenshots" node .github/staging-tests/cfhokq-medical-checklist.mjs "$fixture"
+      - name: Save staging screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: tkt-cfhokq-staging-screenshots
+          path: ${{ runner.temp }}/cfhokq-screenshots/*.png
+          if-no-files-found: error
+          retention-days: 7
