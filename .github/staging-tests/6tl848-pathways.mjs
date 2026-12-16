@@ -19,7 +19,10 @@ const [renewalTenant, moveTenant] = fixture.tenants;
 const renewalStages = ['Send pre-tenancy form', 'Send agreement', 'Send fully signed agreement'];
 const moveStages = ['Send move-out information', 'Send 1-week move-out reminder', 'Room inspection', 'Inspection feedback', 'Bond refunded and thank you message'];
 const loaded = async path => assert.equal((await page.goto(origin + path)).status(), 200);
-const stages = async selector => (await selector.locator('option').allTextContents()).filter(label => label !== 'All stages');
+const stages = async selector => {
+    await selector.waitFor({ state: 'visible' });
+    return (await selector.locator('option').allTextContents()).filter(label => label !== 'All stages');
+};
 const total = async path => {
     await loaded(path);
     return JSON.parse(await page.locator('#app').getAttribute('data-page')).props.records.total;
