@@ -336,6 +336,7 @@ export default function AgentsIndex({
                 </div>
                 <div className="print-hidden flex flex-wrap gap-2">
                     <a href="/affiliate/apply" target="_blank" rel="noreferrer" className={`${control} inline-flex items-center gap-2 font-semibold`}>Start registration</a>
+                    <Link href="/admin/agents/applications" className={control}>Find an application</Link>
                     <Link
                         href="/admin/agents/agreements"
                         className={`${control} inline-flex items-center gap-2 font-semibold`}
@@ -382,6 +383,7 @@ export default function AgentsIndex({
                         <option value="">All current accounts</option>
                         <option value="active">Active</option>
                         <option value="awaiting_signatures">Awaiting signatures</option>
+                        <option value="awaiting_portal_approval">Awaiting portal approval</option>
                         <option value="disabled">Disabled</option>
                         <option value="archived">Archived</option>
                     </select>

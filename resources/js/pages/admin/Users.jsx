@@ -606,7 +606,7 @@ export default function Users({ users = [], deletedUsers = [], agents = [], role
                                                 {showDeleted ? (
                                                     <span className="inline-flex px-2 py-1 rounded-full text-[10px] font-bold border bg-rose-50 text-rose-600 border-rose-200">Deleted</span>
                                                 ) : user.is_active === false ? (
-                                                    <span className="inline-flex px-2 py-1 rounded-full text-[10px] font-bold border bg-amber-50 text-amber-700 border-amber-200">{user.account_state === 'awaiting_signatures' ? 'Awaiting signatures' : 'Inactive'}</span>
+                                                    <span className="inline-flex px-2 py-1 rounded-full text-[10px] font-bold border bg-amber-50 text-amber-700 border-amber-200">{({ awaiting_signatures: "Awaiting signatures", awaiting_portal_approval: "Awaiting portal approval" })[user.account_state] || "Inactive"}</span>
                                                 ) : null}
                                             </div>
                                         </td>
@@ -639,8 +639,8 @@ export default function Users({ users = [], deletedUsers = [], agents = [], role
                                                                 </button>
                                                                 <button
                                                                     onClick={() => toggleActive(user)}
-                                                                    disabled={isSelf || user.account_state === 'awaiting_signatures'}
-                                                                    title={user.account_state === "awaiting_signatures" ? "Both signatures are required for activation" : isSelf ? "You can't deactivate your own account" : undefined}
+                                                                    disabled={isSelf || ["awaiting_signatures", "awaiting_portal_approval"].includes(user.account_state)}
+                                                                    title={["awaiting_signatures", "awaiting_portal_approval"].includes(user.account_state) ? "Complete onboarding and approve access in Portal Invitations" : isSelf ? "You can't deactivate your own account" : undefined}
                                                                     className="flex w-full items-center gap-3 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
                                                                 >
                                                                     {user.is_active === false
@@ -745,7 +745,7 @@ export default function Users({ users = [], deletedUsers = [], agents = [], role
                                         Move{' '}
                                         <span className="font-semibold text-gray-900">"{deleteTarget.name}"</span> ({deleteTarget.email}) to Deleted?
                                         They will lose access immediately. You can restore this account from the Deleted list.
-                                        {deleteTarget.account_state === 'awaiting_signatures' && ' The current invitation will close. After restore, issue a new agreement for both parties to sign.'}
+                                        {["awaiting_signatures", "awaiting_portal_approval"].includes(deleteTarget.account_state) && ' The current invitation will close. After restore, issue a new agreement for both parties to sign.'}
                                     </p>
                                 </div>
                                 <button onClick={cancelDelete} disabled={isDeleting} className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50" aria-label="Close">

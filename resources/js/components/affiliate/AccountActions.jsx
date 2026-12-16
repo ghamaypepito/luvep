@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, router } from "@inertiajs/react";
 import { confirmDialog } from "../ui/ConfirmDialog";
+import PortalAccessRequest from "./PortalAccessRequest";
 
 const labels = { activate: "Reactivate account", disable: "Disable account", archive: "Archive partner", restore: "Restore partner" };
 const descriptions = {
@@ -14,7 +15,7 @@ export default function AccountActions({ agent }) {
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
     const act = async action => {
-        const message = action === "archive" && agent.account_state === "awaiting_signatures"
+        const message = action === "archive" && ["awaiting_signatures", "awaiting_portal_approval"].includes(agent.account_state)
             ? "Close the current signing invitation and archive this partner. After restore, issue a new agreement for both parties to sign."
             : descriptions[action];
         if (busy || !await confirmDialog({ title: labels[action], message, confirmText: labels[action] })) return;
@@ -31,6 +32,7 @@ export default function AccountActions({ agent }) {
             <div><h2 className="text-lg font-semibold">Partner account</h2>
                 <p className="mt-1 text-sm capitalize">{agent.account_state?.replace("_", " ")}</p></div>
             <div className="flex flex-wrap gap-2">
+                <PortalAccessRequest agent={agent} />
                 {agent.application_url && <Link className="affiliate-button" href={agent.application_url}>View application</Link>}
                 {(agent.account_actions || []).map(action => <button key={action} className="affiliate-button" disabled={busy} onClick={() => act(action)}>{labels[action]}</button>)}
             </div>

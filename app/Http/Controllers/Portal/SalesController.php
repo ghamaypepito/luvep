@@ -312,6 +312,8 @@ class SalesController extends Controller
                 'location' => $agent->location,
                 'avatar_url' => $agent->avatar_url,
                 'leads_count' => $leads->count(),
+                'portal_access' => in_array($portalBase, ['/portal/education', '/portal/sales'], true)
+                    ? $agent->affiliateApplication?->portalAccessStatus($agent) : null,
             ],
             'leads' => $leads,
             'statuses' => self::LEAD_STATUSES,

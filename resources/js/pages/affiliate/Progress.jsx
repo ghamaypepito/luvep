@@ -9,7 +9,8 @@ const instructions = {
     "Awaiting email verification": "Confirm your email address to continue your saved application or check its progress.",
     "Draft": "Your details are saved. Finish them below when you’re ready, then submit for EP review.",
     "Awaiting review": "EP is reviewing your application. We’ll email you when there’s an update.",
-    "Awaiting signatures": "EP has approved your application. Your account opens when you and EP have signed the same agreement.",
+    "Awaiting signatures": "EP has approved your application. Once you and EP have signed the same agreement, EP can approve your portal access.",
+    "Awaiting portal approval": "Both signatures are recorded. EP will email a private password setup link after approving your portal access.",
     "Declined": "EP has reviewed your application and declined it.",
     "Activated": "You and EP have signed your onboarding agreement.",
 };
