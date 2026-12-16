@@ -36,6 +36,7 @@ try {
     const label = staff.getByRole('textbox', { name: 'Label the client sees' });
     await expect(label).toBeFocused();
     await label.fill('Medical certificate');
+    await staff.getByPlaceholder('Clear colour scan of your current, valid passport.').fill('Upload the medical certificate requested by your adviser.');
     await expect(staff.getByRole('textbox', { name: 'Match key' })).toHaveValue('');
 
     step = 'save and reopen the catalogue checklist';
@@ -62,7 +63,9 @@ try {
     await staff.getByText('Identity', { exact: true }).click();
     await expect(staff.getByText('Medical certificate', { exact: true })).toBeVisible();
     await expect(staff.getByText('Existing passport', { exact: true })).toBeVisible();
-    await staff.getByText('Medical certificate', { exact: true }).scrollIntoViewIfNeeded();
+    const staffMedicalRow = staff.getByRole('row').filter({ hasText: 'Medical certificate' });
+    await expect(staffMedicalRow).toBeVisible();
+    await staffMedicalRow.evaluate(row => row.scrollIntoView({ block: 'center' }));
     await capture(staff, '02-staff-case-documents.png');
 
     step = 'client Documents and upload control';
