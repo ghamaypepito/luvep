@@ -43,7 +43,7 @@ try {
     await staff.reload();
     await edit();
     await expect(staff.getByText('Existing passport', { exact: true })).toBeVisible();
-    await checkHeading(staff);
+    await expect(staff.getByRole('button', { name: /^Health \/ Medical 1 document/ })).toBeVisible();
     await expect(staff.getByText('medical_certificate', { exact: true })).toBeVisible();
 
     step = 'staff case Documents';
