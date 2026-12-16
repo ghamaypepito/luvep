@@ -112,7 +112,7 @@ try {
     await loaded(renewalPath + '?scope=history&view=table&' + query(renewalTenant.name));
     await expect(record(renewalTenant.name)).toContainText('Closed');
     await record(renewalTenant.name).getByRole('link', { name: /View move-out record/ }).click();
-    await expect(page.getByText('Pathway closed after switch', { exact: true })).toBeVisible();
+    await expect(page.getByText(/^Pathway closed after switch\s*·/)).toBeVisible();
     await loaded(movePath + '/' + fixture.historyId + '?renewals=pipeline');
     await expect(page.getByText('Synthetic historical action', { exact: false })).toBeVisible();
     assert.deepEqual(errors, []);
