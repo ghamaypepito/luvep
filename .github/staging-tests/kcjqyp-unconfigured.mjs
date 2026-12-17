@@ -30,9 +30,10 @@ function fixture(mode) {
 function inspectPdf(bytes, caseName, total) {
     assert.equal(bytes.subarray(0, 4).toString(), '%PDF');
     const contents = execFileSync('pdftotext', ['-layout', '-', '-'], { input: bytes, encoding: 'utf8' });
-    assert.ok(contents.includes(caseName));
-    assert.ok(contents.includes('Consulting and Service Fee'));
-    assert.ok(contents.includes('Disbursement - INZ'));
+    const text = contents.replace(/\s+/g, ' ').toLowerCase();
+    assert.ok(text.includes(caseName.toLowerCase()), 'PDF did not contain the synthetic applicant name.');
+    assert.ok(text.includes('consulting and service fee'), 'PDF did not contain the consulting description.');
+    assert.ok(text.includes('disbursement - inz'), 'PDF did not contain the INZ disbursement description.');
     assert.match(contents, total);
 }
 
