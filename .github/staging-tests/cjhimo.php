@@ -44,7 +44,7 @@ try {
     $run = Str::lower(Str::random(12));
     $examples = [
         [
-            'label' => 'Holiday announcement example', 'department' => null,
+            'label' => 'Holiday announcement example', 'department' => '',
             'path' => '/admin/email/bulk', 'role' => 'admin', 'scheduled' => false,
             'subject' => 'Holiday Season – Department Operating Schedule and Important Contacts',
             'from_email' => 'eireen@dimmigration.co', 'from_name' => 'Luv, eP',
