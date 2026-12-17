@@ -782,6 +782,31 @@ class EngagementWorkflowTest extends TestCase
         }
     }
 
+    public function test_new_engagement_invoice_keeps_descriptions_when_fees_are_unconfigured(): void
+    {
+        $visa = VisaType::create(['code' => 'TEST-UNPRICED', 'name' => 'Unpriced Visa', 'active' => true]);
+        $this->lead->update(['inz_visa_type' => $visa->name]);
+        $base = "/admin/leads/{$this->lead->id}";
+        $preview = "{$base}/generate/engage_invoice/preview?engagement_type=immigration_advice";
+        $this->get($preview)->assertOk()
+            ->assertSeeText('Consulting and Service Fee - [Unpriced Visa Application]')
+            ->assertSeeText('Disbursement - INZ [Unpriced Visa]');
+
+        $settings = $this->settings('immigration_advice');
+        $settings['types'] = ['written_agreement', 'invoice'];
+        $draft = $this->postJson("{$base}/engagement/prepare", $settings)->assertOk()->json();
+        $this->postJson("{$base}/engagement/save", ['token' => $draft['token']])->assertOk();
+
+        $invoice = LeadDocument::where('source_variant', 'invoice')->sole();
+        $pdf = (new Parser)->parseContent(Storage::disk('local')->get($invoice->file_path))->getText();
+        $this->assertStringContainsString('Consulting and Service Fee', $pdf);
+        $this->assertStringContainsString('Disbursement - INZ', $pdf);
+        $this->assertEquals(0, $invoice->invoice_total);
+        $this->assertNull($this->lead->fresh()->principal_fee_override);
+        $this->assertNull($this->lead->fresh()->principal_disbursement_override);
+        Mail::assertNothingOutgoing();
+    }
+
     public function test_engagement_invoice_shows_explicit_zero_fees_in_preview_and_pdf(): void
     {
         $visa = VisaType::create(['code' => 'TEST-TVNP', 'name' => 'Transfer eVisa to New Passport', 'active' => true]);
@@ -791,7 +816,7 @@ class EngagementWorkflowTest extends TestCase
         ])->save();
         $base = "/admin/leads/{$this->lead->id}";
         $preview = "{$base}/generate/engage_invoice/preview?engagement_type=immigration_advice";
-        $this->get($preview)->assertOk()->assertSeeText('Consulting and Service Fee')->assertDontSeeText('Disbursement - INZ');
+        $this->get($preview)->assertOk()->assertSeeText('Consulting and Service Fee')->assertSeeText('Disbursement - INZ');
 
         $this->lead->forceFill(['principal_disbursement_override' => 0])->save();
         $this->get($preview)->assertOk()->assertSeeText('Consulting and Service Fee')->assertSeeText('Disbursement - INZ');
