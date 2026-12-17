@@ -452,7 +452,7 @@ function CampaignTable({ rows, empty, showCancel = false, basePath = "/portal/sa
                                 <td className="px-5 py-3 text-sm text-gray-600">
                                     {["sent", "failed", "skipped"].includes(c.status) ? (
                                         <span className="inline-flex items-center gap-1">
-                                            <CheckCircle2 size={12} className="text-emerald-500" /> {c.sent}{!isSms && " accepted"}
+                                            <CheckCircle2 size={12} className="text-emerald-500" /> {isSms ? c.sent : c.accepted}{!isSms && " accepted"}
                                             {!isSms && c.delivered > 0 && <span> · {c.delivered} delivered</span>}
                                             {!isSms && c.queued > 0 && <span> · {c.queued} queued</span>}
                                             {!isSms && c.deferred > 0 && <span> · {c.deferred} deferred</span>}

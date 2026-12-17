@@ -29,7 +29,7 @@ export default function CampaignDetail({ campaign, recipients = [], basePath = "
         : campaign.status;
     const summary = [
         { label: "Recipients", value: campaign.total },
-        { label: isSms ? "Sent" : "Accepted by mail relay", value: campaign.sent },
+        { label: isSms ? "Sent" : "Accepted by mail relay", value: isSms ? campaign.sent : campaign.accepted },
         ...(!isSms ? [
             { label: "Queued", value: campaign.queued },
             { label: "Delivered to mail server", value: campaign.delivered },
