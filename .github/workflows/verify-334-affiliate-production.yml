@@ -1,0 +1,37 @@
+name: Verify PR 334 production affiliate early access
+on:
+  push:
+    branches: [codex/verify-334-affiliate-production]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 50002649932 --exit-status --interval 10
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify live grant with a disposable rollback
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$VPS_USER@$VPS_HOST" \
+              "cd /var/www/epathways-production && EXPECTED_DEPLOYMENT=7a652378ea09246bc3155be4b3e8e4db25275a66 php" < .github/staging-tests/334-affiliate-production.php; then
+              exit 0
+            else
+              status=$?
+              if [ "$status" -ne 255 ]; then exit "$status"; fi
+            fi
+            sleep 4
+          done
+          exit 255
