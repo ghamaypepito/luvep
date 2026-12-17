@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Mail\LeadPortalInvitation;
 use App\Models\Lead;
 use App\Models\User;
+use App\Services\Immigration\FamilyAssessmentAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +13,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Two-step Lead Portal access gate:
@@ -31,7 +33,7 @@ class LeadPortalInvitationController extends Controller
     public function adminIndex()
     {
         $invitations = Lead::whereIn('portal_invitation_status', ['pending', 'sent', 'accepted', 'revoked'])
-            ->with(['portalUser:id,lead_id,email,last_login_at'])
+            ->with(['portalUser:id,lead_id,email,last_login_at,role,is_active'])
             ->orderByRaw("FIELD(portal_invitation_status, 'pending', 'sent', 'accepted', 'revoked')")
             ->orderByDesc('portal_invitation_requested_at')
             ->get()
@@ -48,6 +50,8 @@ class LeadPortalInvitationController extends Controller
                 'accepted_at' => $l->portal_invitation_accepted_at,
                 'expires_at' => $l->portal_invitation_expires_at,
                 'has_account' => (bool) $l->portalUser,
+                'shared_assessment_access' => $l->family_assessment_user_id !== null,
+                'has_active_account' => $l->portalUser?->role === User::ROLE_LEAD && (bool) $l->portalUser?->is_active,
                 // Which pipeline the person belongs to, for the page tabs. A
                 // converted immigration case takes priority over a student
                 // conversion; otherwise it's still a plain lead.
@@ -162,19 +166,25 @@ class LeadPortalInvitationController extends Controller
         }
 
         DB::transaction(function () use ($lead) {
+            $lead = Lead::with('portalUser')->whereKey($lead->id)->lockForUpdate()->firstOrFail();
             // Soft-disable the User by clearing password & changing role so
             // they can't re-authenticate, but keep history intact.
             if ($lead->portalUser) {
+                Lead::where('family_assessment_user_id', $lead->portalUser->id)->update([
+                    'family_assessment_user_id' => null,
+                    'portal_invitation_status' => 'revoked',
+                ]);
                 $lead->portalUser->update([
                     'password' => Hash::make(Str::random(64)),
                     'role' => User::ROLE_REVOKED_LEAD,
                 ]);
             }
-            $lead->update([
+            $lead->forceFill([
+                'family_assessment_user_id' => null,
                 'portal_invitation_status' => 'revoked',
                 'portal_invitation_token' => null,
                 'portal_invitation_expires_at' => null,
-            ]);
+            ])->save();
         });
 
         return back()->with('success', 'Portal access revoked.');
@@ -251,9 +261,34 @@ class LeadPortalInvitationController extends Controller
     // credentials to the lead via WhatsApp / phone. The plain password is
     // returned ONCE via flash — never recoverable after that.
 
+    public function grantFamilyCases(Request $request, int $id, FamilyAssessmentAccess $access)
+    {
+        $ids = $this->familyCaseIds($request);
+        DB::transaction(function () use ($id, $ids, $access) {
+            $lead = Lead::whereKey($id)->lockForUpdate()->firstOrFail();
+            $account = $lead->portalUser;
+            abort_unless($account, 404);
+            $access->grant($account, $lead, $ids, Auth::id());
+        });
+
+        return back()->with('success', 'The selected family assessments are available on the shared login.');
+    }
+
+    private function familyCaseIds(Request $request): array
+    {
+        return $request->validate([
+            'family_case_ids' => ['sometimes', 'array', 'max:30'],
+            'family_case_ids.*' => ['integer', 'distinct'],
+        ])['family_case_ids'] ?? [];
+    }
+
     public function generateCredentials(Request $request, $id)
     {
+        $ids = $this->familyCaseIds($request);
         $lead = Lead::with('portalUser')->findOrFail($id);
+        if ($lead->family_assessment_user_id) {
+            return back()->withErrors(['error' => 'This case already uses a shared family login.']);
+        }
 
         // No valid email → no login can exist (email is the username) and there's
         // nowhere to send the credentials, so block it outright.
@@ -283,7 +318,11 @@ class LeadPortalInvitationController extends Controller
         $plainPassword = $this->credentialPassword($lead);
 
         try {
-            DB::transaction(function () use ($lead, $plainPassword, $existing) {
+            DB::transaction(function () use ($lead, $plainPassword, $existing, $ids) {
+                $lead = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
+                if ($lead->family_assessment_user_id) {
+                    throw ValidationException::withMessages(['error' => 'This case already uses a shared family login.']);
+                }
                 if ($existing) {
                     // Reactivate the revoked account in place — keeps history and
                     // any linked records tied to the same User id.
@@ -293,7 +332,7 @@ class LeadPortalInvitationController extends Controller
                         'role' => User::ROLE_LEAD,
                     ]);
                 } else {
-                    User::create([
+                    $existing = User::create([
                         'name' => trim("{$lead->first_name} {$lead->last_name}") ?: 'Lead',
                         'email' => $lead->email,
                         'password' => $plainPassword, // cast as hashed on save
@@ -310,7 +349,10 @@ class LeadPortalInvitationController extends Controller
                     'portal_invitation_expires_at' => null,
                     'portal_invitation_accepted_at' => now(),
                 ]);
+                app(FamilyAssessmentAccess::class)->grant($existing->refresh(), $lead, $ids, Auth::id());
             });
+        } catch (ValidationException $e) {
+            throw $e;
         } catch (\Throwable $e) {
             Log::error('Lead portal generateCredentials failed', ['lead_id' => $id, 'error' => $e->getMessage()]);
 

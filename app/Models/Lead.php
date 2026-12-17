@@ -703,6 +703,11 @@ class Lead extends Model
     }
 
     /** Dependants (children / partner) included in this immigration case. */
+    public function assessment()
+    {
+        return $this->belongsTo(Assessment::class);
+    }
+
     public function dependents()
     {
         return $this->hasMany(CaseDependent::class);

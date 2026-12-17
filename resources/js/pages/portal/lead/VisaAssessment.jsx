@@ -14,12 +14,12 @@ import { ASSESSMENT_SECTIONS, fieldKind } from "@/data/assessmentSections";
 const ACCENT = "#009688";
 const IC = "w-full bg-white border border-gray-200 rounded-lg px-3 py-2 text-sm text-gray-900 focus:outline-none focus:border-[#009688] focus:ring-1 focus:ring-[#009688] transition-colors";
 
-export default function LeadVisaAssessment({ vif = {}, assessment = null }) {
+export default function LeadVisaAssessment({ vif = {}, assessment = null, assessment_applicant: applicant = null }) {
     const [busy, setBusy] = useState(false);
 
     const generate = () => {
         setBusy(true);
-        router.post("/portal/lead/vif", {}, {
+        router.post(vif.generate_url, {}, {
             preserveScroll: true,
             onSuccess: () => toast.success("Your Visa Information Form is ready"),
             onError: (e) => toast.error(Object.values(e)[0] || "Could not generate"),
@@ -35,7 +35,7 @@ export default function LeadVisaAssessment({ vif = {}, assessment = null }) {
             </Link>
             <PortalPageHeader
                 eyebrow="Application"
-                title="Visa Information Form"
+                title={applicant ? `Visa Information Form — ${applicant}` : "Visa Information Form"}
                 description="Keep your assessment answers up to date — saving refreshes your official Visa Information Form automatically."
             />
 
@@ -102,7 +102,7 @@ export default function LeadVisaAssessment({ vif = {}, assessment = null }) {
             )}
 
             {/* Editable assessment */}
-            {assessment && <AssessmentEditor assessment={assessment} />}
+            {assessment && <AssessmentEditor key={assessment.save_url} assessment={assessment} />}
         </div>
     );
 }
