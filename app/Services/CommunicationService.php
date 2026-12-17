@@ -206,10 +206,22 @@ class CommunicationService
     /**
      * Substitute and send a raw subject/body to a lead as part of a bulk
      * campaign, logging the row against that campaign. Optional banner/footer/
-     * from carry the campaign template's branding so bulk emails match the
-     * template exactly. Returns true on a successful queue.
+     * From and Reply-To values come from the campaign template. Returns true
+     * on a successful queue.
      */
-    public function sendCampaignEmail(Lead $lead, string $subject, string $body, int $campaignId, array $extraContext = [], ?string $bannerImage = null, ?string $footerImage = null, ?string $fromEmail = null, ?string $fromName = null): bool
+    public function sendCampaignEmail(
+        Lead $lead,
+        string $subject,
+        string $body,
+        int $campaignId,
+        array $extraContext = [],
+        ?string $bannerImage = null,
+        ?string $footerImage = null,
+        ?string $fromEmail = null,
+        ?string $fromName = null,
+        ?string $replyToEmail = null,
+        ?string $replyToName = null,
+    ): bool
     {
         if (empty($lead->email)) {
             $this->log([
@@ -226,7 +238,11 @@ class CommunicationService
         $sub = $this->substitute($subject, $context, false);
         $bod = $this->substitute($body, $context, true);
 
-        $log = $this->sendEmail($lead, $sub, $bod, null, [], $campaignId, $bannerImage, $footerImage, $fromEmail, $fromName);
+        $log = $this->sendEmail(
+            $lead, $sub, $bod, null, [], $campaignId, $bannerImage, $footerImage, $fromEmail, $fromName,
+            replyToEmail: $replyToEmail,
+            replyToName: $replyToName,
+        );
 
         return $log->status !== MessageLog::STATUS_FAILED;
     }

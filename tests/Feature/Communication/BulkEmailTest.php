@@ -284,6 +284,46 @@ class BulkEmailTest extends TestCase
         $this->assertSame('scheduled', EmailCampaign::where('name', 'Future')->first()->status);
     }
 
+    public function test_campaign_emails_keep_each_templates_reply_to_or_use_the_existing_fallback(): void
+    {
+        Mail::fake();
+        config(['services.contact.reply_to' => 'shared@example.com']);
+        $lead = $this->lead();
+        $replyHeaders = [
+            ['Luv, eP', 'holiday@example.com'],
+            ['Education Team', 'education@example.com'],
+            [null, null],
+        ];
+
+        foreach ($replyHeaders as $index => [$name, $address]) {
+            $template = $this->tmpl([
+                'key' => 'reply-to-check-'.$index,
+                'from_email' => 'verified-sender@example.com',
+                'from_name' => 'eP Team',
+                'reply_to_email' => $address,
+                'reply_to_name' => $name,
+            ]);
+            $campaign = EmailCampaign::create([
+                'name' => 'Reply-To check', 'department' => 'sales', 'template_id' => $template->id,
+                'subject' => $template->email_subject, 'body' => $template->email_body,
+                'status' => 'sending', 'total_recipients' => 1, 'recipient_lead_ids' => [$lead->id],
+            ]);
+
+            (new SendCampaign($campaign->id))->handle(app(CommunicationService::class));
+        }
+
+        Mail::assertQueued(TemplatedMessage::class, 3);
+        foreach (Mail::queued(TemplatedMessage::class)->values() as $index => $mail) {
+            [$name, $address] = $replyHeaders[$index];
+            $envelope = $mail->envelope();
+            $this->assertCount(1, $envelope->replyTo);
+            $this->assertSame($address ?? 'shared@example.com', $envelope->replyTo[0]->address);
+            $this->assertSame($name, $envelope->replyTo[0]->name);
+            $this->assertSame('verified-sender@example.com', $envelope->from->address);
+            $this->assertSame('eP Team', $envelope->from->name);
+        }
+    }
+
     public function test_job_sends_personalised_emails_and_tallies(): void
     {
         Mail::fake();
