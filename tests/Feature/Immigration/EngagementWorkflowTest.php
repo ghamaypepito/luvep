@@ -782,6 +782,37 @@ class EngagementWorkflowTest extends TestCase
         }
     }
 
+    public function test_engagement_invoice_shows_explicit_zero_fees_in_preview_and_pdf(): void
+    {
+        $visa = VisaType::create(['code' => 'TEST-TVNP', 'name' => 'Transfer eVisa to New Passport', 'active' => true]);
+        $this->lead->forceFill([
+            'inz_visa_type' => $visa->name,
+            'principal_fee_override' => 0,
+        ])->save();
+        $base = "/admin/leads/{$this->lead->id}";
+        $preview = "{$base}/generate/engage_invoice/preview?engagement_type=immigration_advice";
+        $this->get($preview)->assertOk()->assertSeeText('Consulting and Service Fee')->assertDontSeeText('Disbursement - INZ');
+
+        $this->lead->forceFill(['principal_disbursement_override' => 0])->save();
+        $this->get($preview)->assertOk()->assertSeeText('Consulting and Service Fee')->assertSeeText('Disbursement - INZ');
+
+        $settings = $this->settings('immigration_advice');
+        $settings['types'] = ['written_agreement', 'invoice'];
+        $first = $this->postJson("{$base}/engagement/prepare", $settings)->assertOk()->json();
+        $this->postJson("{$base}/engagement/save", ['token' => $first['token']])->assertOk();
+        $draft = $this->postJson("{$base}/engagement/prepare", $settings + ['pack_id' => $first['pack_id']])->assertOk()->json();
+        $this->postJson("{$base}/engagement/save", ['token' => $draft['token']])->assertOk();
+
+        $invoice = LeadDocument::where('source_variant', 'invoice')->sole();
+        $pdf = (new Parser)->parseContent(Storage::disk('local')->get($invoice->file_path))->getText();
+        $this->assertStringContainsString('Consulting and Service Fee', $pdf);
+        $this->assertStringContainsString('Disbursement - INZ', $pdf);
+        $this->assertStringContainsString('Transfer eVisa to New Passport', $pdf);
+        $this->assertEquals(0, $invoice->invoice_total);
+        $this->assertSame([], app(InvoiceGenerator::class)->payload($this->lead->fresh())['items']);
+        Mail::assertNothingOutgoing();
+    }
+
     public function test_standard_immigration_pack_retains_its_three_supporting_documents(): void
     {
         \App\Models\VisaType::create(['code' => 'workflow_visitor', 'name' => 'Sample Visa', 'category' => 'Visitor', 'active' => true, 'professional_fees' => 900, 'inz_application_fee' => 441]);

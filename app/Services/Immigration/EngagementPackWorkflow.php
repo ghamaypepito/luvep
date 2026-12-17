@@ -65,6 +65,7 @@ class EngagementPackWorkflow
         }
 
         $options = array_intersect_key($settings, array_flip(['fee_tier', 'fee_location', 'include_gst']));
+        $options['include_zero_fee_items'] = true;
         if (isset($settings['professional_fee'])) {
             $options['service_fee'] = (float) $settings['professional_fee'] * (! empty($settings['include_gst']) ? 1.15 : 1);
         }
