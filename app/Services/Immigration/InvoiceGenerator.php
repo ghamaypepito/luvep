@@ -182,6 +182,8 @@ class InvoiceGenerator
             : $defaults['include_disbursement'];
 
         $includeZeroFees = ! empty($o['include_zero_fee_items']);
+        // Only Engagement invoices retain standard descriptions while fees are unset.
+        $unconfiguredFee = $includeZeroFees ? 0.0 : null;
 
         // Staff can supply a fully custom line-item list from the invoice
         // settings; otherwise fall back to the visa-derived default lines.
@@ -202,7 +204,12 @@ class InvoiceGenerator
                 ];
             }
         } else {
-            $items = $this->defaultItems($visaLabel, $serviceFee, $includeDisbursement ? $inzFee : null, $includeZeroFees);
+            $items = $this->defaultItems(
+                $visaLabel,
+                $serviceFee ?? $unconfiguredFee,
+                $includeDisbursement ? ($inzFee ?? $unconfiguredFee) : null,
+                $includeZeroFees,
+            );
         }
 
         // Family invoice: when the case has costed dependants and staff haven't
@@ -230,8 +237,10 @@ class InvoiceGenerator
                     }
                     // Per-applicant disbursement override (else the visa's INZ
                     // fee) — matches the written agreement's disbursement lines.
-                    $inz = $includeDisbursement ? $eng->applicantDisbursement($a, $location) : null;
-                    $gItems = $this->defaultItems($a['visa'] ?: 'Visa', $sf, $inz, $includeZeroFees);
+                    $inz = $includeDisbursement
+                        ? ($eng->applicantDisbursement($a, $location) ?? $unconfiguredFee)
+                        : null;
+                    $gItems = $this->defaultItems($a['visa'] ?: 'Visa', $sf ?? $unconfiguredFee, $inz, $includeZeroFees);
                     $groups[] = [
                         'name' => $a['name'],
                         'visa' => $a['visa'] ?: 'Visa',
