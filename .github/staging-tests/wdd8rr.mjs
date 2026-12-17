@@ -89,6 +89,11 @@ try {
             const props = JSON.parse(await staff.locator('#app').getAttribute('data-page')).props;
             assert.equal(String(props.lead.id), String(member.id));
             assert.ok(props.vif?.id, 'Staff case response is missing a VIF preview');
+            await staff.getByText('Immigration Team', { exact: true }).click();
+            await expect(staff.getByRole('button', { name: 'Preview VIF', exact: true })).toBeVisible();
+            const preview = await staff.request.get(new URL(props.vif.preview_url, origin).href);
+            assert.equal(preview.status(), 200);
+            assert.ok((await preview.text()).includes(member.country), 'Staff VIF preview has the wrong applicant answer');
             const document = staff.getByText(member.name + ' VIF.pdf', { exact: true });
             await expect(document).toBeVisible();
             await document.scrollIntoViewIfNeeded();

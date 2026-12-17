@@ -37,7 +37,7 @@ try {
             $result = DB::transaction(function () use ($staffEmail, $emails, $members, $countries, $origin, $visaCode) {
                 $visa = VisaType::whereRaw('LOWER(category) = ?', ['visitor'])->where('name', 'like', 'General Visitor Visa%')->first()
                     ?? VisaType::create([
-                        'code' => $visaCode, 'name' => 'General Visitor Visa (Staging QA '.$visaCode.')',
+                        'code' => $visaCode, 'name' => 'General Visitor Visa (Staging QA)',
                         'category' => 'Visitor', 'active' => false,
                     ]);
                 $staffPassword = Str::random(48);
