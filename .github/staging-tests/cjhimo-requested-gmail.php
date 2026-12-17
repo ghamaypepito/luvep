@@ -41,7 +41,7 @@ try {
     }
     $transport = Mail::mailer()->getSymfonyTransport();
     ensure($transport instanceof EsmtpTransport, 'Staging SMTP transport is unavailable.');
-    $host = strtolower($transport->getHost());
+    $host = strtolower($transport->getStream()->getHost());
     ensure($host !== '' && ! in_array($host, ['127.0.0.1', 'localhost', '::1', 'mailpit', 'mailhog'], true),
         'Staging is configured to use a test mail sink instead of external SMTP.');
 
