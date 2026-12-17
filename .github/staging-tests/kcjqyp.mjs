@@ -76,6 +76,8 @@ try {
         await expect(frame.getByRole('row').filter({ hasText: 'TOTAL NZD' }).getByRole('cell').last()).toHaveText(total);
         const totalPattern = index === 0 ? /TOTAL NZD\s+0\.00/ : /TOTAL NZD\s+180\.00/;
         if (index === 0) {
+            const invoiceSpinner = page.locator('div:has(> svg.animate-spin):has(+ iframe[title="Document preview"])');
+            await expect(invoiceSpinner).toHaveCount(0);
             await page.screenshot({ path: 'proof/zero-fee-live-preview.png' });
         }
 
