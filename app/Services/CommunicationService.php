@@ -272,7 +272,7 @@ class CommunicationService
      * the caller. Tags the message log with the relevant Compose workflow.
      * $rawHtml=true sends a self-contained builder email (no branded shell).
      */
-    public function sendComposedEmail(string|array $address, ?string $subject, string $body, array $attachments = [], bool $rawHtml = false, ?int $leadId = null, ?string $toExtra = null, ?string $cc = null, ?string $bcc = null, bool $afterCommit = false, ?int $partnerId = null, ?array $accommodation = null, ?int $schoolId = null): MessageLog
+    public function sendComposedEmail(string|array $address, ?string $subject, string $body, array $attachments = [], bool $rawHtml = false, ?int $leadId = null, ?string $toExtra = null, ?string $cc = null, ?string $bcc = null, bool $afterCommit = false, ?int $partnerId = null, ?array $accommodation = null, ?int $schoolId = null, ?MessageTemplate $brandingTemplate = null): MessageLog
     {
         // Primary To address(es) plus any template "To — also send to" extras,
         // lower-cased and deduped. Accepts a single address or a list (a staff
@@ -315,13 +315,14 @@ class CommunicationService
         }
 
         $replyToEmail = $accommodation['reply_to_email'] ?? null;
-        $enqueue = function () use ($recipients, $subject, $body, $attachments, $log, $cc, $bcc, $rawHtml, $fromEmail, $fromName, $replyToEmail): void {
+        $enqueue = function () use ($recipients, $subject, $body, $attachments, $log, $cc, $bcc, $rawHtml, $fromEmail, $fromName, $replyToEmail, $brandingTemplate): void {
             // Cc/Bcc ride along via TemplatedMessage's envelope, same as the
             // templated client path — so a staff notice honours the template's
             // configured Cc/Bcc, not just the resolved role address.
             try {
                 Mail::to($recipients)->queue(
-                    new TemplatedMessage($subject ?? '', $body, $attachments, null, null, $log->id, $fromEmail, $fromName, $cc, $bcc, null, $rawHtml, $replyToEmail)
+                    new TemplatedMessage($subject ?? '', $body, $attachments, $brandingTemplate?->banner_image, $brandingTemplate?->footer_image,
+                        $log->id, $fromEmail, $fromName, $cc, $bcc, $brandingTemplate?->branding, $rawHtml, $replyToEmail)
                 );
             } catch (\Throwable $e) {
                 Log::error('Composed email failed', ['address' => implode(', ', $recipients), 'error' => $e->getMessage()]);
