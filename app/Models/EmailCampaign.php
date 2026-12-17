@@ -70,6 +70,17 @@ class EmailCampaign extends Model
         return $this->hasMany(MessageLog::class, 'campaign_id');
     }
 
+    public function scopeWithRecipientOutcomes(Builder $query): Builder
+    {
+        return $query->withCount([
+            'logs as accepted_recipients' => fn ($logs) => $logs->where('status', MessageLog::STATUS_SENT),
+            'logs as delivered_recipients' => fn ($logs) => $logs->where('status', 'delivered'),
+            'logs as deferred_recipients' => fn ($logs) => $logs->where('status', 'deferred'),
+            'logs as failed_recipients' => fn ($logs) => $logs->whereIn('status', ['failed', 'bounced', 'blocked']),
+            'logs as skipped_recipients' => fn ($logs) => $logs->where('status', 'skipped'),
+        ]);
+    }
+
     /** A scheduled campaign can still be canceled before it fires. */
     public function isCancelable(): bool
     {
