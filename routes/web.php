@@ -956,6 +956,7 @@ Route::middleware(['auth'])->group(function () {
         ->prefix('/admin/portal-invitations/affiliates')->name('admin.portal-invitations.affiliates.')->group(function () use ($affiliateInvitations) {
             Route::get('/', [$affiliateInvitations, 'index'])->name('index');
             Route::post('/{agent}/approve', [$affiliateInvitations, 'approve'])->name('approve');
+            Route::post('/{agent}/grant-early-access', [$affiliateInvitations, 'grantEarlyAccess'])->name('grant-early-access');
             Route::post('/{agent}/resend', [$affiliateInvitations, 'resend'])->middleware('throttle:10,1')->name('resend');
         });
 

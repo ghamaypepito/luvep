@@ -43,6 +43,10 @@ class AffiliatePortalInvitationController extends Controller
                     'approved_by' => $application->portalAccessApprover?->name,
                     'approved_at' => $application->activated_at?->toIso8601String(),
                     'sent_at' => $application->portal_access_sent_at?->toIso8601String(),
+                    'early_access_reason' => $application->portal_access_early_reason,
+                    'agreement_pending' => $application->hasEarlyPortalAccess() && ! $application->agreement_signed_at,
+                    'early_access_url' => $status === 'Awaiting signatures'
+                        ? route('admin.portal-invitations.affiliates.grant-early-access', $partner) : null,
                     'profile_url' => $partner?->role === 'agent' ? route('admin.agents.show', $partner) : null,
                     'approve_url' => $status === 'Pending approval' ? route('admin.portal-invitations.affiliates.approve', $partner) : null,
                     'resend_url' => $active && $application->portal_access_approved_by
@@ -84,9 +88,7 @@ class AffiliatePortalInvitationController extends Controller
                 throw ValidationException::withMessages(['error' => 'Approval requires a pending request and both signatures on the current agreement.']);
             }
 
-            $partner->update(['is_active' => true]);
-            $application->update(['activated_at' => now(), 'portal_access_approved_by' => $request->user()->id]);
-            $this->sendSetup($partner, $application);
+            $this->activateAndSendSetup($partner, $application, $request->user());
             ActivityLog::record('affiliate.application.activated', [
                 'entity_type' => AffiliateApplication::class, 'entity_id' => $application->id,
                 'properties' => ['partner_id' => $partner->id, 'agreement_id' => $agreement->id],
@@ -94,6 +96,40 @@ class AffiliatePortalInvitationController extends Controller
         });
 
         return back()->with('success', 'Affiliate portal access approved. The password setup email was sent.');
+    }
+
+    public function grantEarlyAccess(Request $request, User $agent)
+    {
+        abort_unless($request->user()->isAdmin(), 403);
+        $reason = $request->validate(['reason' => 'required|string|max:1000'])['reason'];
+
+        DB::transaction(function () use ($request, $agent, $reason) {
+            [$partner, $application] = $this->lockApplication($agent);
+            if (! $application->portal_access_requested_at || $application->agreement_signed_at
+                || $application->activated_at || $partner->is_active) {
+                throw ValidationException::withMessages(['error' => 'Early access requires a pending request and an unsigned agreement or no agreement.']);
+            }
+
+            $this->activateAndSendSetup($partner, $application, $request->user(), $reason);
+            ActivityLog::record('affiliate.portal_access.early_granted', [
+                'entity_type' => AffiliateApplication::class,
+                'entity_id' => $application->id,
+                'properties' => ['partner_id' => $partner->id, 'reason' => $reason],
+            ]);
+        });
+
+        return back()->with('success', 'Early access granted. The password setup email was sent.');
+    }
+
+    private function activateAndSendSetup(User $partner, AffiliateApplication $application, User $approver, ?string $reason = null): void
+    {
+        $partner->update(['is_active' => true]);
+        $application->update([
+            'activated_at' => now(),
+            'portal_access_approved_by' => $approver->id,
+            'portal_access_early_reason' => $reason,
+        ]);
+        $this->sendSetup($partner, $application);
     }
 
     public function resend(User $agent)
