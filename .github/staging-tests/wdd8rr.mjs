@@ -82,9 +82,16 @@ try {
 
         for (const member of group.cases.slice(0, -1)) {
             step = group.size + ' applicants: staff documents for ' + member.name;
-            await staff.goto(origin + '/portal/immigration/cases/' + member.id + '/profile?tab=documents');
-            await expect(staff.getByRole('button', { name: 'Preview VIF', exact: true })).toBeVisible();
-            await expect(staff.getByText(member.name + ' VIF.pdf', { exact: true })).toBeVisible();
+            const profilePath = '/portal/immigration/cases/' + member.id + '/profile?tab=documents';
+            const response = await staff.goto(origin + profilePath);
+            assert.equal(response.status(), 200);
+            await expect(staff.getByRole('heading', { name: 'Document checklist' })).toBeVisible();
+            const props = JSON.parse(await staff.locator('#app').getAttribute('data-page')).props;
+            assert.equal(String(props.lead.id), String(member.id));
+            assert.ok(props.vif?.id, 'Staff case response is missing a VIF preview');
+            const document = staff.getByText(member.name + ' VIF.pdf', { exact: true });
+            await expect(document).toBeVisible();
+            await document.scrollIntoViewIfNeeded();
             for (const other of group.cases.filter(item => item.id !== member.id)) {
                 await expect(staff.getByText(other.name + ' VIF.pdf', { exact: true })).toHaveCount(0);
             }
@@ -97,6 +104,7 @@ try {
     assert.deepEqual(fixture('check'), { verified: true });
 } catch (error) {
     console.error('Staging check failed in ' + step + ': ' + error.name);
+    console.error(error.message.split('\n')[0]);
     console.error(String(error.message).split('\n').filter(line => /Expected:|Received:|Locator:|strict mode/.test(line)).slice(0,6).join('\n'));
     process.exitCode = 1;
 } finally {
