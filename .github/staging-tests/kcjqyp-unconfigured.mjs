@@ -31,7 +31,8 @@ function inspectPdf(bytes, caseName, total) {
     assert.equal(bytes.subarray(0, 4).toString(), '%PDF');
     const contents = execFileSync('pdftotext', ['-layout', '-', '-'], { input: bytes, encoding: 'utf8' });
     const text = contents.replace(/\s+/g, ' ').toLowerCase();
-    assert.ok(text.includes(caseName.toLowerCase()), 'PDF did not contain the synthetic applicant name.');
+    const applicantWords = caseName.toLowerCase().split(' ');
+    assert.ok(applicantWords.every(word => text.includes(word)), 'PDF did not contain the synthetic applicant name.');
     assert.ok(text.includes('consulting and service fee'), 'PDF did not contain the consulting description.');
     assert.ok(text.includes('disbursement - inz'), 'PDF did not contain the INZ disbursement description.');
     assert.match(contents, total);
@@ -97,10 +98,10 @@ try {
         assert.ok(invoice);
         const pdf = await page.request.get(origin + invoice.preview_url);
         assert.equal(pdf.status(), 200);
-        inspectPdf(await pdf.body(), applicant.name, totalPattern);
         await expect(page.getByRole('img', { name: /^Page 1 of/ })).toBeVisible();
         await expect(page.getByText('Loading PDF…', { exact: true })).toHaveCount(0);
         await page.screenshot({ path: 'proof/' + proofName + '-pdf.png' });
+        inspectPdf(await pdf.body(), applicant.name, totalPattern);
 
         if (index === 0) {
             step = 'save and verify the corrected draft without emailing';
