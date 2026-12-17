@@ -40,8 +40,7 @@ class SendCampaign implements ShouldQueue
         $skipped = 0;
         $isSms = $campaign->channel === EmailCampaign::CHANNEL_SMS;
 
-        // Carry the source template's branding (banner/footer/sender) so bulk
-        // emails match the template exactly, not the default shell.
+        // Use the campaign template's images and email headers for every recipient.
         $template = $campaign->template;
         $banner = $template?->banner_image;
         $footer = $template?->footer_image;
@@ -70,7 +69,18 @@ class SendCampaign implements ShouldQueue
             foreach ($leads as $lead) {
                 $ok = $isSms
                     ? $comms->sendCampaignSms($lead, $campaign->body, $campaign->id)
-                    : $comms->sendCampaignEmail($lead, $campaign->subject, $campaign->body, $campaign->id, [], $banner, $footer, $fromEmail, $fromName);
+                    : $comms->sendCampaignEmail(
+                        $lead,
+                        $campaign->subject,
+                        $campaign->body,
+                        $campaign->id,
+                        bannerImage: $banner,
+                        footerImage: $footer,
+                        fromEmail: $fromEmail,
+                        fromName: $fromName,
+                        replyToEmail: $template?->reply_to_email,
+                        replyToName: $template?->reply_to_name,
+                    );
                 $ok ? $sent++ : $failed++;
             }
         }
