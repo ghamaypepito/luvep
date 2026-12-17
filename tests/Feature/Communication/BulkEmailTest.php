@@ -344,7 +344,7 @@ class BulkEmailTest extends TestCase
         Mail::assertQueued(TemplatedMessage::class, 1);
         $this->assertSame(2, $campaign->logs()->count());
         $this->actingAs($this->sales())->get("/portal/sales/bulk-email/{$campaign->id}")
-            ->assertOk()->assertInertia(fn ($page) => $page->where('campaign.sent', 1)->where('campaign.queued', 1));
+            ->assertOk()->assertInertia(fn ($page) => $page->where('campaign.accepted', 1)->where('campaign.queued', 1));
     }
 
     public function test_bulk_email_reconciles_brevo_events_without_overwriting_sent_mail_from_other_features(): void
