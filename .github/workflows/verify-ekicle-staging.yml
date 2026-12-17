@@ -1,0 +1,51 @@
+name: Verify EKICLE with 1001 isolated staging recipients
+on:
+  push:
+    branches: [codex/verify-ekicle-staging]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      QA_USER: ${{ secrets.VPS_USER }}
+      QA_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 50187108116 --exit-status --interval 10
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Queue 1001 messages and verify their isolated SMTP receipts
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' > ekicle-run.py
+          import base64
+          from pathlib import Path
+          base = Path(".github/staging-tests")
+          source = base.joinpath("ekicle-load.py").read_text()
+          print(source.replace("__PHP__", base64.b64encode(base.joinpath("ekicle-load.php").read_bytes()).decode()))
+          PY
+          sha=$(sha256sum app/Jobs/SendCampaign.php | cut -d' ' -f1)
+          for attempt in 1 2 3; do
+            if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$QA_USER@$QA_HOST" "cd /var/www/epathways-staging && QA_JOB=$sha python3 -" < ekicle-run.py > ekicle-results.json; then
+              cat ekicle-results.json
+              printf '### Bulk Mail staging load verification\n\n' >> "$GITHUB_STEP_SUMMARY"
+              python3 -m json.tool ekicle-results.json | awk 'BEGIN {print "```json"} {print} END {print "```"}' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            else
+              status=$?
+              if [ "$status" -ne 255 ]; then exit "$status"; fi
+            fi
+          done
+          exit 255
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TKT-EKICLE-staging-load-results
+          path: ekicle-results.json
+          if-no-files-found: error
