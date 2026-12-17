@@ -39,7 +39,7 @@ try {
         'queue.default' => 'sync',
         'queue.connections.sync.after_commit' => false,
     ]);
-    $fallback = config('services.contact.reply_to');
+    $configuredFallback = config('services.contact.reply_to');
     $recipient = 'bulk-mail-qa@example.test';
     $run = Str::lower(Str::random(12));
     $examples = [
@@ -58,11 +58,18 @@ try {
             'reply_to_email' => 'education-replies@example.test', 'reply_to_name' => 'Education Team',
         ],
         [
-            'label' => 'Template with blank Reply-To fields', 'department' => 'sales',
+            'label' => 'Blank Reply-To without a shared inbox', 'department' => 'sales',
             'path' => '/portal/sales/bulk-email', 'role' => 'sales', 'scheduled' => false,
             'subject' => 'Sales announcement (staging fallback test)',
             'from_email' => 'sales-sender@example.test', 'from_name' => 'Sales Updates',
-            'reply_to_email' => null, 'reply_to_name' => null,
+            'reply_to_email' => null, 'reply_to_name' => null, 'fallback' => null,
+        ],
+        [
+            'label' => 'Blank Reply-To with a shared inbox', 'department' => '',
+            'path' => '/admin/email/bulk', 'role' => 'admin', 'scheduled' => false,
+            'subject' => 'Shared inbox fallback (staging test)',
+            'from_email' => 'support-sender@example.test', 'from_name' => 'Support Updates',
+            'reply_to_email' => null, 'reply_to_name' => null, 'fallback' => 'hello@epathways.ph',
         ],
     ];
 
@@ -72,6 +79,9 @@ try {
             'first_name' => 'Bulk Mail', 'last_name' => 'QA', 'email' => $recipient, 'stage' => 'Qualified',
         ]));
         foreach ($examples as $index => $example) {
+            $fallback = array_key_exists('fallback', $example) ? $example['fallback'] : $configuredFallback;
+            $examples[$index]['fallback'] = $fallback;
+            config(['services.contact.reply_to' => $fallback]);
             $user = User::query()->where('role', $example['role'])->where('is_active', true)->first();
             if (! $user) {
                 $user = User::withoutEvents(fn () => User::create([
@@ -119,7 +129,7 @@ try {
     }
     check(! MessageTemplate::query()->where('key', 'like', "cjhimo-{$run}-%")->exists(), 'Fixture data was not rolled back');
 
-    echo json_encode(compact('examples', 'recipient', 'fallback'), JSON_THROW_ON_ERROR);
+    echo json_encode(compact('examples', 'recipient'), JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
     fwrite(STDERR, 'Bulk Mail staging failed at line '.$error->getLine().': '.$error::class.
         ($error instanceof RuntimeException ? ' '.$error->getMessage() : '')."\n");

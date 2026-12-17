@@ -28,11 +28,11 @@ const escape = value => String(value).replace(/[&<>"']/g, char => (
 ));
 const mailbox = addresses => addresses.map(([name, email]) => name ? name + ' <' + email + '>' : email).join(', ') || 'Absent';
 const cards = [];
-const names = ['holiday-example', 'second-template', 'blank-reply-to'];
+const names = ['holiday-example', 'second-template', 'blank-reply-to', 'shared-inbox-fallback'];
 mkdirSync('proof', { recursive: true });
 for (const [index, example] of received.examples.entries()) {
     const email = received.received[index];
-    const expectedReply = example.reply_to_email ?? received.fallback;
+    const expectedReply = example.reply_to_email ?? example.fallback;
     const expectedName = example.reply_to_name ?? '';
     assert.equal(email.subject, example.subject);
     assert.deepEqual(email.headers.From, [[example.from_name, example.from_email]]);
@@ -77,4 +77,4 @@ try {
     await browser.close();
 }
 
-console.log('PASS: Staging SMTP received all three Bulk Mail messages. Both custom Reply-To names and addresses, the blank-field fallback, From, recipient, and reply routing matched expectations.');
+console.log('PASS: Staging SMTP received all four Bulk Mail messages. Both custom Reply-To settings, both blank-field fallbacks, From, recipient, and reply routing matched expectations.');
