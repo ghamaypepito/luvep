@@ -95,8 +95,9 @@ class AffiliateApplicationController extends Controller
                 'review_url' => $application->signedUrl('review', $agreement->id, $expires),
                 'download_url' => $application->signedUrl('download', $agreement->id, $expires),
                 'sign_url' => $canSign ? $application->signedUrl('sign', $agreement->id, $expires) : null,
-                'fields' => $canSign && $agreement->canEditDetails() ? AgentAgreementService::affiliateFields() : [],
-                'initial' => $canSign && $agreement->canEditDetails() ? collect($agreement->fields)->only(array_column(AgentAgreementService::affiliateFields(), 'key'))->all() : [],
+                'template_key' => $agreement->template_key,
+                'fields' => $canSign && $agreement->canEditDetails() ? AgentAgreementService::affiliateFields($agreement->template_key) : [],
+                'initial' => $canSign && $agreement->canEditDetails() ? collect($agreement->fields)->only(array_column(AgentAgreementService::affiliateFields($agreement->template_key), 'key'))->all() : [],
             ] : null,
         ]);
     }
@@ -121,7 +122,7 @@ class AffiliateApplicationController extends Controller
     public function sign(Request $request, AffiliateApplication $application, AgentAgreementService $service)
     {
         $agreement = $this->selected($request, $application);
-        $keys = array_column(AgentAgreementService::affiliateFields(), 'key');
+        $keys = array_column(AgentAgreementService::affiliateFields($agreement->template_key), 'key');
         $data = $request->validate([
             'agreement_id' => 'required|integer', 'signer_name' => 'required|string|max:200', 'signature_data' => 'required|string|max:5000000', 'terms_accepted' => 'required|accepted',
         ] + array_fill_keys($keys, 'nullable|string|max:500'));

@@ -9,11 +9,13 @@ use App\Models\AffiliateApplication;
 use App\Models\AgentAgreement;
 use App\Models\Lead;
 use App\Models\User;
+use App\Services\AffiliateAgreementTemplates;
 use App\Services\AffiliateOnboarding;
 use App\Services\AgentAgreementService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 
 /**
  * Agents module — a dedicated surface (gated by `module:agents`) to manage
@@ -118,6 +120,7 @@ class AgentModuleController extends Controller
                 'original_name' => $agreement->original_name,
                 'size' => $agreement->size,
                 'fields' => $agreement->fields,
+                'template_key' => $agreement->template_key,
                 'created_at' => optional($agreement->created_at)?->toIso8601String(),
                 'download_url' => "/admin/agents/{$agent->id}/agreement/download?agreement={$agreement->id}",
                 'view_url' => "/admin/agents/{$agent->id}/agreement/view?agreement={$agreement->id}",
@@ -129,8 +132,16 @@ class AgentModuleController extends Controller
                 'company_signer_name' => $agreement->company_signer_name,
                 'company_signed_at' => optional($agreement->company_signed_at)?->toIso8601String(),
             ] : null,
-            'agreementFieldGroups' => AgentAgreementService::fieldGroups(),
-            'agreementDefaults' => $agreement->fields ?? $service->defaultFields($agent),
+            'agreementTemplates' => collect(AffiliateAgreementTemplates::OPTIONS)->map(fn ($label, $key) => [
+                'label' => $label,
+                'fieldGroups' => AffiliateAgreementTemplates::fields($key),
+                'defaults' => AffiliateAgreementTemplates::defaults($key, $agent),
+            ])->all(),
+            'legacyAgreementTemplate' => [
+                'label' => 'Affiliate Partner Agreement (existing draft)',
+                'fieldGroups' => AgentAgreementService::fieldGroups(),
+                'defaults' => $service->defaultFields($agent),
+            ],
             'previewBase' => "/admin/agents/{$agent->id}/agreement/preview",
         ]);
     }
@@ -142,8 +153,12 @@ class AgentModuleController extends Controller
      * per-student rate + estimated total — all read from the signed/generated
      * agreement's editable fields (blank until an agreement exists).
      */
-    private function commissionSummary(User $agent, ?AgentAgreement $agreement): array
+    private function commissionSummary(User $agent, ?AgentAgreement $agreement): ?array
     {
+        if (str_ends_with($agreement?->template_key ?? '', '-india')) {
+            return null;
+        }
+
         // Qualifying students = the agent's referred leads who have started
         // their course. Each one counts as 1 toward the commission.
         $qualifying = Lead::referredByAffiliate($agent->id)
@@ -189,7 +204,7 @@ class AgentModuleController extends Controller
             'has_agreement' => $agreement !== null,
             'qualifying' => $qualifying,
             'tier' => $tier,
-            'currency' => trim((string) ($fields['currency'] ?? '')),
+            'currency' => $agreement?->template_key ? 'PhP' : trim((string) ($fields['currency'] ?? '')),
             'tiers' => $tiers,
             'per_student_amount' => $activeAmount,
             'total' => $total,
@@ -201,21 +216,29 @@ class AgentModuleController extends Controller
     {
         abort_unless($agent->role === 'agent', 404);
 
-        $fields = $request->only(AgentAgreementService::fieldKeys());
-        $html = $service->renderHtml($agent, $fields);
+        $template = $request->validate([
+            'template_key' => ['nullable', Rule::in(array_keys(AffiliateAgreementTemplates::OPTIONS))],
+        ])['template_key'] ?? null;
+        $fields = $request->only(AgentAgreementService::fieldKeys($template));
+        $html = $service->renderHtml($agent, $fields, $template);
 
-        return response($html)->header('Content-Type', 'text/html; charset=utf-8');
+        return response($html)->header('Content-Type', 'text/html; charset=utf-8')
+            ->header('Cache-Control', 'private, no-store');
     }
 
     public function generateAgreement(Request $request, User $agent, AgentAgreementService $service)
     {
         abort_unless($agent->role === 'agent', 404);
+        $template = $request->validate([
+            'template_key' => ['nullable', Rule::in(array_keys(AffiliateAgreementTemplates::OPTIONS))],
+        ])['template_key'] ?? null;
+        $keys = AgentAgreementService::fieldKeys($template);
         $validated = $request->validate(
-            collect(AgentAgreementService::fieldKeys())->mapWithKeys(fn ($key) => [$key => ['nullable', 'string', 'max:500']])->all()
+            collect($keys)->mapWithKeys(fn ($key) => [$key => ['nullable', 'string', 'max:500']])->all()
             + ['intent' => 'nullable|in:draft,generate', 'draft_id' => 'nullable|integer', 'expires_on' => 'nullable|date_format:Y-m-d|after_or_equal:today']
         );
         $draft = $request->input('intent') === 'draft';
-        $service->generate($agent, $request->only(AgentAgreementService::fieldKeys()), $draft, $request->integer('draft_id') ?: null, $validated['expires_on'] ?? null);
+        $service->generate($agent, $request->only($keys), $draft, $request->integer('draft_id') ?: null, $validated['expires_on'] ?? null, $template);
 
         return back()->with('success', $draft ? 'Affiliate agreement draft saved.' : "Affiliate Partner Agreement generated for {$agent->name}.");
     }
