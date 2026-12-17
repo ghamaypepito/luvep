@@ -78,7 +78,8 @@ class AffiliateApplicationController extends Controller
         }
         $agreement = $request->query('agreement') ? $this->selected($request, $application) : null;
         $partner = $application->user;
-        $canSign = $agreement && ! $application->activated_at && ! $agreement->isSignedByAgent() && $agreement->canSign();
+        $canSign = $agreement && (! $application->activated_at || ($application->hasEarlyPortalAccess() && $partner->is_active))
+            && ! $agreement->isSignedByAgent() && $agreement->canSign();
 
         return inertia('affiliate/Progress', [
             'application' => ['name' => $application->name, 'status' => $application->status()],
@@ -136,7 +137,9 @@ class AffiliateApplicationController extends Controller
         $agreement = $application->agreement;
         abort_unless($application->matchesPartner($application->user) && $agreement && (string) $agreement->id === $request->query('agreement')
             && $agreement->agent_id === $application->user_id && ! $agreement->is_draft, 404);
-        abort_unless($application->activated_at || $application->agreement_signed_at || ($agreement->isCurrent() && ! $agreement->expires_on?->isBefore(today())), 422, 'This agreement is no longer open. Request a new invitation from EP.');
+        abort_unless(($application->activated_at && ! $application->hasEarlyPortalAccess()) || $application->agreement_signed_at
+            || ($agreement->isCurrent() && ! $agreement->expires_on?->isBefore(today())),
+            422, 'This agreement is no longer open. Request a new invitation from EP.');
 
         return $agreement;
     }
