@@ -111,11 +111,11 @@ class InvoiceGenerator
      *
      * @return array<int, array<string, mixed>>
      */
-    public function defaultItems(string $visaLabel, float $serviceFee, float $inzFee): array
+    public function defaultItems(string $visaLabel, ?float $serviceFee, ?float $inzFee, bool $includeZeroFees = false): array
     {
         $items = [];
 
-        if ($serviceFee > 0) {
+        if ($serviceFee > 0 || ($includeZeroFees && $serviceFee === 0.0)) {
             $items[] = [
                 'description' => "Consulting and Service Fee - [{$visaLabel} Application] (assessing client's eligibility, "
                     .'documents review, providing advice and lodging the above visa application on behalf of client) - pay in advance',
@@ -125,7 +125,7 @@ class InvoiceGenerator
             ];
         }
 
-        if ($inzFee > 0) {
+        if ($inzFee > 0 || ($includeZeroFees && $inzFee === 0.0)) {
             $items[] = [
                 'description' => "Disbursement - INZ [{$visaLabel}] application fee - pay in advance",
                 'quantity' => 1,
@@ -150,7 +150,7 @@ class InvoiceGenerator
         );
         $visaLabel = $o['visa_label'] ?? $defaults['visa_label'];
 
-        $serviceFee = (float) ($o['service_fee'] ?? $defaults['service_fee'] ?? 0);
+        $serviceFee = $o['service_fee'] ?? $defaults['service_fee'];
         // Engagement path (no explicit service_fee): honour the principal's
         // per-applicant fee override on a single-applicant invoice.
         if (! array_key_exists('service_fee', $o)) {
@@ -163,7 +163,7 @@ class InvoiceGenerator
                 }
             }
         }
-        $inzFee = (float) ($o['inz_fee'] ?? $defaults['inz_fee'] ?? 0);
+        $inzFee = $o['inz_fee'] ?? $defaults['inz_fee'];
         // Engagement path (no explicit inz_fee): honour the principal's
         // per-applicant disbursement override on a single-applicant invoice, so
         // the invoice total matches the agreement's.
@@ -180,6 +180,8 @@ class InvoiceGenerator
         $includeDisbursement = array_key_exists('include_disbursement', $o)
             ? (bool) $o['include_disbursement']
             : $defaults['include_disbursement'];
+
+        $includeZeroFees = ! empty($o['include_zero_fee_items']);
 
         // Staff can supply a fully custom line-item list from the invoice
         // settings; otherwise fall back to the visa-derived default lines.
@@ -200,7 +202,7 @@ class InvoiceGenerator
                 ];
             }
         } else {
-            $items = $this->defaultItems($visaLabel, $serviceFee, $includeDisbursement ? $inzFee : 0);
+            $items = $this->defaultItems($visaLabel, $serviceFee, $includeDisbursement ? $inzFee : null, $includeZeroFees);
         }
 
         // Family invoice: when the case has costed dependants and staff haven't
@@ -229,7 +231,7 @@ class InvoiceGenerator
                     // Per-applicant disbursement override (else the visa's INZ
                     // fee) — matches the written agreement's disbursement lines.
                     $inz = $includeDisbursement ? $eng->applicantDisbursement($a, $location) : null;
-                    $gItems = $this->defaultItems($a['visa'] ?: 'Visa', (float) ($sf ?? 0), (float) ($inz ?? 0));
+                    $gItems = $this->defaultItems($a['visa'] ?: 'Visa', $sf, $inz, $includeZeroFees);
                     $groups[] = [
                         'name' => $a['name'],
                         'visa' => $a['visa'] ?: 'Visa',
