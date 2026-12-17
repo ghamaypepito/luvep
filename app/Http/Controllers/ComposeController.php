@@ -73,16 +73,21 @@ class ComposeController extends Controller
         ];
     }
 
-    private function composeTemplates(Request $request)
+    private function composeTemplateQuery(Request $request, bool $accommodation): Builder
     {
-        $accommodation = $request->routeIs('portal.accommodation.compose');
-        $templates = MessageTemplate::active()->availableTo($request->user())
+        return MessageTemplate::active()->availableTo($request->user())
             ->when($accommodation, fn ($query) => $query->forDepartment('accommodation'))
             ->when(! $accommodation, fn ($query) => $query->where(fn ($other) => $other
                 ->where('department', '!=', 'accommodation')->orWhereNull('department')
                 ->orWhereNull('key')->orWhereNotIn('key', ExaltEmailTemplates::KEYS)))
             ->whereJsonContains('channels', 'email')
-            ->whereNotNull('email_body')->where('email_body', '!=', '')
+            ->whereNotNull('email_body')->where('email_body', '!=', '');
+    }
+
+    private function composeTemplates(Request $request)
+    {
+        $accommodation = $this->isAccommodation($request);
+        $templates = $this->composeTemplateQuery($request, $accommodation)
             ->orderBy('name')
             ->get(['id', 'key', 'name', 'department', 'email_subject', 'email_body', 'design_json']);
 
@@ -102,8 +107,10 @@ class ComposeController extends Controller
     public function send(Request $request, CommunicationService $comms)
     {
         $accommodation = $this->isAccommodation($request);
+        $educationCompose = $request->routeIs('portal.education.compose.send') && $this->canCc($request);
 
         $data = $request->validate([
+            'template_id' => [$educationCompose ? 'nullable' : 'prohibited', 'integer'],
             'lead_ids' => [$accommodation ? 'prohibited' : 'nullable', 'array', 'max:50'],
             'lead_ids.*' => ['integer', 'exists:leads,id'],
             'contact_keys' => [$accommodation ? 'nullable' : 'prohibited', 'array', 'max:50'],
@@ -119,6 +126,11 @@ class ComposeController extends Controller
             'attachments' => ['nullable', 'array', 'max:10'],
             'attachments.*' => ['file', 'max:10240'],
         ]);
+
+        $template = isset($data['template_id']) ? $this->composeTemplateQuery($request, false)->find($data['template_id']) : null;
+        if (isset($data['template_id']) && ! $template) {
+            throw ValidationException::withMessages(['template_id' => 'This email template is no longer available. Start a new draft or select another template.']);
+        }
 
         $leadIds = $data['lead_ids'] ?? [];
         $emails = array_values(array_unique(array_map('strtolower', $data['emails'] ?? [])));
@@ -166,14 +178,14 @@ class ComposeController extends Controller
             $attachments[] = ['path' => $path, 'name' => $file->getClientOriginalName()];
         }
 
-        $count = 0;
+        $sent = collect();
 
         // Lead recipients — substitute {{variables}} against each lead.
         foreach ($leads as $lead) {
             if (empty($lead->email)) {
                 continue;
             }
-            $comms->sendComposedEmail(
+            $sent->push($comms->sendComposedEmail(
                 $lead->email,
                 $comms->render($lead, $subject),
                 $comms->render($lead, $body, [], true),
@@ -181,8 +193,8 @@ class ComposeController extends Controller
                 $rawHtml,
                 $lead->id,
                 cc: $ccFor($lead->email),
-            );
-            $count++;
+                brandingTemplate: $template,
+            ));
         }
 
         // Typed addresses — no lead context, so strip any {{variables}}.
@@ -197,9 +209,21 @@ class ComposeController extends Controller
             return back()->with('success', 'Email queued for '.$recipients->count().' recipient'.($recipients->count() === 1 ? '' : 's').'.');
         }
         foreach ($emails as $email) {
-            $comms->sendComposedEmail($email, $strip($subject), $strip($body), $attachments, $rawHtml, null,
-                cc: $ccFor($email), partnerId: $partner?->id);
-            $count++;
+            $sent->push($comms->sendComposedEmail($email, $strip($subject), $strip($body), $attachments, $rawHtml, null,
+                cc: $ccFor($email), partnerId: $partner?->id, brandingTemplate: $template));
+        }
+
+        $count = $sent->count();
+        if ($educationCompose) {
+            $failed = $sent->where('status', MessageLog::STATUS_FAILED)->count();
+            if ($count === $failed) {
+                return back()->withErrors(['error' => 'No email was submitted. Check the recipients and message history.']);
+            }
+            if ($failed) {
+                return back()->with('error', ($count - $failed)." submitted for delivery. {$failed} failed. Check the message history before retrying.");
+            }
+
+            return back()->with('success', "Email submitted for delivery to {$count} recipient".($count === 1 ? '' : 's').'.');
         }
 
         return back()->with('success', "Email sent to {$count} recipient".($count === 1 ? '' : 's').'.');
@@ -348,6 +372,10 @@ class ComposeController extends Controller
                 'subject' => $m->subject,
                 'body' => $m->body,
                 'status' => $m->status,
+                ...($request->routeIs('portal.education.compose') && $this->canCc($request) ? [
+                    'sent_at' => $m->sent_at?->toIso8601String(),
+                    'message_id' => $m->provider_message_id,
+                ] : []),
                 'sender' => $m->triggeredBy?->name,
                 'created_at' => optional($m->created_at)->toIso8601String(),
             ]);

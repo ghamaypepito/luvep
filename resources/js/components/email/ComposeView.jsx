@@ -30,6 +30,8 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
     const [cc, setCc] = useState("");
     const [exaltTemplate, setExaltTemplate] = useState(() => templates.find((template) => template.id === onboardingDraft?.template_id) ?? null);
     const [body, setBody] = useState("");
+    const educationCompose = basePath === "/portal/education/compose" && canCc;
+    const [templateId, setTemplateId] = useState(null);
     const [designJson, setDesignJson] = useState(null);
     const [attachments, setAttachments] = useState([]); // File[]
     const [query, setQuery] = useState("");
@@ -124,6 +126,7 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
         if (!template) return;
         if ((exaltTemplate || subject.trim() || body.trim()) && !window.confirm("Replace the current draft with this template?")) return;
         setExaltTemplate(template.exalt ? template : null);
+        setTemplateId(educationCompose ? template.id : null);
         setSubject(template.email_subject || "");
         setBody(template.email_body);
         setDesignJson(template.design_json);
@@ -133,6 +136,7 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
         setLeads([]); setEmails(partnerRecipient ? [partnerRecipient.email.toLowerCase()] : []); setSubject(""); setBody(""); setDesignJson(null);
         setAttachments([]); setQuery(""); setSuggestions([]);
         setCc("");
+        setTemplateId(null);
         setExaltTemplate(null);
         setContactPickerOpen(false);
         setSendErrors({});
@@ -175,6 +179,7 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
             cc.split(/[,;]/).map((address) => address.trim()).filter(Boolean)
                 .forEach((address) => fd.append("cc[]", address));
         }
+        if (educationCompose && templateId !== null) fd.append("template_id", templateId);
         fd.append("subject", subject);
         fd.append("body", body);
         attachments.forEach((f) => fd.append("attachments[]", f));
@@ -216,7 +221,7 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
                         <button key={m.id} type="button" onClick={() => setSelected(m)} className={`w-full text-left px-4 py-3 hover:bg-gray-50 ${selected?.id === m.id ? "bg-indigo-50/50" : ""}`}>
                             <div className="flex items-center justify-between gap-2">
                                 <span className="text-xs font-semibold text-gray-800 truncate">{m.to_name || m.to}</span>
-                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase ${statusTone(m.status)}`}>{m.status}</span>
+                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase ${statusTone(m.status)}`}>{educationCompose && m.status === "sent" ? "Mail server accepted" : m.status}</span>
                             </div>
                             <p className="text-[12px] text-gray-600 truncate mt-0.5">{m.subject || "(no subject)"}</p>
                             <p className="text-[10px] text-gray-400 mt-0.5">{dateLabel(m.sent_at || m.created_at)}</p>
@@ -243,6 +248,8 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
                                     <div><dt className="inline font-semibold">{selected.sent_at ? "Sent " : "Status "}</dt>
                                         <dd className="inline">{selected.sent_at ? `${dateLabel(selected.sent_at)} NZ time` : selected.status}</dd></div>
                                 </dl> : <p className="text-xs text-gray-500 truncate">To: {selected.to_name ? `${selected.to_name} · ` : ""}{selected.to} · {fmtDate(selected.created_at)}{selected.sender ? ` · by ${selected.sender}` : ""}</p>}
+                                {educationCompose && selected.sent_at && <p className="text-xs text-gray-500">Accepted by the mail server {fmtDate(selected.sent_at)}. Inbox delivery is tracked separately by the mail provider.</p>}
+                                {educationCompose && selected.message_id && <p className="break-all text-xs text-gray-500">Mail message ID: {selected.message_id}</p>}
                             </div>
                             <button type="button" onClick={() => setSelected(null)} className="p-1.5 rounded-lg text-gray-400 hover:bg-gray-100"><X size={18} /></button>
                         </div>
