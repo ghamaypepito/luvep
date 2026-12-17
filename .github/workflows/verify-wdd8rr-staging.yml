@@ -1,0 +1,39 @@
+name: Verify TKT-WDD8RR on staging
+
+on:
+  push:
+    branches: [codex/verify-wdd8rr-staging]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install browser runner
+        run: |
+          npm --prefix /tmp/qa-family-vif-browser install --no-save --package-lock=false @playwright/test@1.59.1
+          /tmp/qa-family-vif-browser/node_modules/.bin/playwright install --with-deps chromium
+          ln -s /tmp/qa-family-vif-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify staging using disposable accounts
+        run: node .github/staging-tests/wdd8rr.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TKT-WDD8RR-staging-screenshots
+          path: proof/*.png
+          if-no-files-found: warn
+          retention-days: 14
