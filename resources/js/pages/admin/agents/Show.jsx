@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import axios from "axios";
 import { Head, Link, router } from "@inertiajs/react";
 import {
     ArrowLeft, Mail, Phone, MapPin, Users, FileSignature, Download, Eye,
@@ -19,8 +20,8 @@ export default function AgentShow({
     convertedCount = 0,
     agreement = null,
     agreements = [],
-    agreementFieldGroups = [],
-    agreementDefaults = {},
+    agreementTemplates = {},
+    legacyAgreementTemplate = null,
     previewBase = "",
     commission = null,
     statusCounts = [],
@@ -242,8 +243,9 @@ export default function AgentShow({
             {modalOpen && (
                 <AgreementModal
                     agentId={agent.id}
-                    fieldGroups={agreementFieldGroups}
-                    defaults={agreementDefaults}
+                    templates={agreementTemplates}
+                    legacyTemplate={legacyAgreementTemplate}
+                    agreement={agreement}
                     previewBase={previewBase}
                     isRegenerate={!! agreement && ! agreement.is_draft}
                     draftId={agreement?.is_draft ? agreement.id : null}
@@ -380,36 +382,53 @@ function SignStatus({ label, signed, name, at, fmtDate }) {
 }
 
 // ── Generate / edit agreement modal ──────────────────────────────────
-function AgreementModal({ agentId, fieldGroups, defaults, previewBase, isRegenerate, draftId, expiresOn, onClose }) {
-    const [fields, setFields] = useState(() => ({ ...defaults }));
-    const [previewFields, setPreviewFields] = useState(() => ({ ...defaults }));
-    const [previewLoading, setPreviewLoading] = useState(true);
+function AgreementModal({ agentId, templates, legacyTemplate, agreement, previewBase, isRegenerate, draftId, expiresOn, onClose }) {
+    const initialTemplate = agreement?.template_key ?? (draftId ? "" : "affiliate-ph");
+    const [template, setTemplate] = useState(initialTemplate);
+    const [edits, setEdits] = useState(() => ({
+        [initialTemplate]: (agreement?.template_key || draftId) ? agreement.fields : null,
+    }));
+    const selected = template ? templates[template] : legacyTemplate;
+    const fields = edits[template] ?? selected.defaults;
+    const [preview, setPreview] = useState({ html: "", loading: true, error: false });
     const [submitting, setSubmitting] = useState(false);
+    const [submitError, setSubmitError] = useState("");
     const [expiry, setExpiry] = useState(expiresOn || "");
-    const timer = useRef(null);
 
-    const setField = (key, val) => setFields((f) => ({ ...f, [key]: val }));
+    const setField = (key, value) => setEdits((current) => ({
+        ...current,
+        [template]: { ...fields, [key]: value },
+    }));
 
-    // Debounce the preview so it refreshes ~half a second after typing stops.
+    // Keep personal and commercial fields out of preview URLs. Cancel stale
+    // requests so a slower response cannot replace the current template.
     useEffect(() => {
-        clearTimeout(timer.current);
-        timer.current = setTimeout(() => setPreviewFields({ ...fields }), 500);
-        return () => clearTimeout(timer.current);
-    }, [fields]);
-
-    const previewUrl = useMemo(() => {
-        const params = new URLSearchParams();
-        Object.entries(previewFields).forEach(([k, v]) => params.set(k, v ?? ""));
-        return `${previewBase}?${params.toString()}`;
-    }, [previewFields, previewBase]);
-
-    useEffect(() => { setPreviewLoading(true); }, [previewUrl]);
+        const controller = new AbortController();
+        setPreview({ html: "", loading: true, error: false });
+        const timer = setTimeout(async () => {
+            try {
+                const { data } = await axios.post(previewBase, { ...fields, template_key: template || null }, {
+                    signal: controller.signal,
+                    headers: { Accept: "text/html" },
+                });
+                if (!controller.signal.aborted) setPreview({ html: data, loading: false, error: false });
+            } catch {
+                if (!controller.signal.aborted) setPreview({ html: "", loading: false, error: true });
+            }
+        }, 350);
+        return () => {
+            clearTimeout(timer);
+            controller.abort();
+        };
+    }, [fields, previewBase, template]);
 
     const submit = (intent = "generate") => {
         setSubmitting(true);
-        router.post(`/admin/agents/${agentId}/agreement/generate`, { ...fields, intent, draft_id: draftId, expires_on: expiry || null }, {
+        setSubmitError("");
+        router.post(`/admin/agents/${agentId}/agreement/generate`, { ...fields, template_key: template || null, intent, draft_id: draftId, expires_on: expiry || null }, {
             preserveScroll: true,
             onSuccess: () => onClose(),
+            onError: (errors) => setSubmitError(Object.values(errors)[0] || "Could not save the agreement."),
             onFinish: () => setSubmitting(false),
         });
     };
@@ -432,8 +451,15 @@ function AgreementModal({ agentId, fieldGroups, defaults, previewBase, isRegener
 
                 <div className="flex-1 flex min-h-0">
                     {/* Fields */}
-                    <div className="w-[420px] border-r border-gray-100 overflow-y-auto p-5 space-y-5 shrink-0">
-                        {fieldGroups.map((group) => (
+                    <div className="w-[min(38%,420px)] border-r border-gray-100 overflow-y-auto p-5 space-y-5 shrink-0">
+                        <label className="block">
+                            <span className="block text-[11px] font-semibold text-gray-600 mb-1">Agreement template</span>
+                            <select value={template} onChange={(event) => setTemplate(event.target.value)} className="w-full px-3 py-2 text-sm border border-gray-200 rounded-lg">
+                                {draftId && !agreement.template_key && <option value="">{legacyTemplate.label}</option>}
+                                {Object.entries(templates).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
+                            </select>
+                        </label>
+                        {selected.fieldGroups.map((group) => (
                             <div key={group.group}>
                                 <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-gray-500 mb-2">{group.group}</p>
                                 <div className="space-y-2.5">
@@ -492,19 +518,18 @@ function AgreementModal({ agentId, fieldGroups, defaults, previewBase, isRegener
                         <div className="px-4 py-2.5 border-b border-gray-100 bg-white flex items-center gap-2 shrink-0">
                             <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-gray-500">Preview</span>
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-900 text-white text-[11px] font-semibold">
-                                <FileText size={11} /> Affiliate Partner Agreement
+                                <FileText size={11} /> {selected.label}
                             </span>
                         </div>
                         <div className="flex-1 relative min-h-0">
-                            <iframe
-                                key={previewUrl}
-                                src={previewUrl}
+                            {preview.html && <iframe
+                                srcDoc={preview.html}
                                 title="Agreement preview"
                                 sandbox="allow-same-origin"
-                                onLoad={() => setPreviewLoading(false)}
                                 className="absolute inset-0 w-full h-full bg-white"
-                            />
-                            {previewLoading && (
+                            />}
+                            {preview.error && <p role="alert" className="p-5 text-sm text-red-700">The preview could not load. Change a field or reopen the agreement to retry.</p>}
+                            {preview.loading && (
                                 <div className="absolute inset-0 flex items-center justify-center bg-white/85 backdrop-blur-sm z-10">
                                     <Loader size={22} className="animate-spin text-gray-500" />
                                 </div>
@@ -513,6 +538,7 @@ function AgreementModal({ agentId, fieldGroups, defaults, previewBase, isRegener
                     </div>
                 </div>
 
+                {submitError && <p role="alert" className="px-5 py-2 text-sm text-red-700">{submitError}</p>}
                 <div className="px-5 py-3 border-t border-gray-100 flex items-center justify-end gap-3 shrink-0 bg-white">
                     <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-semibold text-gray-600 hover:text-gray-900">Cancel</button>
                     <label className="mr-auto text-xs text-gray-600">Expiry date (optional)<input type="date" value={expiry} onChange={e => setExpiry(e.target.value)} className="ml-2 rounded border border-gray-200 p-1" /></label>

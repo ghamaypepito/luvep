@@ -53,6 +53,6 @@ export default function Progress({ application, verifyUrl, setupUrl, agreement, 
         </section>}
         {signing && <AgreementSignModal title={`Sign agreement · Version ${agreement.version}`} postUrl={agreement.sign_url} agreementId={agreement.id}
             requireTerms reviewUrl={agreement.document_url} extraFields={agreement.fields} extraInitial={agreement.initial}
-            extraTitle="Bank and contact details" onClose={() => setSigning(false)} />}
+            extraTitle={agreement.template_key ? "Contact details" : "Bank and contact details"} onClose={() => setSigning(false)} />}
     </ApplicationLayout>;
 }
