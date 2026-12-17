@@ -1143,7 +1143,7 @@ class LeadDocumentController extends Controller
 
     private function invoiceOptionsFromEngagement(array $overrides): array
     {
-        $o = [];
+        $o = ['include_zero_fee_items' => true];
         if (! empty($overrides['fee_tier'])) {
             $o['fee_tier'] = $overrides['fee_tier'];
         }
