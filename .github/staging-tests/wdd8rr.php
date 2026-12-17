@@ -26,6 +26,7 @@ if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseNa
 }
 
 $staffEmail = "wdd8rr-admin-{$run}@example.test";
+$visaCode = 'qa-wdd8rr-'.$run;
 $emails = [2 => "wdd8rr-two-{$run}@example.test", 3 => "wdd8rr-three-{$run}@example.test"];
 $members = [2 => ['Aster', 'Birch'], 3 => ['Cedar', 'Dahlia', 'Elm']];
 $countries = ['Aster' => 'Japan', 'Birch' => 'Canada', 'Cedar' => 'France', 'Dahlia' => 'Singapore', 'Elm' => 'Brazil'];
@@ -33,9 +34,12 @@ $countries = ['Aster' => 'Japan', 'Birch' => 'Canada', 'Cedar' => 'France', 'Dah
 try {
     switch (getenv('QA_MODE')) {
         case 'setup':
-            $result = DB::transaction(function () use ($staffEmail, $emails, $members, $countries, $origin) {
-                $visa = VisaType::where('name', 'General Visitor Visa')->first()
-                    ?? VisaType::where('category', 'Visitor')->firstOrFail();
+            $result = DB::transaction(function () use ($staffEmail, $emails, $members, $countries, $origin, $visaCode) {
+                $visa = VisaType::whereRaw('LOWER(category) = ?', ['visitor'])->where('name', 'like', 'General Visitor Visa%')->first()
+                    ?? VisaType::create([
+                        'code' => $visaCode, 'name' => 'General Visitor Visa (Staging QA '.$visaCode.')',
+                        'category' => 'Visitor', 'active' => false,
+                    ]);
                 $staffPassword = Str::random(48);
                 User::withoutEvents(fn () => User::create([
                     'name' => 'Family Assessment Staging QA', 'email' => $staffEmail, 'password' => $staffPassword,
@@ -111,6 +115,7 @@ try {
             User::whereIn('email', [$staffEmail, ...array_values($emails)])
                 ->update(['is_active' => false, 'remember_token' => null, 'password' => bcrypt(Str::random(48))]);
             Lead::whereIn('id', $ids)->delete();
+            VisaType::where('code', $visaCode)->delete();
             $result = [];
             break;
 
