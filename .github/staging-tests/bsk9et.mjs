@@ -64,6 +64,7 @@ try {
         await expect(page.getByPlaceholder('Subject', { exact: true })).toHaveValue(setup.subject);
         await page.screenshot({
             path: 'proof/compose-' + variant + '.png',
+            maskColor: '#eef1f3',
             mask: [page.locator('aside button').filter({ hasNotText: /^New$/ }).filter({ has: page.locator('p') })],
         });
 
