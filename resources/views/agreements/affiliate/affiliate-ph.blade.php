@@ -99,6 +99,6 @@
     </tbody>
 </table>
 <p>Notes:</p>
-<p>The New Zealand commission rate is determined by the total number of students referred and enrolled within the same calendar year. If the Affiliate Partner refers six (6) or more students in a calendar year, the rate of PhP 20,000.00 applies to each qualifying student referred in that year.</p>
+<p>The New Zealand commission rate is determined by the total number of students referred and enrolled within the same calendar year. If the Affiliate Partner refers six (6) or more students in a calendar year, the rate of [[nz_6plus_amount]] applies to each qualifying student referred in that year.</p>
 <p>Commission for Australia students is negotiable and shall be agreed between the Parties in writing on a case-by-case basis before the referral is processed.</p>
 <p>Commission becomes due only once the referred student has commenced their course in the country of their choice.</p>
