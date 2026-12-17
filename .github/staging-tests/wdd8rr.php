@@ -85,10 +85,14 @@ try {
                 }
                 $intake = Assessment::findOrFail($lead->assessment_id)->intakeable;
                 $document = $documents->sole();
-                if ($intake->current_country !== $countries[$lead->first_name] || $intake->first_name !== $lead->first_name ||
-                    $intake->status !== 'Submitted' || $document->original_name !== "{$lead->first_name} QA Family VIF.pdf" ||
-                    ! str_starts_with(Storage::disk('local')->get($document->file_path), '%PDF')) {
-                    throw new RuntimeException('A staged case has the wrong VIF.');
+                if ($intake->current_country !== $countries[$lead->first_name] || $intake->first_name !== $lead->first_name) {
+                    throw new RuntimeException('A staged assessment has the wrong applicant or answer.');
+                }
+                if (strcasecmp((string) $intake->status, 'submitted') !== 0) {
+                    throw new RuntimeException('A staged assessment is not marked submitted.');
+                }
+                if ($document->original_name !== "{$lead->first_name} QA Family VIF.pdf" || $document->mime !== 'application/pdf') {
+                    throw new RuntimeException('A staged case has the wrong VIF file metadata.');
                 }
             }
             $result = ['verified' => true];

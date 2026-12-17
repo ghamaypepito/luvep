@@ -101,6 +101,11 @@ try {
                 await expect(staff.getByText(other.name + ' VIF.pdf', { exact: true })).toHaveCount(0);
             }
             await staff.screenshot({ path: 'proof/family-' + group.size + '-staff-' + member.name.split(' ')[0].toLowerCase() + '.png' });
+            await staff.getByTitle('View & comment').click();
+            const frame = staff.locator('iframe[title="' + member.name + ' VIF.pdf"]');
+            const pdf = await staff.request.get(new URL(await frame.getAttribute('src'), origin).href);
+            assert.equal(pdf.status(), 200);
+            assert.equal((await pdf.body()).subarray(0, 4).toString(), '%PDF');
         }
         console.log('PASS: family of ' + group.size + ' approved and submitted all case-specific VIFs. Unapproved case denied.');
         await client.close();
