@@ -33,6 +33,7 @@ export default function PortalInvitations({ invitations = [] }) {
     // Flash from generateCredentials() / resetPassword() — surfaced ONCE
     // via modal; the plain password is never recoverable after this render.
     const [credsModal, setCredsModal] = useState(null);
+    const [familyApproval, setFamilyApproval] = useState(null);
     useEffect(() => {
         if (flash?.generated_credentials) {
             setCredsModal(flash.generated_credentials);
@@ -66,9 +67,10 @@ export default function PortalInvitations({ invitations = [] }) {
         }, { all: 0, lead: 0, student: 0, case: 0 });
     }, [invitations]);
 
-    const post = (url, leadId) => {
+    const post = (url, leadId, data = {}) => {
         setSavingId(leadId);
-        router.post(url, {}, {
+        router.post(url, data, {
+            onSuccess: () => setFamilyApproval(null),
             preserveScroll: true,
             // Surface the server's specific reason (e.g. email collision, already
             // active) instead of silently doing nothing when the action is
@@ -209,6 +211,11 @@ export default function PortalInvitations({ invitations = [] }) {
                 </div>
             </div>
 
+            {familyApproval && (
+                <FamilyApproval {...familyApproval} saving={savingId === familyApproval.inv.id}
+                    onClose={() => setFamilyApproval(null)} onSave={(ids) => post(familyApproval.url, familyApproval.inv.id, { family_case_ids: ids })} />
+            )}
+
             {credsModal && (
                 <CredentialsModal
                     credentials={credsModal}
@@ -283,7 +290,7 @@ export default function PortalInvitations({ invitations = [] }) {
                                         </td>
                                         <td className="px-6 py-4 text-right">
                                             <div className="inline-flex justify-end">
-                                                <RowMenu items={rowActions(inv, post)} />
+                                                <RowMenu items={rowActions(inv, post, invitations, setFamilyApproval)} />
                                             </div>
                                         </td>
                                     </tr>
@@ -301,20 +308,32 @@ export default function PortalInvitations({ invitations = [] }) {
 // Builds the kebab-menu items for one invitation row. Same behaviour as the
 // old inline buttons (confirm dialogs included) — just collapsed into the
 // 3-dots menu. `post` is the page's inertia POST helper.
-function rowActions(inv, post) {
+function rowActions(inv, post, invitations, openFamilyApproval) {
     const url = (path) => `/admin/leads/${inv.id}/portal-invitation/${path}`;
     const items = [];
+    const email = inv.email?.trim().toLowerCase();
+    const matches = inv.type === 'case' && email ? invitations.filter(other => other.id !== inv.id && other.type === 'case'
+        && other.status === 'pending' && !other.has_account && other.email?.trim().toLowerCase() === email) : [];
 
     // Generate credentials — only for a pending request (no account yet).
     if (inv.status === "pending") {
         items.push({
             key: "generate", label: "Generate credentials", icon: KeyRound,
             onClick: () => {
+                if (matches.length) {
+                    openFamilyApproval({ inv, candidates: matches, url: url('generate-credentials'), generate: true });
+                    return;
+                }
                 if (confirm(`Generate login credentials for ${inv.name} and email them to ${inv.email}? The email includes their password and how to reset it. The password is also shown here once.`)) {
                     post(url("generate-credentials"), inv.id);
                 }
             },
         });
+    }
+
+    if (inv.has_active_account && inv.status === 'accepted' && matches.length) {
+        items.push({ key: 'family', label: 'Add family assessments', icon: KeyRound,
+            onClick: () => openFamilyApproval({ inv, candidates: matches, url: url('family-cases') }) });
     }
 
     // Reset password — available for ANY account that exists, whatever its
@@ -344,11 +363,14 @@ function rowActions(inv, post) {
             onClick: () => post(url("reject"), inv.id),
         });
     }
-    if ((inv.status === "sent" || inv.status === "accepted") && inv.has_account) {
+    if ((inv.status === "sent" || inv.status === "accepted") && (inv.has_account || inv.shared_assessment_access)) {
         items.push({
             key: "revoke", label: "Revoke access", icon: ShieldOff, danger: true,
             onClick: () => {
-                if (confirm(`Revoke portal access for ${inv.name}? They won't be able to log in.`)) {
+                const message = inv.shared_assessment_access
+                    ? `Remove ${inv.name}'s assessment from the shared family login?`
+                    : `Revoke portal access for ${inv.name}? Their login and shared family assessments will be disabled.`;
+                if (confirm(message)) {
                     post(url("revoke"), inv.id);
                 }
             },
@@ -361,6 +383,35 @@ function rowActions(inv, post) {
 // ── Kebab (3-dots) row menu ──────────────────────────────────────────────
 // Portalled to <body> so it's never clipped by the table's overflow. Mirrors
 // the RowMenu used across the sales/education/immigration portal tables.
+function FamilyApproval({ inv, candidates, generate, saving, onClose, onSave }) {
+    const [selected, setSelected] = useState([]);
+    return (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4">
+            <section role="dialog" aria-modal="true" aria-labelledby="family-approval-title" className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl">
+                <h2 id="family-approval-title" className="font-bold text-gray-900">{generate ? "Generate family portal access" : "Add family assessments"}</h2>
+                <p className="mt-2 text-sm text-gray-700">Select the confirmed family cases to add to {inv.name}’s login. These cases have pending access requests and share the same email address.</p>
+                <fieldset className="mt-4 max-h-60 overflow-auto rounded-lg border border-gray-200">
+                    <legend className="px-2 text-sm font-semibold">Family cases</legend>
+                    {candidates.map(item => (
+                        <label key={item.id} className="flex items-center gap-3 p-3 text-sm">
+                            <input type="checkbox" checked={selected.includes(item.id)} disabled={saving}
+                                onChange={event => setSelected(current => event.target.checked ? [...current, item.id] : current.filter(id => id !== item.id))} />
+                            <span>{item.name} · {item.lead_id}</span>
+                        </label>
+                    ))}
+                </fieldset>
+                <div className="mt-5 flex justify-end gap-3">
+                    <button type="button" disabled={saving} onClick={onClose} className="px-3 py-2 text-sm">Cancel</button>
+                    <button type="button" disabled={saving || (!generate && !selected.length)} onClick={() => onSave(selected)}
+                        className="rounded-lg bg-gray-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                        {generate ? "Generate credentials" : "Approve family assessments"}
+                    </button>
+                </div>
+            </section>
+        </div>
+    );
+}
+
 function RowMenu({ items = [] }) {
     const [open, setOpen] = useState(false);
     const [coords, setCoords] = useState({ top: 0, left: 0, openUp: false });
