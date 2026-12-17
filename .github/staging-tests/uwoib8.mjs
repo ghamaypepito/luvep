@@ -8,10 +8,12 @@ const run = process.env.QA_RUN;
 assert.match(run, /^\d+-\d+$/);
 const origin = 'https://staging.epathways.co.nz';
 const source = readFileSync('.github/staging-tests/uwoib8.php');
-const hash = createHash('sha256').update(readFileSync('app/Services/AgentAgreementService.php')).digest('hex');
+const hash = file => createHash('sha256').update(readFileSync(file)).digest('hex');
+const serviceHash = hash('app/Services/AgentAgreementService.php');
+const viewHash = hash('resources/views/agreements/affiliate-agreement.blade.php');
 
 function fixture(mode) {
-    const command = 'cd /var/www/epathways-staging && QA_MODE=' + mode + ' QA_RUN=' + run + ' QA_HASH=' + hash + ' php';
+    const command = 'cd /var/www/epathways-staging && QA_MODE=' + mode + ' QA_RUN=' + run + ' QA_HASH=' + serviceHash + ' QA_VIEW_HASH=' + viewHash + ' php';
     for (let retry = 0; ; retry++) {
         try {
             return JSON.parse(execFileSync('ssh', [
@@ -37,7 +39,7 @@ try {
     assert.equal(account.origin, origin);
     mkdirSync('proof', { recursive: true });
     browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1512, height: 1260 } });
+    const page = await browser.newPage({ viewport: { width: 1512, height: 1440 } });
     await page.goto(origin + '/login');
     await page.getByLabel('Your Email').fill(account.email);
     await page.locator('input[type=password]').fill(account.password);
@@ -99,6 +101,8 @@ try {
         assert.ok(pdfText.includes(option.label) && pdfText.includes(india ? 'NZD 1,700' : 'PhP 11,000'));
         assert.ok(pdfText.includes('20 January 2027') && pdfText.includes('Example Affiliate Partner'));
         const pages = execFileSync('pdfinfo', ['-'], { input: bytes, encoding: 'utf8' }).match(/^Pages:\s+(\d+)/m)?.[1];
+        if (option.key.startsWith('interim-')) assert.equal(pages, '1');
+        if (option.key === 'affiliate-ph') assert.equal(pdfText.split('PhP 21,000').length - 1, 2);
         console.log(option.label + ': selector, saved draft and generated PDF passed (' + pages + ' pages).');
     }
     step = 'four retained versions';

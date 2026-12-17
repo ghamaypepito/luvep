@@ -17,7 +17,8 @@ $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 $run = getenv('QA_RUN');
 $origin = 'https://staging.epathways.co.nz';
 if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_staging'
-    || ! preg_match('/^\d+-\d+$/D', $run ?: '') || ! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Services/AgentAgreementService.php'))) {
+    || ! preg_match('/^\d+-\d+$/D', $run ?: '') || ! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Services/AgentAgreementService.php'))
+    || ! hash_equals((string) getenv('QA_VIEW_HASH'), hash_file('sha256', 'resources/views/agreements/affiliate-agreement.blade.php'))) {
     fwrite(STDERR, "Unexpected staging database or code revision.\n");
     exit(1);
 }
