@@ -15,11 +15,29 @@ const STATUS_CHIP = {
 const ROW_ICON = {
     sent: <CheckCircle2 size={14} className="text-emerald-500" />,
     queued: <Clock size={14} className="text-blue-500" />,
+    deferred: <Clock size={14} className="text-amber-500" />,
+    delivered: <CheckCircle2 size={14} className="text-emerald-500" />,
+    blocked: <XCircle size={14} className="text-rose-500" />,
+    bounced: <XCircle size={14} className="text-rose-500" />,
     failed: <XCircle size={14} className="text-rose-500" />,
 };
 
 export default function CampaignDetail({ campaign, recipients = [], basePath = "/portal/sales/bulk-email", channel = "email" }) {
     const isSms = channel === "sms";
+    const status = !isSms && campaign.status === "sent"
+        ? campaign.queued > 0 ? "Processing" : "Dispatch complete"
+        : campaign.status;
+    const summary = [
+        { label: "Recipients", value: campaign.total },
+        { label: isSms ? "Sent" : "Accepted by mail relay", value: campaign.sent },
+        ...(!isSms ? [
+            { label: "Queued", value: campaign.queued },
+            { label: "Delivered to mail server", value: campaign.delivered },
+            { label: "Deferred", value: campaign.deferred },
+        ] : []),
+        { label: "Failed", value: campaign.failed },
+        ...(campaign.skipped > 0 ? [{ label: "Skipped", value: campaign.skipped }] : []),
+    ];
     return (
         <div className="space-y-6 max-w-4xl mx-auto pb-12">
             <Head title={`${campaign.name} — Campaign`} />
@@ -33,16 +51,12 @@ export default function CampaignDetail({ campaign, recipients = [], basePath = "
                     <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">{isSms ? <Smartphone className="w-6 h-6 text-gray-700" /> : <Mail className="w-6 h-6 text-gray-700" />} {campaign.name}</h1>
                     <p className="text-sm text-gray-500 mt-1">by {campaign.created_by || "—"} · {fmt(campaign.created_at)}</p>
                 </div>
-                <span className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold capitalize ${STATUS_CHIP[campaign.status] || "bg-gray-100 text-gray-500"}`}>{campaign.status}</span>
+                <span className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-semibold capitalize ${STATUS_CHIP[campaign.status] || "bg-gray-100 text-gray-500"}`}>{status}</span>
             </header>
 
-            <div className={campaign.skipped > 0 ? "grid grid-cols-2 gap-3 sm:grid-cols-4" : "grid grid-cols-3 gap-3"}>
-                {[
-                    { label: "Recipients", value: campaign.total },
-                    { label: "Sent", value: campaign.sent },
-                    { label: "Failed", value: campaign.failed },
-                    ...(campaign.skipped > 0 ? [{ label: "Skipped", value: campaign.skipped }] : []),
-                ].map((s) => (
+            {!isSms && <p className="text-sm text-gray-600">Delivery statuses update as the email provider reports events. A message accepted by the relay may still be waiting for delivery.</p>}
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {summary.map((s) => (
                     <div key={s.label} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
                         <p className="text-xs font-semibold uppercase tracking-wider text-gray-400">{s.label}</p>
                         <p className="text-2xl font-bold text-gray-900 mt-1">{s.value}</p>
@@ -85,7 +99,7 @@ export default function CampaignDetail({ campaign, recipients = [], basePath = "
                                     <td className="px-5 py-2.5 text-sm text-gray-500">{r.email}</td>
                                     <td className="px-5 py-2.5">
                                         <span className="inline-flex items-center gap-1.5 text-xs font-medium capitalize" title={r.error || ""}>
-                                            {ROW_ICON[r.status] || <Clock size={14} className="text-gray-400" />} {r.status}
+                                            {ROW_ICON[r.status] || <Clock size={14} className="text-gray-400" />} {!isSms && r.status === "sent" ? "Accepted by mail relay" : r.status}
                                         </span>
                                         {r.status === "skipped" && r.error && <p className="mt-1 text-xs text-gray-500">{r.error}</p>}
                                     </td>

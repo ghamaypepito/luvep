@@ -55,6 +55,21 @@ class TemplatedMessage extends Mailable implements ShouldQueue
         public ?string $replyToName = null,
     ) {}
 
+    public function failed(\Throwable $error): void
+    {
+        if ($this->logId === null) {
+            return;
+        }
+
+        // Only campaign mail is covered here. Keep other mail workflows unchanged.
+        \App\Models\MessageLog::query()->whereKey($this->logId)->whereNotNull('campaign_id')
+            ->where('status', \App\Models\MessageLog::STATUS_QUEUED)->update([
+                'status' => \App\Models\MessageLog::STATUS_FAILED,
+                'error_message' => 'The mail queue exhausted its attempts. Check the worker or provider before retrying.',
+                'failed_at' => now(),
+            ]);
+    }
+
     public function envelope(): Envelope
     {
         // Reply-To precedence: the template's own address first, then the

@@ -49,6 +49,7 @@ class BulkEmailController extends Controller
             'campaigns' => EmailCampaign::forDepartmentList($department)
                 ->where('channel', $channel)
                 ->with('creator:id,name')
+                ->withRecipientOutcomes()
                 ->latest()->get()->map(fn (EmailCampaign $c) => $this->campaignRow($c)),
         ]);
     }
@@ -173,7 +174,7 @@ class BulkEmailController extends Controller
     public function show(Request $request, $id)
     {
         $department = $this->department($request);
-        $campaign = EmailCampaign::with('creator:id,name')->findOrFail($id);
+        $campaign = EmailCampaign::with('creator:id,name')->withRecipientOutcomes()->findOrFail($id);
         $this->authorizeCampaign($department, $campaign);
 
         return inertia($this->page($request, 'show'), [
@@ -332,14 +333,27 @@ class BulkEmailController extends Controller
 
     private function campaignRow(EmailCampaign $c): array
     {
+        $email = $c->channel === EmailCampaign::CHANNEL_EMAIL;
+        $accepted = (int) $c->accepted_recipients;
+        $delivered = (int) $c->delivered_recipients;
+        $deferred = (int) $c->deferred_recipients;
+        $failed = $email ? (int) $c->failed_recipients : $c->failed_count;
+        $skipped = $email ? (int) $c->skipped_recipients : $c->skipped_count;
+        $queued = $email && ! in_array($c->status, [EmailCampaign::STATUS_SCHEDULED, EmailCampaign::STATUS_CANCELED, EmailCampaign::STATUS_DRAFT], true)
+            ? max(0, $c->total_recipients - $accepted - $delivered - $deferred - $failed - $skipped)
+            : 0;
+
         return [
             'id' => $c->id,
             'name' => $c->name,
             'status' => $c->status,
             'total' => $c->total_recipients,
-            'sent' => $c->sent_count,
-            'failed' => $c->failed_count,
-            'skipped' => $c->skipped_count,
+            'sent' => $email ? $accepted : $c->sent_count,
+            'delivered' => $delivered,
+            'deferred' => $deferred,
+            'queued' => $queued,
+            'failed' => $failed,
+            'skipped' => $skipped,
             'scheduled_at' => optional($c->scheduled_at)?->toIso8601String(),
             'completed_at' => optional($c->completed_at)?->toIso8601String(),
             'created_at' => optional($c->created_at)?->toIso8601String(),
