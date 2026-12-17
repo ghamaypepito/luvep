@@ -21,8 +21,8 @@ try {
     $api = Http::withHeaders(['api-key'=>$key])->acceptJson()->baseUrl('https://api.brevo.com/v3')->timeout(20);
     $plan = $api->get('/account');
     echo json_encode(['account_http'=>$plan->status(),'plans'=>collect($plan->json('plan')??[])->pluck('type')->all()])."\n";
-    $days = ['startDate'=>'2026-12-17','endDate'=>'2026-12-18'];
-    $events = $api->get('/smtp/statistics/events',$days+['limit'=>5000]);
+    $days = ['days'=>2];
+    $events = $api->get('/smtp/statistics/events',$days+['limit'=>1000]);
     $matching = collect($events->json('events')??[])->filter(fn($e)=>$ids->has(trim($e['messageId']??'','<>')));
     foreach ($logs->filter(fn($row)=>in_array(strtolower($row->recipient_address),['xyrken@gmail.com','kent.andrey.aguhob16@gmail.com'])) as $test) {
         $sub = $api->get('/smtp/statistics/events',$days+['email'=>$test->recipient_address,'limit'=>80]);
