@@ -68,6 +68,7 @@ class HandleInertiaRequests extends Middleware
                 )),
                 // Only super admins reach Module Management.
                 'can_manage_modules' => $request->user()?->isSuperAdmin() ?? false,
+                'can_manage_affiliates' => $request->user()?->canManageAffiliates() ?? false,
                 // Department portals this user can switch between (their role +
                 // any granted in Module Management). Only populated when there is
                 // more than one, so the topbar switcher shows only when useful.

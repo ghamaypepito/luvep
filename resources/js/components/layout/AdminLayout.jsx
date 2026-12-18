@@ -88,46 +88,58 @@ const ADMIN_NAV = [
             { name: "Client Portal", href: "/portal/lead/dashboard", icon: <User size={16} /> },
         ],
     },
-    {
-        name: "Email",
-        icon: <Mail size={20} />,
-        children: [
-            { name: "Templates", href: "/admin/message-templates", icon: <PenLine size={16} /> },
-            { name: "Automation", href: "/admin/email-automation", icon: <Send size={16} /> },
-            { name: "Compose", href: "/admin/email/compose", icon: <Send size={16} /> },
-            { name: "Bulk Mail", href: "/admin/email/bulk", icon: <Megaphone size={16} /> },
-            { name: "SMS", href: "/admin/email/sms", icon: <Smartphone size={16} /> },
-            { name: "Replies", href: "/admin/email/replies", icon: <MessageSquare size={16} /> },
-        ],
-    },
+
     // Restricted module — hidden unless granted (default super-admin-only).
     { name: "Affiliate Partners", href: "/admin/agents", icon: <UserCheck size={20} />, module: "agents" },
-    { name: "Events", href: "/admin/events", icon: <CalendarIcon size={20} /> },
-    { name: "Bookings", href: "/admin/booking", icon: <BookOpen size={20} /> },
-    { name: "Availability", href: "/admin/availability", icon: <Clock size={20} /> },
     {
-        name: "Social",
-        icon: <Radio size={20} />,
+        name: "Marketing",
+        icon: <Megaphone size={20} />,
         children: [
-            { name: "Compose",     href: "/social/compose",     icon: <PenLine size={16} /> },
-            { name: "Content Calendar", href: "/admin/content-calendar", icon: <CalendarIcon size={16} /> },
-            { name: "Scheduled",   href: "/social/scheduled",   icon: <CalendarDays size={16} /> },
-            { name: "Inbox",       href: "/social/inbox",       icon: <Inbox size={16} /> },
-            { name: "Ads",         href: "/social/ads",         icon: <Megaphone size={16} /> },
-            { name: "Performance", href: "/social/performance", icon: <BarChart3 size={16} /> },
-            { name: "Accounts",    href: "/social/accounts",    icon: <Users size={16} /> },
+            {
+                name: "Social",
+                icon: <Radio size={20} />,
+                children: [
+                    { name: "Compose",     href: "/social/compose",     icon: <PenLine size={16} /> },
+                    { name: "Content Calendar", href: "/admin/content-calendar", icon: <CalendarIcon size={16} /> },
+                    { name: "Scheduled",   href: "/social/scheduled",   icon: <CalendarDays size={16} /> },
+                    { name: "Inbox",       href: "/social/inbox",       icon: <Inbox size={16} /> },
+                    { name: "Ads",         href: "/social/ads",         icon: <Megaphone size={16} /> },
+                    { name: "Performance", href: "/social/performance", icon: <BarChart3 size={16} /> },
+                    { name: "Accounts",    href: "/social/accounts",    icon: <Users size={16} /> },
+                ],
+            },
+            { name: "User Reviews", href: "/admin/user-reviews", icon: <Star size={20} /> },
+            { name: "Video Testimonials", href: "/admin/video-testimonials", icon: <Video size={20} /> },
+            { name: "Promotions", href: "/admin/promos", icon: <Tag size={20} /> },
+            { name: "Facebook Live", href: "/admin/facebook-live", icon: <Video size={20} /> },
+            { name: "Events", href: "/admin/events", icon: <CalendarIcon size={20} /> },
+            {
+                name: "Email",
+                icon: <Mail size={20} />,
+                children: [
+                    { name: "Templates", href: "/admin/message-templates", icon: <PenLine size={16} /> },
+                    { name: "Automation", href: "/admin/email-automation", icon: <Send size={16} /> },
+                    { name: "Compose", href: "/admin/email/compose", icon: <Send size={16} /> },
+                    { name: "Bulk Mail", href: "/admin/email/bulk", icon: <Megaphone size={16} /> },
+                    { name: "SMS", href: "/admin/email/sms", icon: <Smartphone size={16} /> },
+                    { name: "Replies", href: "/admin/email/replies", icon: <MessageSquare size={16} /> },
+                ],
+            },
         ],
     },
-    // Single User Reviews page — tabs between Immigration and Education
-    // inside the page so staff doesn't have to bounce between sidebar links.
-    { name: "User Reviews", href: "/admin/user-reviews", icon: <Star size={20} /> },
-    { name: "Video Testimonials", href: "/admin/video-testimonials", icon: <Video size={20} /> },
-    { name: "Promotions", href: "/admin/promos", icon: <Tag size={20} /> },
-    { name: "Facebook Live", href: "/admin/facebook-live", icon: <Video size={20} /> },
+    { name: "Bookings", href: "/admin/booking", icon: <BookOpen size={20} /> },
+    { name: "Availability", href: "/admin/availability", icon: <Clock size={20} /> },
+
     { name: "Visa Approved", href: "/admin/visa-approvals", icon: <Award size={20} /> },
     { name: "Daily Time Record", href: "/admin/dtr", icon: <Clock size={20} /> },
-    { name: "All Tasks", href: "/admin/tasks", icon: <CheckSquare size={20} /> },
-    { name: "My Task Calendar", href: "/admin/my-task-calendar", icon: <CalendarDays size={20} /> },
+    {
+        name: "Task Manager",
+        icon: <CheckSquare size={20} />,
+        children: [
+            { name: "All Tasks", href: "/admin/tasks", icon: <CheckSquare size={16} /> },
+            { name: "My Task Calendar", href: "/admin/my-task-calendar", icon: <CalendarDays size={16} /> },
+        ],
+    },
 ];
 
 export default function AdminLayout({ children }) {

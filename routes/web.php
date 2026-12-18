@@ -676,20 +676,20 @@ Route::middleware(['auth'])->group(function () {
             ->name('admin.module-management.portals');
     });
 
-    // Only Admin and Super Admin manage partners, irrespective of staff portal grants.
-    Route::middleware(['portal:admin', 'can:administer-accounts', 'module:agents'])->group(function () {
+    // Explicit affiliate grants open this workspace without granting the Admin area.
+    Route::middleware(['can:manage-affiliates', 'module:agents'])->group(function () {
         Route::get('/admin/agents', [\App\Http\Controllers\Admin\AgentModuleController::class, 'index'])
             ->name('admin.agents.index');
         Route::get('/admin/agents/agreements', [\App\Http\Controllers\Admin\AgentModuleController::class, 'agreements'])
             ->name('admin.agents.agreements');
-        Route::controller(\App\Http\Controllers\Admin\AffiliateApplicationController::class)->prefix('/admin/agents/applications')->name('admin.agents.applications.')->group(function () {
+        Route::controller(\App\Http\Controllers\Admin\AffiliateApplicationController::class)->middleware('can:administer-accounts')->prefix('/admin/agents/applications')->name('admin.agents.applications.')->group(function () {
             Route::get('/', 'index')->name('index');
             Route::get('/{application}', 'show')->name('show');
             Route::post('/{application}/approve', 'approve')->name('approve');
             Route::post('/{application}/decline', 'decline')->name('decline');
         });
         Route::post('/admin/agents/{agent}/lifecycle', [\App\Http\Controllers\Admin\AgentModuleController::class, 'lifecycle'])
-            ->withTrashed()->name('admin.agents.lifecycle');
+            ->middleware('can:administer-accounts')->withTrashed()->name('admin.agents.lifecycle');
         Route::post('/admin/agents/{agent}/agreement/send', [\App\Http\Controllers\Admin\AgentModuleController::class, 'sendAgreement'])
             ->name('admin.agents.agreement.send');
         Route::get('/admin/agents/{agent}', [\App\Http\Controllers\Admin\AgentModuleController::class, 'show'])
@@ -880,7 +880,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/admin/tasks/workspace', [App\Http\Controllers\AdminWorkspaceController::class, 'show']);
         Route::post('/admin/tasks/workspace', [App\Http\Controllers\AdminWorkspaceController::class, 'save']);
         Route::post('/admin/tasks/layout', [App\Http\Controllers\AdminWorkspaceController::class, 'layout']);
-        Route::match(['get','post'],'/admin/tasks/workspace/{task}/files', [App\Http\Controllers\AdminWorkspaceController::class, 'files'])->whereNumber('task');
+        Route::match(['get', 'post'], '/admin/tasks/workspace/{task}/files', [App\Http\Controllers\AdminWorkspaceController::class, 'files'])->whereNumber('task');
         Route::get('/admin/my-task-calendar', [App\Http\Controllers\Admin\PersonalCalendarController::class, 'index'])->name('admin.personal-calendar.index');
         Route::post('/admin/my-task-calendar', [App\Http\Controllers\Admin\PersonalCalendarController::class, 'store'])->name('admin.personal-calendar.store');
         Route::patch('/admin/my-task-calendar/{id}', [App\Http\Controllers\Admin\PersonalCalendarController::class, 'update'])->whereNumber('id')->name('admin.personal-calendar.update');

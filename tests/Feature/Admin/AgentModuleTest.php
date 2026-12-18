@@ -19,12 +19,34 @@ class AgentModuleTest extends TestCase
             ->assertOk();
     }
 
-    public function test_admin_has_default_access_and_staff_grants_do_not_allow_affiliate_management(): void
+    public function test_admin_and_explicitly_granted_staff_can_open_affiliates_without_admin_account_access(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'admin']))
             ->get('/admin/agents')->assertOk();
-        $this->actingAs(User::factory()->create(['role' => 'sales', 'module_permissions' => ['agents'], 'portal_access' => ['admin']]))
-            ->get('/admin/agents')->assertForbidden();
+        $staff = User::factory()->create(['role' => 'accommodation', 'module_permissions' => ['agents']]);
+        $this->actingAs($staff)->get('/admin/agents')->assertOk();
+        $this->get('/admin/agents/agreements')->assertOk();
+        $this->get('/portal/accommodation/dashboard')->assertOk();
+        foreach (['/admin/users', '/admin/module-management', '/admin/dashboard', '/portal/education/dashboard', '/admin/agents/applications'] as $url) {
+            $this->get($url)->assertForbidden();
+        }
+        $partner = User::factory()->create(['role' => 'agent']);
+        $this->get('/admin/agents/'.$partner->id)->assertOk()->assertInertia(fn ($page) => $page
+            ->where('agent.account_actions', [])->where('agent.lifecycle_url', null));
+        $this->post('/admin/agents/'.$partner->id.'/lifecycle', ['action' => 'disable', 'expected' => 'active'])->assertForbidden();
+        $this->assertSame('accommodation', $staff->fresh()->role);
+    }
+
+    public function test_affiliate_workspace_requires_an_active_internal_user_and_an_explicit_grant(): void
+    {
+        foreach (['accommodation', 'education', 'sales'] as $role) {
+            $this->actingAs(User::factory()->create(['role' => $role]))->get('/admin/agents')->assertForbidden();
+        }
+        foreach (['agent', 'sub_agent', 'lead', 'employer'] as $role) {
+            $this->actingAs(User::factory()->create(['role' => $role, 'module_permissions' => ['agents']]))->get('/admin/agents')->assertForbidden();
+        }
+        $this->actingAs(User::factory()->create(['role' => 'education', 'is_active' => false, 'module_permissions' => ['agents']]))
+            ->get('/admin/agents')->assertRedirect('/login');
     }
 
     public function test_granted_admin_can_view_agents(): void
