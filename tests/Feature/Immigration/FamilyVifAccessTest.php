@@ -129,8 +129,28 @@ class FamilyVifAccessTest extends TestCase
         $this->post("/admin/leads/{$member->id}/portal-invitation/reset-password")->assertSessionHasErrors('error');
 
         $this->actingAs($login)->get('/portal/lead/forms')->assertInertia(fn ($page) => $page->has('cards', 4));
-        $member->update(['email' => 'new-address@example.test']);
+        $member->refresh()->update(['email' => 'new-address@example.test']);
+        $this->assertNull($member->fresh()->family_assessment_user_id);
         $this->get('/portal/lead/forms')->assertInertia(fn ($page) => $page->has('cards', 3));
+        $member->update(['email' => $primary->email]);
+        $this->get('/portal/lead/forms')->assertInertia(fn ($page) => $page->has('cards', 3));
+
+        // Reproduce an existing case whose email changed before this fix.
+        Lead::whereKey($member->id)->update([
+            'email' => 'new-address@example.test', 'family_assessment_user_id' => $login->id, 'portal_invitation_status' => 'accepted',
+        ]);
+        $member->refresh();
+        $nextPrimary = $this->makeCase('Next Primary', $visa, $member->email);
+        $nextPrimary->update(['portal_invitation_status' => 'accepted']);
+        $nextLogin = User::factory()->create(['role' => User::ROLE_LEAD, 'lead_id' => $nextPrimary->id, 'email' => $member->email]);
+        $nextEndpoint = "/admin/leads/{$nextPrimary->id}/portal-invitation";
+        $this->actingAs($staff)->getJson($nextEndpoint.'/family-review')->assertJsonPath('candidates.0.id', $member->id);
+        $this->assertSame($login->id, $member->fresh()->family_assessment_user_id);
+        $this->post($nextEndpoint.'/family-cases', [
+            'reviewed_email' => $member->email, 'family_case_ids' => [$member->id],
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame($nextLogin->id, $member->fresh()->family_assessment_user_id);
+        $this->actingAs($nextLogin)->get('/portal/lead/forms')->assertInertia(fn ($page) => $page->has('cards', 4));
     }
 
     public function test_admin_can_release_a_revoked_email_after_the_former_case_moves_to_another_email(): void
