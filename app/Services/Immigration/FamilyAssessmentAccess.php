@@ -36,9 +36,9 @@ class FamilyAssessmentAccess
         $email = $this->email($primary->email);
         $candidates = Lead::immigrationCase()->whereKeyNot($primary->id)
             ->whereRaw('LOWER(TRIM(email)) = ?', [$email])
-            ->with('portalUser:id,lead_id,role')
+            ->with(['portalUser:id,lead_id,role', 'familyAssessmentUser:id,email,role,is_active'])
             ->orderBy('id')->get()
-            ->filter(fn (Lead $case) => $this->canJoin($case, $case->portalUser))
+            ->filter(fn (Lead $case) => $this->canJoin($case, $case->portalUser, $case->familyAssessmentUser))
             ->map(fn (Lead $case) => [
                 'id' => $case->id,
                 'lead_id' => $case->lead_id,
@@ -115,11 +115,18 @@ class FamilyAssessmentAccess
             && ! Lead::where('family_assessment_user_id', $holder->id)->exists();
     }
 
-    private function canJoin(Lead $case, ?User $ownAccount): bool
+    private function canJoin(Lead $case, ?User $ownAccount, ?User $previousLogin): bool
     {
-        return ! $case->family_assessment_user_id
-            && in_array($case->portal_invitation_status, [null, 'none', 'pending', 'revoked'], true)
-            && (! $ownAccount || $ownAccount->role === User::ROLE_REVOKED_LEAD);
+        if ($ownAccount && $ownAccount->role !== User::ROLE_REVOKED_LEAD) {
+            return false;
+        }
+        if ($case->family_assessment_user_id) {
+            return $case->portal_invitation_status === 'accepted'
+                && ($previousLogin?->role !== User::ROLE_LEAD || ! $previousLogin->is_active
+                    || ! $this->matchesEmail($case, $previousLogin));
+        }
+
+        return in_array($case->portal_invitation_status, [null, 'none', 'pending', 'revoked'], true);
     }
 
     /** Grant only explicitly selected cases while the primary case is locked. */
@@ -145,7 +152,8 @@ class FamilyAssessmentAccess
             if ((int) $case->family_assessment_user_id === $user->id && $case->portal_invitation_status === 'accepted') {
                 continue;
             }
-            if (! $this->canJoin($case, $case->portalUser()->lockForUpdate()->first())) {
+            $formerLogin = $case->family_assessment_user_id ? $case->familyAssessmentUser()->lockForUpdate()->first() : null;
+            if (! $this->canJoin($case, $case->portalUser()->lockForUpdate()->first(), $formerLogin)) {
                 $this->invalid();
             }
             $case->forceFill([
@@ -159,7 +167,7 @@ class FamilyAssessmentAccess
             ])->save();
             ActivityLog::record('portal_invitation.family_assessment_approved', [
                 'description' => 'Approved a case for a shared family portal login.',
-                'properties' => ['primary_case_id' => $primary->id, 'family_case_id' => $case->id],
+                'properties' => ['primary_case_id' => $primary->id, 'family_case_id' => $case->id, 'former_user_id' => $formerLogin?->id],
             ]);
         }
     }
