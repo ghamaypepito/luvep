@@ -21,7 +21,9 @@ class AccommodationViewingBooked extends Mailable implements ShouldQueue
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Exalt property viewing confirmed');
+        $sender = AccommodationMailIdentity::address();
+
+        return new Envelope(from: $sender, replyTo: [$sender], subject: 'Exalt property viewing confirmed');
     }
 
     public function content(): Content

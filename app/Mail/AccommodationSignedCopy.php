@@ -19,7 +19,11 @@ class AccommodationSignedCopy extends Mailable
 
     public function build()
     {
-        return $this->subject($this->forExalt ? 'Completed Exalt tenancy agreement' : 'Your signed Exalt tenancy agreement')
+        $sender = AccommodationMailIdentity::address();
+
+        return $this->from($sender->address, $sender->name)
+            ->replyTo($sender->address, $sender->name)
+            ->subject($this->forExalt ? 'Completed Exalt tenancy agreement' : 'Your signed Exalt tenancy agreement')
             ->view('emails.accommodation-signed-copy')
             ->attachFromStorageDisk('local', $this->pdfPath, 'signed-exalt-agreement.pdf', ['mime' => 'application/pdf']);
     }
