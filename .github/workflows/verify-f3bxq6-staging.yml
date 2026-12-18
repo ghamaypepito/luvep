@@ -1,0 +1,42 @@
+name: Verify Accommodation sender on staging
+on:
+  push:
+    branches: [codex/verify-f3bxq6-staging]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      SSH_USER: ${{ secrets.VPS_USER }}
+      SSH_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 50286848910 --exit-status --interval 10
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Capture staging sender headers without delivering mail
+        run: |
+          hash=$(sha256sum app/Mail/AccommodationMailIdentity.php | cut -d' ' -f1)
+          for attempt in 1 2 3; do
+            if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$SSH_USER@$SSH_HOST" \
+              "cd /var/www/epathways-staging && EXPECTED_IDENTITY_HASH=$hash php" < .github/staging-tests/f3bxq6.php; then exit 0; else code=$?; fi
+            if [ "$code" -ne 255 ]; then exit "$code"; fi
+            sleep 4
+          done
+          exit 255
+      - name: Read production Brevo capacity and Exalt sender status
+        run: |
+          for attempt in 1 2 3; do
+            if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$SSH_USER@$SSH_HOST" \
+              'cd /var/www/epathways-production && QA_PROVIDER_ONLY=1 php' < .github/staging-tests/f3bxq6.php; then exit 0; else code=$?; fi
+            if [ "$code" -ne 255 ]; then exit "$code"; fi
+            sleep 4
+          done
+          exit 255
