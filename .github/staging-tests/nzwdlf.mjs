@@ -69,8 +69,8 @@ try {
         await login(page, setup.accounts[role]);
         await page.goto(origin + '/admin/dashboard');
         const sidebar = page.locator('aside.md-workspace-sidebar');
-        await expect(sidebar.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible();
         const list = sidebar.locator('.scrollbar-hide');
+        await expect(list.locator(':scope > a[href="/admin/dashboard"]')).toBeVisible();
         const rows = await list.evaluate(element => [...element.children].map(row => {
             const control = row.matches('a') ? row : row.querySelector(':scope > button');
             return control ? [
