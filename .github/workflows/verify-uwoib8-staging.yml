@@ -8,8 +8,30 @@ permissions:
   contents: read
 
 jobs:
+  affiliate-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: npm ci
+      - run: npm run build
+      - name: Verify agreement history, signatures and affiliate onboarding
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          php vendor/bin/phpunit tests/Feature/Admin/AffiliateAgreementHistoryTest.php tests/Feature/Affiliates/AffiliateOnboardingTest.php
+
   verify:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 15
     env:
       STAGING_SSH_USER: ${{ secrets.VPS_USER }}
@@ -38,4 +60,4 @@ jobs:
           name: TKT-UWOIB8-staging-screenshots
           path: proof/*.png
           if-no-files-found: warn
-          retention-days: 14
+          retention-days: 30
