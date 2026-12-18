@@ -1,4 +1,5 @@
 import { ArrowLeft, ChartNoAxesCombined, ClipboardList, FileSignature, Users } from 'lucide-react';
+import { usePage } from '@inertiajs/react';
 import AffiliateWorkspaceLayout from './AffiliateWorkspaceLayout';
 
 const nav = [
@@ -10,5 +11,9 @@ const nav = [
 const footerNav = [{ name: 'Back to Admin', href: '/admin/dashboard', icon: <ArrowLeft size={18} /> }];
 
 export default function AffiliateAdminLayout({ children }) {
-    return <AffiliateWorkspaceLayout nav={nav} subtitle="Affiliate Partner Management" footerNav={footerNav}>{children}</AffiliateWorkspaceLayout>;
+    const { auth } = usePage().props;
+    const admin = ['admin', 'super_admin'].includes(auth?.user?.role);
+    const visibleNav = admin ? nav : nav.filter(item => !['Applications', 'All Leads'].includes(item.name));
+    const back = admin ? footerNav : [{ name: 'Back to workspace', href: auth?.home_url || '/dashboard', icon: <ArrowLeft size={18} /> }];
+    return <AffiliateWorkspaceLayout nav={visibleNav} subtitle="Affiliate Partner Management" footerNav={back}>{children}</AffiliateWorkspaceLayout>;
 }
