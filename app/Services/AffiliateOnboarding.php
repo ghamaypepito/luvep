@@ -46,11 +46,13 @@ class AffiliateOnboarding
     public function sendStatus(AffiliateApplication $application): void
     {
         $agreement = $application->agreement;
-        $version = $application->matchesPartner($application->user) && ($agreement?->sent_at || $application->activated_at)
+        $version = $application->matchesPartner($application->user) && ($agreement?->sent_at || $application->agreement_signed_at
+            || ($application->activated_at && ! $application->hasEarlyPortalAccess()))
             ? $agreement?->id : null;
         $text = match (true) {
             ! $application->verified_at => 'Open your private link to confirm your email address and continue your EP affiliate application.',
             ! $application->submitted_at => 'Your application is saved. Use your private link to finish your details and submit them to EP.',
+            $application->hasEarlyPortalAccess() && ! $application->agreement_signed_at => 'EP has granted early access to your affiliate portal. Your agreement is still pending.',
             (bool) $application->activated_at => 'Your EP affiliate application is complete. Open your application for your signed agreement and password setup.',
             (bool) $application->agreement_signed_at => 'Both signatures are recorded. EP will email your password setup instructions once portal access is approved.',
             default => 'Open your private EP affiliate application to see its progress.',
@@ -88,16 +90,20 @@ class AffiliateOnboarding
     /** Agreement callers hold the partner lock before locking the version, then its application. */
     public function issued(AgentAgreement $agreement): void
     {
-        AffiliateApplication::where('user_id', $agreement->agent_id)->where('decision', 'approved')->whereNull('activated_at')->update(['agreement_id' => $agreement->id, 'agreement_signed_at' => null]);
+        AffiliateApplication::where('user_id', $agreement->agent_id)->where('decision', 'approved')
+            ->where(fn ($query) => $query->whereNull('activated_at')->orWhereNotNull('portal_access_early_reason'))
+            ->update(['agreement_id' => $agreement->id, 'agreement_signed_at' => null]);
     }
 
     public function assertSigningAllowed(User $partner, AgentAgreement $agreement, ?AffiliateApplication $privateApplication): ?AffiliateApplication
     {
         $application = AffiliateApplication::where('user_id', $partner->id)->lockForUpdate()->first();
         if ($privateApplication) {
-            abort_unless($application?->is($privateApplication) && ! $application->activated_at, 422, 'This invitation is no longer open for signature.');
+            abort_unless($application?->is($privateApplication)
+                && (! $application->activated_at || ($application->hasEarlyPortalAccess() && $partner->is_active)),
+                422, 'This invitation is no longer open for signature.');
         }
-        if ($application && ! $application->activated_at) {
+        if ($application && (! $application->activated_at || $application->hasEarlyPortalAccess())) {
             abort_unless($application->matchesPartner($partner) && $application->agreement_id === $agreement->id, 422, 'Choose the current approved application agreement.');
         }
 
@@ -106,7 +112,8 @@ class AffiliateOnboarding
 
     public function recordCompletedSignatures(AgentAgreement $agreement, ?AffiliateApplication $application): void
     {
-        if (! $application || $application->activated_at || ! $agreement->isSignedByAgent() || ! $agreement->isSignedByCompany()) {
+        if (! $application || ($application->activated_at && ! $application->hasEarlyPortalAccess())
+            || ! $agreement->isSignedByAgent() || ! $agreement->isSignedByCompany()) {
             return;
         }
         $application->update(['agreement_signed_at' => now()]);

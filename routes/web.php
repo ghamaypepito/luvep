@@ -956,6 +956,7 @@ Route::middleware(['auth'])->group(function () {
         ->prefix('/admin/portal-invitations/affiliates')->name('admin.portal-invitations.affiliates.')->group(function () use ($affiliateInvitations) {
             Route::get('/', [$affiliateInvitations, 'index'])->name('index');
             Route::post('/{agent}/approve', [$affiliateInvitations, 'approve'])->name('approve');
+            Route::post('/{agent}/grant-early-access', [$affiliateInvitations, 'grantEarlyAccess'])->name('grant-early-access');
             Route::post('/{agent}/resend', [$affiliateInvitations, 'resend'])->middleware('throttle:10,1')->name('resend');
         });
 
@@ -975,6 +976,10 @@ Route::middleware(['auth'])->group(function () {
             ->name('admin.portal-invitation.revoke');
         Route::post('/admin/leads/{id}/portal-invitation/generate-credentials', [LeadPortalInvitationController::class, 'generateCredentials'])
             ->name('admin.portal-invitation.generate-credentials');
+        Route::get('/admin/leads/{id}/portal-invitation/family-review', [LeadPortalInvitationController::class, 'reviewFamilyCases'])
+            ->middleware('can:administer-accounts')->whereNumber('id')->name('admin.portal-invitation.family-review');
+        Route::post('/admin/leads/{id}/portal-invitation/family-cases', [LeadPortalInvitationController::class, 'grantFamilyCases'])
+            ->middleware('can:administer-accounts')->whereNumber('id')->name('admin.portal-invitation.family-cases');
         Route::post('/admin/leads/{id}/portal-invitation/reset-password', [LeadPortalInvitationController::class, 'resetPassword'])
             ->name('admin.portal-invitation.reset-password');
     });
@@ -2706,6 +2711,7 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/forms', [App\Http\Controllers\LeadPortalController::class, 'forms'])->name('forms');
             Route::post('/visa-assessment/partner-worker', [App\Http\Controllers\LeadPortalController::class, 'startPartnerWorkerAssessment'])
                 ->name('partner-worker-assessment.start');
+            Route::post('/visa-assessment/family-start', [App\Http\Controllers\LeadPortalController::class, 'startFamilyAssessment'])->name('visa-assessment.family-start');
             Route::get('/visa-assessment', [App\Http\Controllers\LeadPortalController::class, 'visaAssessment'])->name('visa-assessment');
             Route::post('/visa-assessment', [App\Http\Controllers\LeadPortalController::class, 'updateAssessment'])->name('visa-assessment.update');
             Route::post('/vif', [App\Http\Controllers\LeadPortalController::class, 'generateVif'])->name('vif.generate');

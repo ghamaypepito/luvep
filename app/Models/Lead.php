@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 
 #[ObservedBy([LeadObserver::class])]
 class Lead extends Model
@@ -626,6 +627,11 @@ class Lead extends Model
      */
     protected $appends = ['age'];
 
+    public function familyAssessmentUser()
+    {
+        return $this->belongsTo(User::class, 'family_assessment_user_id');
+    }
+
     /** Portal account (User row with role='lead'), if one exists. */
     public function portalUser()
     {
@@ -703,6 +709,11 @@ class Lead extends Model
     }
 
     /** Dependants (children / partner) included in this immigration case. */
+    public function assessment()
+    {
+        return $this->belongsTo(Assessment::class);
+    }
+
     public function dependents()
     {
         return $this->hasMany(CaseDependent::class);
@@ -849,6 +860,19 @@ class Lead extends Model
             if ($lead->isDirty(['original_affiliate_id', 'referred_at'])) {
                 throw \Illuminate\Validation\ValidationException::withMessages([
                     'original_affiliate_id' => 'Original Affiliate Partner attribution cannot be changed.',
+                ]);
+            }
+        });
+
+        static::updating(function (Lead $lead) {
+            if ($lead->family_assessment_user_id && $lead->isDirty('email')
+                && Str::lower(trim((string) $lead->getOriginal('email'))) !== Str::lower(trim((string) $lead->email))) {
+                // A previously approved family link must not revive when an old address is restored.
+                $lead->forceFill([
+                    'family_assessment_user_id' => null,
+                    'portal_invitation_status' => 'revoked',
+                    'portal_invitation_token' => null,
+                    'portal_invitation_expires_at' => null,
                 ]);
             }
         });

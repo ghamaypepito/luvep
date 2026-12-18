@@ -859,8 +859,14 @@ export function NewEngagementModal({ cases, documents: baseDocuments, signers = 
     };
 
     const writtenSelected = selectedTypes.includes("written_agreement");
-    const missingFees = selectedCase && writtenSelected &&
-        (!selectedCase[feeFields.normal] || !selectedCase[feeFields.inz]);
+    const invoiceSelected = selectedTypes.includes("invoice");
+    const costedApplicants = principal ? [principal, ...family.filter((member) => member.in_agreement)] : [];
+    const hasSingleFeeOverride = feeOverride !== "" && costedApplicants.length === 1;
+    const missingFees = selectedCase && !specialService && (writtenSelected || invoiceSelected) &&
+        costedApplicants.some((applicant) =>
+            (!hasSingleFeeOverride && (applicant.fee_override ?? applicant.default_fee) == null) ||
+            (applicant.disbursement_override ?? applicant.default_disbursement) == null
+        );
     const missingSignature = selectedTypes.some((key) => ["written_agreement", "initial_consultation", "oia"].includes(key)) && selectedSigner && !selectedSigner.has_signature;
 
     const consultationDetails = {
@@ -1236,11 +1242,6 @@ export function NewEngagementModal({ cases, documents: baseDocuments, signers = 
                                     This adviser has no signature yet — the agreement will show a blank signature line.
                                 </Note>
                             )}
-                            {missingFees && (
-                                <Note tone="amber">
-                                    This visa has no fees set on the <span className="font-semibold">Visas</span> page — the Written Agreement will show placeholders.
-                                </Note>
-                            )}
                         </div>
 
                         </fieldset>
@@ -1317,6 +1318,9 @@ export function NewEngagementModal({ cases, documents: baseDocuments, signers = 
                     <div className="min-w-0 text-xs text-gray-600">
                         <p>{flow.savedPackId ? (missingClientEmail ? "Draft saved." : "Draft saved. Ready to review the email.") : flow.prepared ? "Generated for preview. Save as Draft to keep these documents." : "Generate the documents, then save a draft before reviewing the email."}</p>
                         <p className="mt-1">Generate and Save as Draft do not send email.</p>
+                        {missingFees && <p className="mt-1 text-amber-800">
+                            Some applicant fees are unconfigured. {invoiceSelected ? "The invoice displays those amounts as $0.00. " : ""}Confirm the amounts before emailing.
+                        </p>}
                         {missingClientEmail && <p id="engagement-missing-email" role="alert" className="mt-2 max-w-xl rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
                             Verify &amp; Email is disabled because this client has no email address. Add their email to the client record, refresh this page, and reopen the draft.
                         </p>}

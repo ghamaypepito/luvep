@@ -11,6 +11,7 @@ use App\Models\LeadDocument;
 use App\Models\LeadDocumentRequest;
 use App\Services\Immigration\CaseAssessmentDraft;
 use App\Services\Immigration\CaseChecklistService;
+use App\Services\Immigration\FamilyAssessmentAccess;
 use App\Services\LeadPhaseService;
 use App\Services\NewsFeedService;
 use Illuminate\Support\Facades\Auth;
@@ -191,37 +192,10 @@ class LeadPortalController extends Controller
             return $lead;
         }
 
-        [$type, $intake] = $this->leadIntake($lead);
-        $cards = [];
-
-        // 1. Visa Assessment — based on the visa set to the client. If they've
-        //    taken it, open the editable form + VIF; if not, send them to the
-        //    landing-page assessment form for their visa so they can complete it.
-        $hasIntake = (bool) ($type && $intake);
-        // Prefer the visa type staff set on the case (e.g. "Student Visa (Fee
-        // Paying)") so the card never switches to the generic funnel label once
-        // an assessment intake exists; fall back to the intake's generic label.
-        $visaLabel = ($lead->inz_visa_type ?: null)
-            ?? ($intake ? \App\Support\IntakeVisaTypeMap::label($intake::class) : null);
-        $visaPct = $hasIntake ? \App\Support\AssessmentFormSchema::stats($intake, $type)['pct'] : null;
-        $partnerWorkerCase = ! $hasIntake && $lead->is_immigration_case
-            && CaseAssessmentDraft::isPartnerWorker(app(CaseChecklistService::class)->resolveVisaType($lead));
-        $startPartnerAssessment = $partnerWorkerCase && ! $lead->assessment_id;
-        $cards[] = [
-            'key' => 'visa',
-            'title' => $visaLabel ? "Visa Assessment — {$visaLabel}" : 'Visa Assessment',
-            'subtitle' => $hasIntake
-                ? 'Your visa information form and assessment answers. Edit anytime to keep it current.'
-                : 'Complete the assessment form for your visa — it flows straight onto your case.',
-            'available' => true,
-            'status' => $hasIntake ? "{$visaPct}% complete" : 'Get started',
-            'href' => $hasIntake
-                ? '/portal/lead/visa-assessment'
-                : ($startPartnerAssessment ? route('portal.lead.partner-worker-assessment.start', [], false)
-                    : ((! $partnerWorkerCase ? $this->assessmentFormUrlFor($lead) : null) ?? '/portal/lead/visa-assessment')),
-            ...($startPartnerAssessment ? ['method' => 'post'] : []),
-            'cta' => $hasIntake ? 'Open' : 'Take assessment',
-        ];
+        $familyCases = app(FamilyAssessmentAccess::class)->sharedCases(Auth::user(), $lead);
+        $cards = $familyCases->isEmpty()
+            ? [$this->visaAssessmentCard($lead)]
+            : $familyCases->prepend($lead)->map(fn (Lead $case) => $this->visaAssessmentCard($case, true))->all();
 
         // 2. Free Assessment — the initial eligibility questionnaire. Always open.
         $hasFree = str_starts_with((string) $lead->lead_id, 'FA-')
@@ -256,6 +230,105 @@ class LeadPortalController extends Controller
         ]);
     }
 
+    private function visaAssessmentCard(Lead $lead, bool $family = false): array
+    {
+        $ready = true;
+        $familyUrl = null;
+        if ($family) {
+            $visa = app(CaseChecklistService::class)->resolveVisaType($lead);
+            $ready = $lead->assessment_id
+                ? app(FamilyAssessmentAccess::class)->ownsAssessment($lead)
+                : $visa && CaseAssessmentDraft::intakeClass($visa, $lead->inz_visa_type);
+            $familyUrl = $lead->assessment_id
+                ? route('portal.lead.visa-assessment', ['case' => $lead->id], false)
+                : route('portal.lead.visa-assessment.family-start', ['case' => $lead->id], false);
+        }
+
+        [$type, $intake] = $this->leadIntake($lead);
+
+        // 1. Visa Assessment — based on the visa set to the client. If they've
+        //    taken it, open the editable form + VIF; if not, send them to the
+        //    landing-page assessment form for their visa so they can complete it.
+        $hasIntake = (bool) ($type && $intake);
+        // Prefer the visa type staff set on the case (e.g. "Student Visa (Fee
+        // Paying)") so the card never switches to the generic funnel label once
+        // an assessment intake exists; fall back to the intake's generic label.
+        $visaLabel = ($lead->inz_visa_type ?: null)
+            ?? ($intake ? \App\Support\IntakeVisaTypeMap::label($intake::class) : null);
+        $visaPct = $hasIntake ? \App\Support\AssessmentFormSchema::stats($intake, $type)['pct'] : null;
+        $partnerWorkerCase = ! $hasIntake && $lead->is_immigration_case
+            && CaseAssessmentDraft::isPartnerWorker(app(CaseChecklistService::class)->resolveVisaType($lead));
+        $startPartnerAssessment = $partnerWorkerCase && ! $lead->assessment_id;
+        return [
+            'key' => $family ? 'visa-'.$lead->id : 'visa',
+            'title' => ($visaLabel ? "Visa Assessment — {$visaLabel}" : 'Visa Assessment').($family ? " ({$lead->first_name} {$lead->last_name})" : ''),
+            'subtitle' => $hasIntake
+                ? 'Your visa information form and assessment answers. Edit anytime to keep it current.'
+                : 'Complete the assessment form for your visa — it flows straight onto your case.',
+            'available' => ! $family || $ready,
+            'status' => $family && ! $ready ? 'Contact your adviser' : ($hasIntake ? ($family && strcasecmp((string) $intake->status, 'draft') !== 0 ? 'Submitted' : "{$visaPct}% complete") : 'Get started'),
+            'href' => $family ? $familyUrl : ($hasIntake
+                ? '/portal/lead/visa-assessment'
+                : ($startPartnerAssessment ? route('portal.lead.partner-worker-assessment.start', [], false)
+                    : ((! $partnerWorkerCase ? $this->assessmentFormUrlFor($lead) : null) ?? '/portal/lead/visa-assessment'))),
+            ...(($family ? ! $hasIntake : $startPartnerAssessment) ? ['method' => 'post'] : []),
+            'cta' => $hasIntake ? 'Open' : 'Take assessment',
+        ];
+    }
+
+    public function startFamilyAssessment()
+    {
+        $lead = $this->resolveAssessmentCase();
+        if (! $lead instanceof Lead) {
+            return $lead;
+        }
+        abort_unless(request()->query('case'), 404);
+
+        DB::transaction(function () use ($lead) {
+            $case = Lead::immigrationCase()->whereKey($lead->id)->lockForUpdate()->firstOrFail();
+            $this->lockFamilyAssessmentCase($case);
+            if (! $case->assessment_id) {
+                $visa = app(CaseChecklistService::class)->resolveVisaType($case);
+                $intakeClass = CaseAssessmentDraft::intakeClass($visa, $case->inz_visa_type);
+                abort_unless($visa && $intakeClass, 422, 'Ask your adviser to set up the assessment for this case.');
+                app(CaseAssessmentDraft::class)->create($case, $visa, $intakeClass);
+            }
+        });
+
+        return redirect()->route('portal.lead.visa-assessment', ['case' => $lead->id]);
+    }
+
+    private function resolveAssessmentCase()
+    {
+        $primary = $this->resolveLeadOrLogout();
+        if (! $primary instanceof Lead || ! request()->query->has('case')) {
+            return $primary;
+        }
+        $id = request()->query('case');
+        abort_unless(is_scalar($id) && ctype_digit((string) $id) && (int) $id > 0, 404);
+        $access = app(FamilyAssessmentAccess::class);
+        $family = $access->sharedCases(Auth::user(), $primary);
+        abort_if($family->isEmpty(), 404);
+        $case = (int) $id === $primary->id ? $primary : $family->find((int) $id);
+        abort_unless($case, 404);
+        abort_if($case->assessment_id && ! $access->ownsAssessment($case), 422, 'Ask your adviser to verify this assessment’s case link.');
+
+        return $case;
+    }
+
+    private function lockFamilyAssessmentCase(Lead $lead): void
+    {
+        if (request()->query->has('case')) {
+            $current = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
+            abort_unless($this->resolveAssessmentCase() instanceof Lead && $current->assessment_id === $lead->assessment_id, 404);
+        }
+    }
+
+    private function assessmentRoute(string $name, Lead $lead): string
+    {
+        return route($name, request()->query->has('case') ? ['case' => $lead->id] : [], false);
+    }
+
     public function startPartnerWorkerAssessment()
     {
         $lead = $this->resolveLeadOrLogout();
@@ -283,7 +356,7 @@ class LeadPortalController extends Controller
      */
     public function visaAssessment()
     {
-        $lead = $this->resolveLeadOrLogout();
+        $lead = $this->resolveAssessmentCase();
         if (! $lead instanceof Lead) {
             return $lead;
         }
@@ -296,7 +369,7 @@ class LeadPortalController extends Controller
                 'values' => array_merge($this->assessmentValues($intake, $type), \App\Support\VifSupplement::values($intake, $type)),
                 'read_only_fields' => $this->assessmentReadOnlyFields($intake, $lead),
                 'stats' => \App\Support\AssessmentFormSchema::stats($intake, $type),
-                'save_url' => '/portal/lead/visa-assessment',
+                'save_url' => $this->assessmentRoute('portal.lead.visa-assessment.update', $lead),
                 'can_submit' => $lead->is_immigration_case && strcasecmp((string) $intake->status, 'draft') === 0,
             ];
         }
@@ -304,6 +377,7 @@ class LeadPortalController extends Controller
         return inertia('portal/lead/VisaAssessment', [
             'lead' => $this->leadPayload($lead),
             'vif' => $this->leadVif($lead),
+            'assessment_applicant' => request()->query->has('case') ? trim("{$lead->first_name} {$lead->last_name}") : null,
             // The client's editable assessment (null when the case has no intake).
             'assessment' => $assessment,
         ]);
@@ -354,13 +428,14 @@ class LeadPortalController extends Controller
 
     private function assessmentReadOnlyFields($intake, Lead $lead): array
     {
+        $identity = request()->query->has('case') ? ['first_name', 'family_name', 'last_name', 'dob'] : [];
         if ($intake instanceof \App\Models\ResidentIntake) {
-            return $intake->applicantReadOnlyFields();
+            return array_merge($identity, $intake->applicantReadOnlyFields());
         }
 
         return $intake instanceof FamilyIntake && $intake->visa_type === CaseAssessmentDraft::PARTNER_WORKER_VISA
             && CaseAssessmentDraft::isPartnerWorker(app(CaseChecklistService::class)->resolveVisaType($lead))
-                ? ['applying_as', 'visa_type'] : [];
+                ? array_merge($identity, ['applying_as', 'visa_type']) : $identity;
     }
 
     /** The intake's current values for the schema fields, shaped for form inputs. */
@@ -395,26 +470,33 @@ class LeadPortalController extends Controller
         $approved = $doc && $doc->status === \App\Models\LeadDocument::STATUS_APPROVED;
 
         return [
-            'available' => $type !== null && $intake !== null, // has a work/student/visitor assessment
+            'available' => $type !== null && $intake !== null && ! $this->isFamilyDraft($intake),
             'generated' => (bool) $doc,
             'generated_at' => optional($doc?->created_at)->toIso8601String(),
             'status' => $doc?->status,           // Submitted | Checked | Approved | Rejected
             'approved' => $approved,             // gate for the download button
-            'download_url' => $approved ? '/portal/lead/vif' : null,
+            'download_url' => $approved ? $this->assessmentRoute('portal.lead.vif.download', $lead) : null,
+            'generate_url' => $this->assessmentRoute('portal.lead.vif.generate', $lead),
         ];
+    }
+
+    private function isFamilyDraft($intake): bool
+    {
+        return request()->query->has('case') && strcasecmp((string) $intake?->status, 'draft') === 0;
     }
 
     /** Client generates their official VIF from the assessment. */
     public function generateVif()
     {
-        $lead = $this->resolveLeadOrLogout();
+        $lead = $this->resolveAssessmentCase();
         if (! $lead instanceof Lead) {
             return $lead;
         }
         [$type, $intake] = $this->leadIntake($lead);
-        abort_unless($intake, 422, 'No completed assessment to generate a Visa Information Form from.');
+        abort_unless($intake && ! $this->isFamilyDraft($intake), 422, 'No completed assessment to generate a Visa Information Form from.');
 
         \Illuminate\Support\Facades\DB::transaction(function () use ($lead, $type, $intake) {
+            $this->lockFamilyAssessmentCase($lead);
             $current = $intake->newQuery()->whereKey($intake->id)->lockForUpdate()->firstOrFail();
             $this->buildAndStoreVif($lead, $type, $current);
         });
@@ -494,7 +576,7 @@ class LeadPortalController extends Controller
      */
     public function updateAssessment(\Illuminate\Http\Request $request)
     {
-        $lead = $this->resolveLeadOrLogout();
+        $lead = $this->resolveAssessmentCase();
         if (! $lead instanceof Lead) {
             return $lead;
         }
@@ -518,6 +600,7 @@ class LeadPortalController extends Controller
         }
 
         [$vifChanged, $submitted] = \Illuminate\Support\Facades\DB::transaction(function () use ($request, $lead, $intake, $type, $data) {
+            $this->lockFamilyAssessmentCase($lead);
             $current = $intake->newQuery()->whereKey($intake->id)->lockForUpdate()->firstOrFail();
             $before = $this->vifContent($type, $current);
             $workCategory = $current->vif_answers['work_visa_category'] ?? null;
@@ -569,11 +652,12 @@ class LeadPortalController extends Controller
             $vifChanged = $before !== $this->vifContent($type, $current);
             $needsFirstVif = $submitted && ! LeadDocument::where('lead_id', $lead->id)
                 ->where('source_variant', 'vif')->exists();
-            if ($vifChanged || $needsFirstVif) {
+            $draftOnly = $this->isFamilyDraft($current);
+            if (! $draftOnly && ($vifChanged || $needsFirstVif)) {
                 // Publish while the same intake lock protects both answers and document.
                 $this->buildAndStoreVif($lead, $type, $current);
             }
-            if ($vifChanged || $submitted) {
+            if (! $draftOnly && ($vifChanged || $submitted)) {
                 \Illuminate\Support\Facades\DB::afterCommit(fn () => $this->notifyAssessmentUpdated($lead, $type, $current));
             }
 
@@ -582,6 +666,9 @@ class LeadPortalController extends Controller
 
         if ($submitted) {
             return back()->with('success', 'Your assessment has been submitted for adviser review.');
+        }
+        if ($this->isFamilyDraft($intake)) {
+            return back()->with('success', 'Your assessment draft has been saved.');
         }
         if (! $vifChanged) {
             return back()->with('success', 'Your assessment is up to date.');
@@ -610,7 +697,7 @@ class LeadPortalController extends Controller
     /** Stream the client's generated VIF. */
     public function downloadVif()
     {
-        $lead = $this->resolveLeadOrLogout();
+        $lead = $this->resolveAssessmentCase();
         if (! $lead instanceof Lead) {
             return $lead;
         }
