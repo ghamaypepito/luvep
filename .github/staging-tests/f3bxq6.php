@@ -11,7 +11,7 @@ if (getenv('QA_PROVIDER_ONLY')) {
     }
     $reader = Illuminate\Support\Facades\Http::withHeaders(['api-key' => $key])->acceptJson()->timeout(12);
     $account = $reader->get('https://api.brevo.com/v3/account');
-    $senders = $reader->get('https://api.brevo.com/v3/senders/list');
+    $senders = $reader->get('https://api.brevo.com/v3/senders');
     $domains = $reader->get('https://api.brevo.com/v3/senders/domains');
     echo json_encode([
         'account_http' => $account->status(),
