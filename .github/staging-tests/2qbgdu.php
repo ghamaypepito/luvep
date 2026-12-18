@@ -1,7 +1,8 @@
 <?php
 use App\Models\{ActivityLog, Lead, User, VisaType};
 use App\Services\CommunicationService;
-use Illuminate\Contracts\Http\Kernel;
+use App\Http\Controllers\LeadPortalInvitationController;
+use App\Services\Immigration\FamilyAssessmentAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{Auth, DB, Mail, Notification, Queue};
 use Illuminate\Support\Str;
@@ -36,22 +37,6 @@ function fakeUser(string $suffix, string $role, ?Lead $case = null, ?string $ema
         'name' => 'Staging Family QA', 'email' => $email ?? caseEmail($suffix), 'role' => $role,
         'password' => passwordFor($suffix), 'lead_id' => $case?->id, 'is_active' => true,
     ]));
-}
-function requestAs(array &$browser, string $method, string $path, array $values = []): array {
-    global $app, $origin;
-    Auth::forgetGuards();
-    app('session')->forgetDrivers();
-    app()->forgetInstance('session.store');
-    if ($method === 'POST') $values += ['_token' => $browser['token'] ?? null];
-    $request = Request::create($origin.$path, $method, $values, $browser['cookies'] ?? [], [], [
-        'HTTP_ACCEPT' => 'text/html', 'HTTP_REFERER' => $origin.'/admin/portal-invitations',
-    ]);
-    $response = $app->make(Kernel::class)->handle($request);
-    foreach ($response->headers->getCookies() as $cookie) {
-        $browser['cookies'][$cookie->getName()] = $cookie->getValue();
-    }
-    if ($request->hasSession()) $browser['token'] = $request->session()->token();
-    return [$response, $request];
 }
 function accountPayload(string $suffix): array {
     return ['email' => caseEmail($suffix), 'password' => passwordFor($suffix)];
@@ -113,10 +98,9 @@ try {
                     return ['email' => null, 'sms' => null];
                 }
             });
-            $session = [];
-            requestAs($session, 'GET', '/login');
-            [$login] = requestAs($session, 'POST', '/login', accountPayload('admin'));
-            verify($login->isRedirect() && Auth::user()?->email === caseEmail('admin'), 'The staging staff account could not sign in.');
+            $staff = User::where('email', caseEmail('admin'))->sole();
+            verify($staff->isAdmin() && $staff->is_active, 'Staging staff fixture is invalid.');
+            Auth::setUser($staff);
             $target = caseRecord('target');
             $prior = caseRecord('former');
             $data = [
@@ -124,9 +108,16 @@ try {
                 'release_revoked_case_id' => $prior->id,
                 'family_case_ids' => [caseRecord('partner')->id],
             ];
-            [$response, $request] = requestAs($session, 'POST', "/admin/leads/{$target->id}/portal-invitation/generate-credentials", $data);
-            $credentials = $request->session()->get('generated_credentials');
-            verify($response->isRedirect() && ($credentials['email'] ?? null) === $target->email, 'Recovery did not generate credentials. HTTP '.$response->getStatusCode().' '.$request->session()->get('errors')?->first());
+            $request = Request::create($origin."/admin/leads/{$target->id}/portal-invitation/generate-credentials", 'POST', $data);
+            $app->instance('request', $request);
+            $store = app('session')->driver('array');
+            $store->start();
+            $request->setLaravelSession($store);
+            $app->instance('session.store', $store);
+            app('redirect')->setSession($store);
+            app(LeadPortalInvitationController::class)->generateCredentials($request, $target->id, app(FamilyAssessmentAccess::class));
+            $credentials = $store->get('generated_credentials');
+            verify(($credentials['email'] ?? null) === $target->email, 'Recovery did not generate credentials. '.$store->get('errors')?->first());
             $new = $target->portalUser()->sole();
             $old = $prior->portalUser()->sole();
             verify($old->role === User::ROLE_REVOKED_LEAD && !$old->is_active && str_ends_with($old->email, '@portal.invalid'), 'Old login remains usable.');

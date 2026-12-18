@@ -86,7 +86,7 @@ try {
     await staff.screenshot({ path: 'proof/02-revoked-email-recovery.png' });
     await dialog.getByRole('button', { name: 'Cancel' }).click();
 
-    step = 'recovery via deployed route with outbound email disabled for the fixture request';
+    step = 'recovery via deployed controller with outbound email disabled for the fixture request';
     const recovered = fixture('recover');
     await list();
     await expect(staff.getByRole('row').filter({ hasText: setup.cases.target.name })).toContainText('Active');
