@@ -877,6 +877,10 @@ Route::middleware(['auth'])->group(function () {
         // department portals render, with admin scope (no assignee filter
         // by default + read-only on rows from other departments).
         Route::get('/admin/tasks', App\Http\Controllers\AdminTaskController::class)->name('admin.tasks');
+        Route::get('/admin/tasks/workspace', [App\Http\Controllers\AdminWorkspaceController::class, 'show']);
+        Route::post('/admin/tasks/workspace', [App\Http\Controllers\AdminWorkspaceController::class, 'save']);
+        Route::post('/admin/tasks/layout', [App\Http\Controllers\AdminWorkspaceController::class, 'layout']);
+        Route::match(['get','post'],'/admin/tasks/workspace/{task}/files', [App\Http\Controllers\AdminWorkspaceController::class, 'files'])->whereNumber('task');
         Route::get('/admin/my-task-calendar', [App\Http\Controllers\Admin\PersonalCalendarController::class, 'index'])->name('admin.personal-calendar.index');
         Route::post('/admin/my-task-calendar', [App\Http\Controllers\Admin\PersonalCalendarController::class, 'store'])->name('admin.personal-calendar.store');
         Route::patch('/admin/my-task-calendar/{id}', [App\Http\Controllers\Admin\PersonalCalendarController::class, 'update'])->whereNumber('id')->name('admin.personal-calendar.update');

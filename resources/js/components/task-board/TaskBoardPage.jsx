@@ -230,244 +230,246 @@ export default function TaskBoardPage({
         <div className="pb-12">
             <Head title={`${title} — ${DEPARTMENT_LABEL[department] || department}`} />
 
-            {/* Compact toolbar — title left, controls right. Filter row is
-                collapsed by default; the Filters button toggles it. KPI
-                tiles + subtitle removed so the kanban dominates the page. */}
-            <div className="px-2 sm:px-4 pt-1 pb-3">
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                    {/* Left cluster — date + period dropdown */}
-                    <div className="flex items-center gap-4 flex-wrap">
-                        <div className="min-w-0">
-                            <p className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight">
-                                {new Date().toLocaleDateString("en-NZ", { month: "long" })}
-                            </p>
-                            <p className="text-[11px] text-gray-500">
-                                Today is {new Date().toLocaleDateString("en-NZ", { weekday: "long", day: "numeric", month: "short", year: "numeric" })}
-                            </p>
-                        </div>
-                        {/* Board mode — bold label + dropdown current value
-                            + chevron, styled as a single button-pill. */}
-                        <div className="relative inline-flex items-center gap-2 bg-white rounded-lg border border-gray-200 px-3 py-2 hover:border-gray-300 transition-colors">
-                            <span className="text-[14px] font-bold text-gray-900">{title}</span>
-                            <span className="text-gray-300">—</span>
-                            <span className="text-[13px] text-gray-500">{PERIOD_LABEL[period]}</span>
-                            <ChevronDown size={14} className="text-gray-400" />
-                            <select
-                                value={period}
-                                onChange={(e) => setPeriod(e.target.value)}
-                                className="absolute inset-0 opacity-0 cursor-pointer"
-                                aria-label="Period filter"
-                            >
-                                <option value="all">All tasks</option>
-                                <option value="daily">Daily</option>
-                                <option value="weekly">Weekly</option>
-                                <option value="monthly">Monthly</option>
-                            </select>
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                        {/* Staff working on this board — decorative for now;
-                            future click handler can scope to that staff. */}
-                        <AvatarStack users={staffOptions} max={4} />
-
-                        {/* Inline search */}
-                        <div className="flex items-center gap-1.5 bg-white rounded-lg border border-gray-200 px-2.5 py-1.5 w-[220px]">
-                            <Search size={13} className="text-gray-400" />
-                            <input
-                                type="text"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                placeholder="Search tasks"
-                                className="flex-1 outline-none text-[13px] placeholder:text-gray-400 bg-transparent"
-                            />
-                            {searchQuery && (
-                                <button
-                                    type="button"
-                                    onClick={() => setSearchQuery("")}
-                                    className="text-gray-400 hover:text-gray-700 text-[10px] font-bold uppercase tracking-wider"
+            <div className={isAdmin ? "sticky top-0 z-40 bg-[#F5F5F7]" : undefined}>
+                {/* Compact toolbar — title left, controls right. Filter row is
+                    collapsed by default; the Filters button toggles it. KPI
+                    tiles + subtitle removed so the kanban dominates the page. */}
+                <div className="px-2 sm:px-4 pt-1 pb-3">
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                        {/* Left cluster — date + period dropdown */}
+                        <div className="flex items-center gap-4 flex-wrap">
+                            <div className="min-w-0">
+                                <p className="text-lg sm:text-xl font-bold text-gray-900 tracking-tight leading-tight">
+                                    {new Date().toLocaleDateString("en-NZ", { month: "long" })}
+                                </p>
+                                <p className="text-[11px] text-gray-500">
+                                    Today is {new Date().toLocaleDateString("en-NZ", { weekday: "long", day: "numeric", month: "short", year: "numeric" })}
+                                </p>
+                            </div>
+                            {/* Board mode — bold label + dropdown current value
+                                + chevron, styled as a single button-pill. */}
+                            <div className="relative inline-flex items-center gap-2 bg-white rounded-lg border border-gray-200 px-3 py-2 hover:border-gray-300 transition-colors">
+                                <span className="text-[14px] font-bold text-gray-900">{title}</span>
+                                <span className="text-gray-300">—</span>
+                                <span className="text-[13px] text-gray-500">{PERIOD_LABEL[period]}</span>
+                                <ChevronDown size={14} className="text-gray-400" />
+                                <select
+                                    value={period}
+                                    onChange={(e) => setPeriod(e.target.value)}
+                                    className="absolute inset-0 opacity-0 cursor-pointer"
+                                    aria-label="Period filter"
                                 >
-                                    Clear
-                                </button>
-                            )}
+                                    <option value="all">All tasks</option>
+                                    <option value="daily">Daily</option>
+                                    <option value="weekly">Weekly</option>
+                                    <option value="monthly">Monthly</option>
+                                </select>
+                            </div>
                         </div>
 
-                        {/* Filters toggle */}
-                        <button
-                            type="button"
-                            onClick={() => setFiltersOpen((x) => !x)}
-                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-wider transition-colors ${
-                                filtersOpen || activeFilterCount > 0
-                                    ? "bg-gray-900 text-white border-gray-900"
-                                    : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
-                            }`}
-                            aria-expanded={filtersOpen}
-                        >
-                            <Filter size={12} />
-                            Filters
-                            {activeFilterCount > 0 && (
-                                <span className="inline-flex items-center justify-center min-w-[14px] h-[14px] px-1 rounded-full bg-white/20 text-[9px] font-bold tabular-nums">
-                                    {activeFilterCount}
-                                </span>
-                            )}
-                        </button>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                            {/* Staff working on this board — decorative for now;
+                                future click handler can scope to that staff. */}
+                            <AvatarStack users={staffOptions} max={4} />
 
-                        {/* Mine / Department / All scope. The Department option
-                            (this portal's own tasks) is hidden on the admin
-                            board, which spans every department already and has
-                            its own department dropdown in Filters. */}
-                        <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200 p-0.5">
+                            {/* Inline search */}
+                            <div className="flex items-center gap-1.5 bg-white rounded-lg border border-gray-200 px-2.5 py-1.5 w-[220px]">
+                                <Search size={13} className="text-gray-400" />
+                                <input
+                                    type="text"
+                                    value={searchQuery}
+                                    onChange={(e) => setSearchQuery(e.target.value)}
+                                    placeholder="Search tasks"
+                                    className="flex-1 outline-none text-[13px] placeholder:text-gray-400 bg-transparent"
+                                />
+                                {searchQuery && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setSearchQuery("")}
+                                        className="text-gray-400 hover:text-gray-700 text-[10px] font-bold uppercase tracking-wider"
+                                    >
+                                        Clear
+                                    </button>
+                                )}
+                            </div>
+
+                            {/* Filters toggle */}
                             <button
                                 type="button"
-                                onClick={() => setScope("mine")}
-                                className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                                    scope === "mine" ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-50"
+                                onClick={() => setFiltersOpen((x) => !x)}
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-wider transition-colors ${
+                                    filtersOpen || activeFilterCount > 0
+                                        ? "bg-gray-900 text-white border-gray-900"
+                                        : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
                                 }`}
+                                aria-expanded={filtersOpen}
                             >
-                                Mine
+                                <Filter size={12} />
+                                Filters
+                                {activeFilterCount > 0 && (
+                                    <span className="inline-flex items-center justify-center min-w-[14px] h-[14px] px-1 rounded-full bg-white/20 text-[9px] font-bold tabular-nums">
+                                        {activeFilterCount}
+                                    </span>
+                                )}
                             </button>
-                            {!isAdmin && (
+
+                            {/* Mine / Department / All scope. The Department option
+                                (this portal's own tasks) is hidden on the admin
+                                board, which spans every department already and has
+                                its own department dropdown in Filters. */}
+                            <div className="flex items-center gap-0.5 bg-white rounded-lg border border-gray-200 p-0.5">
                                 <button
                                     type="button"
-                                    onClick={() => setScope("department")}
+                                    onClick={() => setScope("mine")}
                                     className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                                        scope === "department" ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-50"
+                                        scope === "mine" ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-50"
                                     }`}
                                 >
-                                    Department
+                                    Mine
                                 </button>
-                            )}
+                                {!isAdmin && (
+                                    <button
+                                        type="button"
+                                        onClick={() => setScope("department")}
+                                        className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                                            scope === "department" ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-50"
+                                        }`}
+                                    >
+                                        Department
+                                    </button>
+                                )}
+                                <button
+                                    type="button"
+                                    onClick={() => setScope("all")}
+                                    className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider transition-colors ${
+                                        scope === "all" ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-50"
+                                    }`}
+                                >
+                                    All
+                                </button>
+                            </div>
+
                             <button
                                 type="button"
-                                onClick={() => setScope("all")}
-                                className={`px-2 py-1 rounded text-[10px] font-bold uppercase tracking-wider transition-colors ${
-                                    scope === "all" ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-50"
-                                }`}
+                                onClick={openNewTaskModal}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gray-900 text-white text-[11px] font-bold uppercase tracking-wider hover:bg-gray-800 transition-colors"
                             >
-                                All
+                                <Plus size={12} /> New Task
                             </button>
                         </div>
+                    </div>
 
+                    {/* Collapsible filter row */}
+                    {filtersOpen && (
+                        <div className="mt-3 bg-white rounded-xl border border-gray-100 shadow-sm p-3 flex flex-wrap items-center gap-2">
+                            <FilterSelect label="Task type" value={taskType} onChange={setTaskType} options={[
+                                ["all",    "All"],
+                                ["linked", "Record-linked only"],
+                                ["dept",   "Department/personal only"],
+                            ]} />
+                            <FilterSelect label="Status" value={status} onChange={setStatus} options={[
+                                ["active",    "Active"],
+                                ["completed", "Completed"],
+                                ["all",       "All"],
+                            ]} />
+                            <FilterSelect label="Priority" value={priority} onChange={setPriority} options={[
+                                ["all", "All"], ["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"],
+                            ]} />
+                            {taskType === "dept" && categoryOptions.length > 0 && (
+                                <FilterSelect label="Category" value={category} onChange={setCategory} options={[
+                                    ["all", "All categories"],
+                                    ...categoryOptions.map((c) => [c, c]),
+                                ]} />
+                            )}
+                            <FilterSelect label="Created by" value={createdBy} onChange={setCreatedBy} options={[
+                                ["all",    "All"],
+                                ["me",     "Me"],
+                                ["system", "System"],
+                                ...staffOptions.map((s) => [`u:${s.id}`, s.name]),
+                            ]} />
+                            <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-gray-200 bg-white">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Tags</span>
+                                <input
+                                    type="text"
+                                    value={tagsQuery}
+                                    onChange={(e) => setTagsQuery(e.target.value)}
+                                    placeholder="add tag…"
+                                    className="w-24 text-[11px] outline-none placeholder:text-gray-300"
+                                />
+                            </label>
+                            {isAdmin && (
+                                <FilterSelect label="Department" value={deptFilter} onChange={setDeptFilter} options={[
+                                    ["all", "All departments"],
+                                    ["sales", "Sales"],
+                                    ["education", "Education"],
+                                    ["immigration", "Immigration"],
+                                    ["accommodation", "Accommodation"],
+                                    ["admin", "Admin"],
+                                ]} />
+                            )}
+                            {activeFilterCount > 0 && (
+                                <button
+                                    type="button"
+                                    onClick={resetFilters}
+                                    className="ml-auto text-[11px] font-bold uppercase tracking-wider text-gray-500 hover:text-gray-900"
+                                >
+                                    Clear all
+                                </button>
+                            )}
+                        </div>
+                    )}
+                </div>
+
+                {/* Kanban / Calendar / List view switcher — own row above the
+                    board: switcher left-aligned over the first column, Activity
+                    log pinned to the right end. */}
+                <div className="px-2 sm:px-4 flex items-center justify-between gap-2">
+                    <div className="inline-flex items-center gap-1 bg-white rounded-xl border border-gray-200 p-1">
                         <button
                             type="button"
-                            onClick={openNewTaskModal}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gray-900 text-white text-[11px] font-bold uppercase tracking-wider hover:bg-gray-800 transition-colors"
+                            onClick={() => setView("kanban")}
+                            className={`px-3.5 py-1.5 rounded-lg text-[12px] font-bold uppercase tracking-wider transition-colors ${
+                                view === "kanban" ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-50"
+                            }`}
                         >
-                            <Plus size={12} /> New Task
+                            Kanban
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setView("calendar")}
+                            className={`px-3.5 py-1.5 rounded-lg text-[12px] font-bold uppercase tracking-wider transition-colors ${
+                                view === "calendar" ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-50"
+                            }`}
+                        >
+                            Calendar
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setView("list")}
+                            className={`px-3.5 py-1.5 rounded-lg text-[12px] font-bold uppercase tracking-wider transition-colors ${
+                                view === "list" ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-50"
+                            }`}
+                        >
+                            List
                         </button>
                     </div>
-                </div>
 
-                {/* Collapsible filter row */}
-                {filtersOpen && (
-                    <div className="mt-3 bg-white rounded-xl border border-gray-100 shadow-sm p-3 flex flex-wrap items-center gap-2">
-                        <FilterSelect label="Task type" value={taskType} onChange={setTaskType} options={[
-                            ["all",    "All"],
-                            ["linked", "Record-linked only"],
-                            ["dept",   "Department/personal only"],
-                        ]} />
-                        <FilterSelect label="Status" value={status} onChange={setStatus} options={[
-                            ["active",    "Active"],
-                            ["completed", "Completed"],
-                            ["all",       "All"],
-                        ]} />
-                        <FilterSelect label="Priority" value={priority} onChange={setPriority} options={[
-                            ["all", "All"], ["low", "Low"], ["normal", "Normal"], ["high", "High"], ["urgent", "Urgent"],
-                        ]} />
-                        {taskType === "dept" && categoryOptions.length > 0 && (
-                            <FilterSelect label="Category" value={category} onChange={setCategory} options={[
-                                ["all", "All categories"],
-                                ...categoryOptions.map((c) => [c, c]),
-                            ]} />
-                        )}
-                        <FilterSelect label="Created by" value={createdBy} onChange={setCreatedBy} options={[
-                            ["all",    "All"],
-                            ["me",     "Me"],
-                            ["system", "System"],
-                            ...staffOptions.map((s) => [`u:${s.id}`, s.name]),
-                        ]} />
-                        <label className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-gray-200 bg-white">
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Tags</span>
-                            <input
-                                type="text"
-                                value={tagsQuery}
-                                onChange={(e) => setTagsQuery(e.target.value)}
-                                placeholder="add tag…"
-                                className="w-24 text-[11px] outline-none placeholder:text-gray-300"
-                            />
-                        </label>
-                        {isAdmin && (
-                            <FilterSelect label="Department" value={deptFilter} onChange={setDeptFilter} options={[
-                                ["all", "All departments"],
-                                ["sales", "Sales"],
-                                ["education", "Education"],
-                                ["immigration", "Immigration"],
-                                ["accommodation", "Accommodation"],
-                                ["admin", "Admin"],
-                            ]} />
-                        )}
-                        {activeFilterCount > 0 && (
-                            <button
-                                type="button"
-                                onClick={resetFilters}
-                                className="ml-auto text-[11px] font-bold uppercase tracking-wider text-gray-500 hover:text-gray-900"
-                            >
-                                Clear all
-                            </button>
-                        )}
-                    </div>
-                )}
-            </div>
-
-            {/* Kanban / Calendar / List view switcher — own row above the
-                board: switcher left-aligned over the first column, Activity
-                log pinned to the right end. */}
-            <div className="px-2 sm:px-4 flex items-center justify-between gap-2">
-                <div className="inline-flex items-center gap-1 bg-white rounded-xl border border-gray-200 p-1">
+                    {/* Activity log drawer toggle — right end of the view row */}
                     <button
                         type="button"
-                        onClick={() => setView("kanban")}
-                        className={`px-3.5 py-1.5 rounded-lg text-[12px] font-bold uppercase tracking-wider transition-colors ${
-                            view === "kanban" ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-50"
-                        }`}
+                        onClick={() => setActivityOpen(true)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-wider bg-white text-gray-700 border-gray-200 hover:bg-gray-50 transition-colors"
+                        aria-haspopup="dialog"
                     >
-                        Kanban
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setView("calendar")}
-                        className={`px-3.5 py-1.5 rounded-lg text-[12px] font-bold uppercase tracking-wider transition-colors ${
-                            view === "calendar" ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-50"
-                        }`}
-                    >
-                        Calendar
-                    </button>
-                    <button
-                        type="button"
-                        onClick={() => setView("list")}
-                        className={`px-3.5 py-1.5 rounded-lg text-[12px] font-bold uppercase tracking-wider transition-colors ${
-                            view === "list" ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-50"
-                        }`}
-                    >
-                        List
+                        <Clock size={12} />
+                        Activity
+                        {recent_activity.length > 0 && (
+                            <span className="inline-flex items-center justify-center min-w-[14px] h-[14px] px-1 rounded-full bg-gray-100 text-gray-600 text-[9px] font-bold tabular-nums">
+                                {recent_activity.length}
+                            </span>
+                        )}
                     </button>
                 </div>
-
-                {/* Activity log drawer toggle — right end of the view row */}
-                <button
-                    type="button"
-                    onClick={() => setActivityOpen(true)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold uppercase tracking-wider bg-white text-gray-700 border-gray-200 hover:bg-gray-50 transition-colors"
-                    aria-haspopup="dialog"
-                >
-                    <Clock size={12} />
-                    Activity
-                    {recent_activity.length > 0 && (
-                        <span className="inline-flex items-center justify-center min-w-[14px] h-[14px] px-1 rounded-full bg-gray-100 text-gray-600 text-[9px] font-bold tabular-nums">
-                            {recent_activity.length}
-                        </span>
-                    )}
-                </button>
             </div>
 
             <AssignedTaskFocus key={url} tasks={[...all_tasks, ...overdue, ...today, ...this_week, ...undated, ...recently_done]} />
