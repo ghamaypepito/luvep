@@ -292,6 +292,11 @@ function DailyScheduleDialog({ day, events, loading, onClose, onSelect }) {
         element.showModal();
         return () => element.close();
     }, []);
+    const closeSchedule = () => {
+        dialog.current.close();
+        onClose();
+    };
+
     const orderedEvents = [...events].sort((a, b) =>
         Number(Boolean(b.is_all_day)) - Number(Boolean(a.is_all_day))
         || Date.parse(a.starts_at) - Date.parse(b.starts_at)
@@ -299,7 +304,7 @@ function DailyScheduleDialog({ day, events, loading, onClose, onSelect }) {
 
     return (
         <dialog ref={dialog} aria-labelledby={title}
-            onCancel={(event) => { event.preventDefault(); onClose(); }}
+            onCancel={(event) => { event.preventDefault(); closeSchedule(); }}
             className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-3xl bg-white p-0 shadow-xl backdrop:bg-black/40">
             <div className="flex max-h-[85dvh] flex-col">
                 <header className="flex shrink-0 items-start justify-between gap-4 border-b border-gray-100 px-5 py-4">
@@ -307,7 +312,7 @@ function DailyScheduleDialog({ day, events, loading, onClose, onSelect }) {
                         <p className="text-sm font-medium text-gray-500">Daily schedule</p>
                         <h2 id={title} className="text-lg font-bold text-gray-900">{periodLabel("day", day)}</h2>
                     </div>
-                    <button type="button" aria-label="Close daily schedule" onClick={onClose}
+                    <button type="button" aria-label="Close daily schedule" onClick={closeSchedule}
                         className="rounded-lg p-2 text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1F5A8B]">
                         <X size={18} aria-hidden="true" />
                     </button>
@@ -318,7 +323,7 @@ function DailyScheduleDialog({ day, events, loading, onClose, onSelect }) {
                         : <ul className="divide-y divide-gray-100">
                             {orderedEvents.map((event) => (
                                 <li key={event.id}>
-                                    <button type="button" onClick={() => onSelect(event)}
+                                    <button type="button" onClick={() => { dialog.current.close(); onSelect(event); }}
                                         className="flex w-full items-start gap-3 rounded-lg px-2 py-3 text-left hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1F5A8B]">
                                         <span aria-hidden="true" className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: event.color }} />
                                         <span className="min-w-0 flex-1 break-words">
