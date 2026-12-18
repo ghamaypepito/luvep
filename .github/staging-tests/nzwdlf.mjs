@@ -134,6 +134,53 @@ try {
             assert.deepEqual(requestedRows(await readRows(list)), expected);
             await sidebar.screenshot({ path: 'proof/' + role + '-sidebar-with-hr-fixture.png' });
         }
+
+        if (role === 'admin') {
+            status = 'module screenshots';
+            mkdirSync('proof/modules', { recursive: true });
+            const reports = new Array(expected.length);
+            const links = Object.fromEntries(Object.entries(expectedSubmenus).map(([name, entries]) => [name, entries[0][1]]));
+            for (const [index, [name, href]] of expected.entries()) {
+                if (href || (name === 'HR Portal' && !setup.hr)) continue;
+                const toggle = sidebar.getByRole('button', { name, exact: true });
+                if (!await toggle.locator('..').locator(':scope > div').first().evaluate(node => node.className.includes('grid-rows-[1fr]'))) {
+                    await toggle.click();
+                }
+                const file = String(index + 1).padStart(2, '0') + '-' + name.toLowerCase().replaceAll(' ', '-');
+                await sidebar.screenshot({ path: 'proof/modules/' + file + '-menu.png' });
+            }
+            const workers = Array.from({ length: 3 }, (_, offset) => (async () => {
+                const viewPage = await page.context().newPage();
+                try {
+                    for (let index = offset; index < expected.length; index += 3) {
+                        const [name, href] = expected[index];
+                        const route = href || links[name];
+                        const file = String(index + 1).padStart(2, '0') + '-' + name.toLowerCase().replaceAll(' ', '-');
+                        if (name === 'HR Portal' && !setup.hr) {
+                            reports[index] = { module: name, route, outcome: 'HR is disabled on staging. See the HR visibility fixture screenshot.' };
+                            continue;
+                        }
+                        try {
+                            const response = await viewPage.goto(origin + route, { waitUntil: 'domcontentloaded', timeout: 30000 });
+                            const heading = viewPage.locator('h1:visible').first();
+                            await heading.waitFor({ state: 'visible', timeout: 12000 }).catch(() => {});
+                            const finalRoute = new URL(viewPage.url()).pathname;
+                            const pageTitle = await heading.innerText({ timeout: 2000 }).catch(() => '');
+                            const masks = viewPage.locator('tbody, input, textarea, [contenteditable="true"], [data-private]');
+                            await viewPage.screenshot({ path: 'proof/modules/' + file + '.png', mask: [masks], maskColor: '#e2e8f0', timeout: 15000 });
+                            reports[index] = { module: name, route, status: response?.status(), finalRoute, pageTitle, file: file + '.png' };
+                        } catch (error) {
+                            reports[index] = { module: name, route, outcome: 'Screenshot unavailable: ' + error.name };
+                        }
+                    }
+                } finally {
+                    await viewPage.close();
+                }
+            })());
+            await Promise.all(workers);
+            writeFileSync('proof/modules/results.json', JSON.stringify(reports, null, 2) + '\n');
+            console.log('MODULE_PROOF ' + JSON.stringify(reports));
+        }
         await page.close();
     }
 
