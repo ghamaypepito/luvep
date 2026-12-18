@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useId, useRef } from "react";
 import { Head, usePage, router } from "@inertiajs/react";
 import { toast } from "sonner";
 import { viewingDate, viewingTime } from "@/lib/viewingSchedule";
@@ -186,7 +186,7 @@ export default function Calendar({ eventTypes = [], properties = [], viewingStat
 
                 {/* Calendar body */}
                 <div className="min-w-0 flex-1">
-                    {view === "month" && <MonthView start={start} anchor={anchor} events={events} onSelect={setSelected} />}
+                    {view === "month" && <MonthView start={start} anchor={anchor} events={events} loading={loading} onSelect={setSelected} />}
                     {view === "week" && <ListView start={start} days={7} events={events} onSelect={setSelected} />}
                     {view === "day" && <ListView start={start} days={1} events={events} onSelect={setSelected} />}
                     {view === "agenda" && <AgendaView events={events} onSelect={setSelected} />}
@@ -233,7 +233,8 @@ function EventChip({ event, onSelect, compact = false }) {
     );
 }
 
-function MonthView({ start, anchor, events, onSelect }) {
+function MonthView({ start, anchor, events, loading, onSelect }) {
+    const [scheduleDay, setScheduleDay] = useState(null);
     const cells = Array.from({ length: 42 }, (_, i) => addDays(start, i));
     const byDay = useMemo(() => {
         const m = {};
@@ -251,18 +252,92 @@ function MonthView({ start, anchor, events, onSelect }) {
                     const inMonth = day.getMonth() === anchor.getMonth();
                     const isToday = sameDay(day, new Date());
                     const dayEvents = byDay[ymd(day)] ?? [];
+                    const dateLabel = periodLabel("day", day);
                     return (
                         <div key={i} className={`min-h-[96px] border-b border-r border-gray-50 p-1.5 ${inMonth ? "bg-white" : "bg-gray-50/40"}`}>
-                            <div className={`mb-1 text-xs font-semibold ${isToday ? "inline-flex h-5 w-5 items-center justify-center rounded-full bg-[#1F5A8B] text-white" : inMonth ? "text-gray-700" : "text-gray-300"}`}>{day.getDate()}</div>
+                            <button type="button" aria-label={`View schedule for ${dateLabel}`} aria-haspopup="dialog"
+                                onClick={() => setScheduleDay(day)}
+                                className={`mb-1 inline-flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-xs font-semibold hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1F5A8B] ${isToday ? "bg-[#1F5A8B] text-white" : inMonth ? "text-gray-700" : "text-gray-500"}`}>
+                                {day.getDate()}
+                            </button>
                             <div className="space-y-1">
                                 {dayEvents.slice(0, 3).map((e) => <EventChip key={e.id} event={e} onSelect={onSelect} compact />)}
-                                {dayEvents.length > 3 && <p className="px-1 text-[10px] font-medium text-gray-400">+{dayEvents.length - 3} more</p>}
+                                {dayEvents.length > 3 && <button type="button" aria-haspopup="dialog"
+                                    aria-label={`+${dayEvents.length - 3} more events on ${dateLabel}`}
+                                    onClick={() => setScheduleDay(day)}
+                                    className="block rounded px-1 text-left text-[10px] font-semibold text-[#1F5A8B] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1F5A8B]">
+                                    +{dayEvents.length - 3} more
+                                </button>}
                             </div>
                         </div>
                     );
                 })}
             </div>
+            {scheduleDay && <DailyScheduleDialog
+                day={scheduleDay}
+                events={byDay[ymd(scheduleDay)] ?? []}
+                loading={loading}
+                onClose={() => setScheduleDay(null)}
+                onSelect={(event) => { setScheduleDay(null); onSelect(event); }}
+            />}
         </div>
+    );
+}
+
+function DailyScheduleDialog({ day, events, loading, onClose, onSelect }) {
+    const dialog = useRef(null);
+    const title = useId();
+    useEffect(() => {
+        const element = dialog.current;
+        element.showModal();
+        return () => element.close();
+    }, []);
+    const closeSchedule = () => {
+        dialog.current.close();
+        onClose();
+    };
+
+    const orderedEvents = [...events].sort((a, b) =>
+        Number(Boolean(b.is_all_day)) - Number(Boolean(a.is_all_day))
+        || Date.parse(a.starts_at) - Date.parse(b.starts_at)
+    );
+
+    return (
+        <dialog ref={dialog} aria-labelledby={title}
+            onCancel={(event) => { event.preventDefault(); closeSchedule(); }}
+            className="fixed inset-0 m-auto max-h-[85dvh] w-[calc(100%-2rem)] max-w-lg overflow-hidden rounded-3xl bg-white p-0 shadow-xl backdrop:bg-black/40">
+            <div className="flex max-h-[85dvh] flex-col">
+                <header className="flex shrink-0 items-start justify-between gap-4 border-b border-gray-100 px-5 py-4">
+                    <div>
+                        <p className="text-sm font-medium text-gray-500">Daily schedule</p>
+                        <h2 id={title} className="text-lg font-bold text-gray-900">{periodLabel("day", day)}</h2>
+                    </div>
+                    <button type="button" aria-label="Close daily schedule" onClick={closeSchedule}
+                        className="rounded-lg p-2 text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1F5A8B]">
+                        <X size={18} aria-hidden="true" />
+                    </button>
+                </header>
+                <div className="overflow-y-auto overscroll-contain px-3 py-2">
+                    {loading ? <p role="status" className="px-2 py-4 text-sm text-gray-600">Loading events…</p> : orderedEvents.length === 0
+                        ? <p className="px-2 py-4 text-sm text-gray-600">No events scheduled for this date.</p>
+                        : <ul className="divide-y divide-gray-100">
+                            {orderedEvents.map((event) => (
+                                <li key={event.id}>
+                                    <button type="button" onClick={() => { dialog.current.close(); onSelect(event); }}
+                                        className="flex w-full items-start gap-3 rounded-lg px-2 py-3 text-left hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#1F5A8B]">
+                                        <span aria-hidden="true" className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: event.color }} />
+                                        <span className="min-w-0 flex-1 break-words">
+                                            <span className="block text-sm font-semibold text-gray-900">{event.title}</span>
+                                            {event.subtitle && <span className="mt-0.5 block text-xs text-gray-600">{event.subtitle}</span>}
+                                        </span>
+                                        <span className="shrink-0 whitespace-nowrap text-xs font-medium text-gray-600">{event.is_all_day ? "All day" : eventTime(event)}</span>
+                                    </button>
+                                </li>
+                            ))}
+                        </ul>}
+                </div>
+            </div>
+        </dialog>
     );
 }
 
