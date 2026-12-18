@@ -97,7 +97,8 @@ try {
     const view = { viewport: { width: 1500, height: 1560 } };
     for (const role of ['admin', 'super_admin']) {
         status = role + ' sidebar order and links';
-        const page = await browser.newPage(view);
+        const context = await browser.newContext(view);
+        const page = await context.newPage();
         await login(page, setup.accounts[role]);
         await page.goto(origin + '/admin/dashboard');
         const sidebar = page.locator('aside.md-workspace-sidebar');
@@ -181,7 +182,7 @@ try {
             writeFileSync('proof/modules/results.json', JSON.stringify(reports, null, 2) + '\n');
             console.log('MODULE_PROOF ' + JSON.stringify(reports));
         }
-        await page.close();
+        await context.close();
     }
 
     status = 'existing non-admin access restrictions';
