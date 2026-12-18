@@ -1,0 +1,54 @@
+name: Verify TKT-2QBGDU family portal access
+on:
+  push:
+    branches: [codex/verify-2qbgdu-staging]
+permissions:
+  contents: read
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - run: composer install --no-interaction --prefer-dist
+      - run: |
+          cp .env.example .env
+          php artisan key:generate
+          php vendor/bin/phpunit tests/Feature/Immigration/FamilyVifAccessTest.php tests/Feature/Immigration/CaseAssessmentInvitationTest.php
+  staging:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Wait for the staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 50197030289 --exit-status --interval 10
+      - name: Install browser runner
+        run: |
+          npm --prefix /tmp/qa-2qbgdu-browser install --no-save --package-lock=false @playwright/test@1.59.1
+          /tmp/qa-2qbgdu-browser/node_modules/.bin/playwright install --with-deps chromium
+          ln -s /tmp/qa-2qbgdu-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify staging with synthetic clients
+        run: node .github/staging-tests/2qbgdu.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TKT-2QBGDU-staging-screenshots
+          path: proof/
+          if-no-files-found: warn
+          retention-days: 30
