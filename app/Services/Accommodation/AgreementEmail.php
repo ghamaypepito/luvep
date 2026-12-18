@@ -12,6 +12,13 @@ use Throwable;
 
 class AgreementEmail
 {
+    public function signingDeliveryError(): ?string
+    {
+        return app(AgreementMailAvailability::class)->isOutOfCredits()
+            ? 'Signing email was not sent because the mail provider has no email credits. Use Resend signing emails once sending capacity is restored.'
+            : null;
+    }
+
     public static function exaltAddress(): ?string
     {
         $address = config('mail.accommodation_signed_copy_to');
@@ -21,25 +28,32 @@ class AgreementEmail
 
     public function signingLink(AccommodationAgreement $agreement, string $recipient, ?int $index = null): bool
     {
+        $url = $agreement->signingUrl($index);
+        if (! $url || ! filter_var($recipient, FILTER_VALIDATE_EMAIL) || $this->signingDeliveryError()) {
+            return false;
+        }
+
         $person = $index === null ? null : $agreement->data['subtenants'][$index];
         $name = $person ? trim($person['first_name'].' '.($person['last_name'] ?? '')) : $agreement->client_name;
 
         return $this->queue($agreement, 'signing_link', $recipient, new AgreementSigningLink(
-            $name ?: 'there', $agreement->typeLabel(), $agreement->signingUrl($index)
+            $name ?: 'there', $agreement->typeLabel(), $url
         ));
     }
 
     public function signingLinks(AccommodationAgreement $agreement): bool
     {
         $queued = true;
+        $pending = false;
         foreach ($agreement->data['signer_indexes'] as $index) {
             if (isset($agreement->data['tenant_signatures'][$index])) {
                 continue;
             }
-            $queued = $this->signingLink($agreement, $agreement->data['subtenants'][$index]['email'], $index) && $queued;
+            $pending = true;
+            $queued = $this->signingLink($agreement, $agreement->data['subtenants'][$index]['email'] ?? '', $index) && $queued;
         }
 
-        return $queued;
+        return $pending && $queued;
     }
 
     public function completedCopy(AccommodationAgreement $agreement, bool $exalt = false): bool

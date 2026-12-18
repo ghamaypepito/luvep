@@ -74,7 +74,7 @@ class AccommodationAgreement extends Model
             return $this->signing_token;
         }
 
-        $index ??= $this->data['signer_indexes'][0];
+        $index ??= $this->data['signer_indexes'][0] ?? null;
         if (! in_array($index, $this->data['signer_indexes'], true)) {
             return null;
         }
@@ -89,7 +89,7 @@ class AccommodationAgreement extends Model
     {
         $credential = $this->signingCredential($index);
 
-        return $credential ? route('agreement.sign.show', $credential) : null;
+        return $credential ? rtrim(config('app.url'), '/').route('agreement.sign.show', $credential, absolute: false) : null;
     }
 
     public static function resolveSigningCredential(string $token, bool $lock = false): array
@@ -111,6 +111,19 @@ class AccommodationAgreement extends Model
         abort_if($agreement->hasIndividualSigners(), 404);
 
         return [$agreement, null];
+    }
+
+    public function legacySigningRecipient(): ?string
+    {
+        return data_get($this->data, 'recipient_email')
+            ?? $this->eoiSubmission?->email
+            ?? $this->preTenancyForm?->email;
+    }
+
+    public function canSendSigningLinks(): bool
+    {
+        return ! $this->archived_at && ! $this->signed_at
+            && in_array($this->status, [self::STATUS_SENT, self::STATUS_VIEWED], true);
     }
 
     public function canRevise(): bool
