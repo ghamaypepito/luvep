@@ -976,8 +976,10 @@ Route::middleware(['auth'])->group(function () {
             ->name('admin.portal-invitation.revoke');
         Route::post('/admin/leads/{id}/portal-invitation/generate-credentials', [LeadPortalInvitationController::class, 'generateCredentials'])
             ->name('admin.portal-invitation.generate-credentials');
+        Route::get('/admin/leads/{id}/portal-invitation/family-review', [LeadPortalInvitationController::class, 'reviewFamilyCases'])
+            ->middleware('can:administer-accounts')->whereNumber('id')->name('admin.portal-invitation.family-review');
         Route::post('/admin/leads/{id}/portal-invitation/family-cases', [LeadPortalInvitationController::class, 'grantFamilyCases'])
-            ->whereNumber('id')->name('admin.portal-invitation.family-cases');
+            ->middleware('can:administer-accounts')->whereNumber('id')->name('admin.portal-invitation.family-cases');
         Route::post('/admin/leads/{id}/portal-invitation/reset-password', [LeadPortalInvitationController::class, 'resetPassword'])
             ->name('admin.portal-invitation.reset-password');
     });
