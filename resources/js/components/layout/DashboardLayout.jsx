@@ -101,10 +101,12 @@ export default function DashboardLayout({
     const driveRoles=['super_admin','admin','sales','education','english','immigration','immigration_manager','immigration_adviser','accommodation','finance','agent','sub_agent','lead'];
     const portalPath=url.match(/^\/portal\/([a-z-]+)\//)?.[1];
     const driveHref=user?.role==='lead'?'/portal/lead/media-drive':portalPath?`/portal/${portalPath}/media-drive`:'/admin/media-drive';
+    // Keep the main Admin Dashboard ahead of Media Drive even when a Super Dashboard precedes it.
+    const drivePosition = Math.max(1, nav.findIndex((item) => item.href === "/admin/dashboard") + 1);
     const navWithPortals = [
-        ...nav.slice(0,1),
+        ...nav.slice(0, drivePosition),
         ...(driveRoles.includes(user?.role)?[{name:user.role==='lead'?'Shared folders':'Media Drive',href:driveHref,icon:<FolderOpen size={20}/>}]:[]),
-        ...nav.slice(1),
+        ...nav.slice(drivePosition),
         ...(portalPath !== 'accommodation' && grantedModules.includes('accommodation_finance')
             ? [{ name: "Accommodation Finance", href: "/portal/accommodation/rent-utilities", icon: <Wallet size={20} /> }] : []),
         ...(hr?.enabled && (hr?.employee || Object.values(hr?.permissions || {}).some(Boolean)) ? [{name: "HR Portal", href: "/portal/hr/dashboard", icon: <LayoutGrid size={20} />}]: []),
