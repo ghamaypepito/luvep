@@ -54,6 +54,10 @@ if ($result['brevo_key_configured']) {
     $from = '2026-12-17';
     $to = '2026-12-18';
     $reader = Illuminate\Support\Facades\Http::withHeaders(['api-key' => $key])->acceptJson()->timeout(12);
+    $account = $reader->get('https://api.brevo.com/v3/account');
+    $result['provider_account'] = ['http'=>$account->status(),'relay_enabled'=>$account->json('relay.enabled'),
+        'email_plan'=>collect($account->json('plan', []))->reject(fn ($plan) => ($plan['type'] ?? null) === 'sms')->map(fn ($plan) => \Illuminate\Support\Arr::only($plan,['type','credits','creditsType']))->values()->all(),
+        'smtp_account_matches'=>is_string($account->json('relay.data.userName')) && strcasecmp($account->json('relay.data.userName'), (string) config('mail.mailers.smtp.username'))===0];
     foreach ([17,18,19] as $id) {
         $a = AccommodationAgreement::find($id);
         if (! $a) continue;
@@ -66,7 +70,14 @@ if ($result['brevo_key_configured']) {
                 $events = $reader->get('https://api.brevo.com/v3/smtp/statistics/events',$query);
                 $match = collect($messages->json('transactionalEmails', []))->where('subject','Your Exalt tenancy agreement — ready to sign')->keyBy('messageId');
                 $counts = collect($events->json('events', []))->filter(fn ($event) => $match->has($event['messageId'] ?? ''))->countBy('event')->all();
-                $result['brevo'][] = ['agreement'=>$id,'signer'=>$index,'domain'=>str_contains($address,'@gmail.com')?'gmail':'other',
+                $classes = [];
+                foreach ($events->json('events', []) as $event) {
+                    if (! $match->has($event['messageId'] ?? '') || ! in_array($event['event'] ?? '', ['error','blocked','hardBounce','softBounce','deferred','invalid_email'], true)) continue;
+                    foreach (['credit','quota','limit','blocked','suspend','authentication','blacklist','invalid','bounce','policy','mailbox','throttle'] as $category) {
+                        if (stripos((string) ($event['reason'] ?? ''),$category)!==false) $classes[]=$category;
+                    }
+                }
+                $result['brevo'][] = ['agreement'=>$id,'signer'=>$index,'all_recent_events'=>count($events->json('events', [])),'reason_categories'=>array_values(array_unique($classes)),'domain'=>str_contains($address,'@gmail.com')?'gmail':'other',
                     'messages_status'=>$messages->status(),'events_status'=>$events->status(),'provider_code'=>$messages->json('code'),'matching_messages'=>$match->count(),'events'=>$counts];
             } catch (Throwable $exception) {
                 $result['brevo'][] = ['agreement'=>$id,'signer'=>$index,'error_type'=>$exception::class];
