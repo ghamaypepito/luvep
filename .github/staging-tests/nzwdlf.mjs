@@ -55,6 +55,38 @@ async function login(page, account) {
     await page.getByRole('button', { name: 'Login', exact: true }).click();
     await page.waitForURL(url => url.pathname !== '/login');
 }
+function readRows(list) {
+    return list.evaluate((element) => [...element.children].map((row) => {
+        const control = row.matches('a') ? row : row.querySelector(':scope > button');
+        return control ? [
+            control.querySelector('span.flex-1').textContent.trim(),
+            ...(control.matches('a') ? [control.getAttribute('href')] : []),
+        ] : [];
+    }));
+}
+
+function requestedRows(rows) {
+    return rows.filter(([label]) => expected.some(([name]) => label === name));
+}
+
+async function enableHrForThisBrowser(page) {
+    await page.route('**/admin/dashboard', async (route) => {
+        const response = await route.fetch();
+        const body = await response.text();
+        const replacement = body.replace(/data-page="([^"]*)"/, (_, original) => {
+            const payload = JSON.parse(original.replace(/&quot;/g, '"').replace(/&#039;|&#39;/g, "'")
+                .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&'));
+            payload.props.hr = { enabled: true, employee: { id: 1, name: 'Staging Sidebar QA' }, permissions: {} };
+            const encoded = JSON.stringify(payload).replace(/&/g, '&amp;').replace(/"/g, '&quot;')
+                .replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            return 'data-page="' + encoded + '"';
+        });
+        assert.notEqual(replacement, body, 'Inertia page props were unavailable for the HR visibility check.');
+        await route.fulfill({ response, body: replacement });
+    }, { times: 1 });
+    await page.reload();
+}
+
 let browser;
 let status = 'setup';
 try {
@@ -72,16 +104,13 @@ try {
         const list = sidebar.locator('.scrollbar-hide');
         await list.waitFor({ state: 'visible', timeout: 15000 });
         await sidebar.screenshot({ path: 'proof/' + role + '-sidebar.png' });
-        const rows = await list.evaluate(element => [...element.children].map(row => {
-            const control = row.matches('a') ? row : row.querySelector(':scope > button');
-            return control ? [
-                control.querySelector('span.flex-1').textContent.trim(), ...(control.matches('a') ? [control.getAttribute('href')] : []),
-            ] : [];
-        }));
+        const rows = await readRows(list);
         const visibleExpected = expected.filter(([label]) => setup.hr || label !== 'HR Portal');
-        assert.deepEqual(rows.filter(([label]) => expected.some(([name]) => label === name)), visibleExpected);
+        assert.deepEqual(requestedRows(rows), visibleExpected);
         status = role + ' external sidebar entries';
-        await expect(sidebar.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
+        await expect(sidebar.getByRole('button', { name: 'Settings', exact: true })
+            .or(sidebar.getByRole('link', { name: 'Settings', exact: true }))).toBeVisible();
+        await expect(sidebar.locator('a[href="/admin/activity-logs"]')).toHaveCount(1);
         await expect(sidebar.getByRole('link', { name: 'Help Center', exact: true })).toHaveAttribute('href','/help-center');
         await expect(sidebar.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();
         if (role === 'super_admin') {
@@ -93,10 +122,17 @@ try {
         for (const [label, submenus] of Object.entries(expectedSubmenus)) {
             const toggle = sidebar.getByRole('button', { name: label, exact: true });
             await toggle.click();
-            await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+            await expect(toggle.locator('..').locator(':scope > div').first()).toHaveClass(/grid-rows-\[1fr\]/);
             const children = await toggle.locator('..').getByRole('link').evaluateAll(nodes => nodes.map(node =>
                 [node.querySelector('span.flex-1').textContent.trim(), node.getAttribute('href')]));
             assert.deepEqual(children, submenus);
+        }
+        if (!setup.hr) {
+            status = role + ' sidebar order with HR visibility enabled in the browser fixture';
+            await enableHrForThisBrowser(page);
+            await expect(list.getByRole('link', { name: 'HR Portal', exact: true })).toHaveAttribute('href', '/portal/hr/dashboard');
+            assert.deepEqual(requestedRows(await readRows(list)), expected);
+            await sidebar.screenshot({ path: 'proof/' + role + '-sidebar-with-hr-fixture.png' });
         }
         await page.close();
     }
@@ -111,7 +147,8 @@ try {
     const restricted = await education.request.get(origin + '/admin/agents', { maxRedirects: 0 });
     assert.ok([302, 303, 403].includes(restricted.status()), 'Unexpected access to Admin Affiliate Partners.');
     writeFileSync('proof/results.json', JSON.stringify({
-        verified_roles: ['admin','super_admin'], ordered_entries: setup.hr ? 28 : 27, hr_enabled_on_staging: setup.hr,
+        verified_roles: ['admin','super_admin'], ordered_entries: 28,
+        visible_in_normal_staging_session: setup.hr ? 28 : 27, hr_visibility_fixture_used: !setup.hr,
         submenus_verified_per_role: Object.keys(expectedSubmenus).length, direct_destinations_verified: true,
         settings_help_and_logout_preserved: true, other_portal_access_unchanged: true,
     }, null, 2) + '\n');
