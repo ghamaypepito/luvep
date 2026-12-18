@@ -7,7 +7,7 @@ permissions:
   actions: read
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-22.04
     timeout-minutes: 18
     env:
       QA_USER: ${{ secrets.VPS_USER }}
@@ -33,7 +33,7 @@ jobs:
           PY
           sha=$(sha256sum app/Jobs/SendCampaign.php | cut -d' ' -f1)
           for attempt in 1 2 3; do
-            if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$QA_USER@$QA_HOST" "cd /var/www/epathways-staging && QA_JOB=$sha python3 -" < ekicle-run.py > ekicle-results.json; then
+            if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=35 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$QA_USER@$QA_HOST" "cd /var/www/epathways-staging && QA_JOB=$sha python3 -" < ekicle-run.py > ekicle-results.json; then
               cat ekicle-results.json
               printf '### Bulk Mail staging load verification\n\n' >> "$GITHUB_STEP_SUMMARY"
               python3 -m json.tool ekicle-results.json | awk 'BEGIN {print "```json"} {print} END {print "```"}' >> "$GITHUB_STEP_SUMMARY"
