@@ -54,7 +54,7 @@ try {
     assert.equal(new URL(f.legacy).origin,f.origin);
     assert.equal((await client.goto(f.legacy)).status(),200);
     await expect(client.locator('iframe[title="Agreement"]')).toBeVisible();
-    await proof(client.locator('main'),'older-agreement-works');
+    await client.screenshot({path:'proof/older-agreement-works.png',animations:'disabled'});
 
     step='staff can distinguish transport acceptance and see the message reference';
     await staff.goto(f.origin+'/portal/accommodation/forms/agreements/'+f.id+'/history');
