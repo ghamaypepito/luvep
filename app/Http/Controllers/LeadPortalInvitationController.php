@@ -388,7 +388,7 @@ class LeadPortalInvitationController extends Controller
                     'portal_invitation_expires_at' => null,
                     'portal_invitation_accepted_at' => now(),
                 ]);
-                $access->grant($existing, $lead, $ids, Auth::id());
+                $access->grant($existing->refresh(), $lead, $ids, Auth::id());
 
                 return [$lead, $plainPassword, $existing->email];
             }, 3);

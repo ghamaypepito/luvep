@@ -64,7 +64,7 @@ class FamilyAssessmentAccess
 
     public function emailCollision(Lead $primary, bool $lock = false): ?User
     {
-        return User::where(fn ($query) => $query->whereNull('lead_id')->orWhere('lead_id', '!=', $primary->id))
+        return User::withTrashed()->where(fn ($query) => $query->whereNull('lead_id')->orWhere('lead_id', '!=', $primary->id))
             ->whereRaw('LOWER(TRIM(email)) = ?', [$this->email($primary->email)])
             ->orderByRaw('CASE WHEN role = ? THEN 1 ELSE 0 END', [User::ROLE_REVOKED_LEAD])
             ->orderBy('id')->when($lock, fn ($query) => $query->lockForUpdate())->first();
@@ -107,7 +107,7 @@ class FamilyAssessmentAccess
 
     private function canRelease(User $holder, ?Lead $formerCase, string $email): bool
     {
-        return $holder->role === User::ROLE_REVOKED_LEAD && $formerCase?->is_immigration_case
+        return ! $holder->trashed() && $holder->role === User::ROLE_REVOKED_LEAD && $formerCase?->is_immigration_case
             && (int) $holder->lead_id === $formerCase->id
             && filter_var($this->email($formerCase->email), FILTER_VALIDATE_EMAIL)
             && $this->email($formerCase->email) !== $email
