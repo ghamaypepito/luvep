@@ -96,6 +96,9 @@ const ADMIN_NAV = [
         icon: <Megaphone size={20} />,
         children: [
             {
+                name: "Marketing portal", href: "/portal/marketing/dashboard", icon: <LayoutDashboard size={20} />, module: "marketing_portal",
+            },
+            {
                 name: "Social",
                 icon: <Radio size={20} />,
                 children: [

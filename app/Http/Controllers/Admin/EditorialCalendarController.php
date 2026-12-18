@@ -6,7 +6,6 @@ use App\Http\Controllers\Controller;
 use App\Models\EditorialArticle;
 use App\Models\EditorialSocialDelivery;
 use App\Models\MarketingPost;
-use App\Services\Ghl\GhlConnection;
 use App\Services\Ghl\GhlSocialReader;
 use App\Support\EditorialBrief;
 use App\Support\Seo;
@@ -51,7 +50,7 @@ class EditorialCalendarController extends Controller
 
     private function socialPosts()
     {
-        return MarketingPost::where('location_id', GhlConnection::LOCATION)->where('account_id', GhlSocialReader::ACCOUNT)
+        return MarketingPost::forContentCalendar()
             ->select('id', 'version', 'campaign', 'service', 'status', 'scheduled_at', 'updated_at', 'post_type', 'publish_now', 'ghl_post_id');
     }
 

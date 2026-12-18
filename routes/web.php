@@ -754,6 +754,10 @@ Route::middleware(['auth'])->group(function () {
 
     // Admin area — admin role only; department-portal staff are kept out by 'portal:admin'.
     Route::middleware('portal:admin')->group(function () {
+        Route::get('/portal/marketing/dashboard', \App\Http\Controllers\Portal\MarketingDashboardController::class)
+            ->middleware(['module:marketing_portal', \App\Http\Middleware\EnsureSocialTeamAccess::class])
+            ->name('portal.marketing.dashboard');
+
         Route::redirect('/admin', '/admin/dashboard');
         Route::get('/admin/dashboard', function () {
             return inertia('admin/Dashboard', [
