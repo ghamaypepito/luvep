@@ -2,6 +2,9 @@
 
 namespace App\Models;
 
+use App\Services\Ghl\GhlConnection;
+use App\Services\Ghl\GhlSocialReader;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
@@ -17,6 +20,11 @@ class MarketingPost extends Model
     protected function casts(): array
     {
         return ['version' => 'integer', 'approved_version' => 'integer', 'scheduled_at' => 'immutable_datetime', 'publish_now' => 'boolean'];
+    }
+
+    public function scopeForContentCalendar(Builder $query): Builder
+    {
+        return $query->where('location_id', GhlConnection::LOCATION)->where('account_id', GhlSocialReader::ACCOUNT);
     }
 
     public function canMoveInCalendar(): bool

@@ -1,3 +1,4 @@
+import { manilaDeadline } from "./manilaTime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
 import { toast } from "sonner";
@@ -44,7 +45,7 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 const isoPlus = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return d.toISOString().slice(0, 10); };
 
 // "Tue, 25 Aug at 5pm · today" — the human due-date preview line.
-const humanDue = (dateIso, timeStr) => {
+const humanDue = (dateIso, timeStr, manilaToday) => {
     if (!dateIso) return "";
     const d = new Date(`${dateIso}T${timeStr || "09:00"}`);
     if (Number.isNaN(d.getTime())) return "";
@@ -55,7 +56,7 @@ const humanDue = (dateIso, timeStr) => {
     const ampm = hr >= 12 ? "pm" : "am";
     hr = hr % 12 || 12;
     const t = min ? `${hr}:${String(min).padStart(2, "0")}${ampm}` : `${hr}${ampm}`;
-    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const today = manilaToday ? new Date(manilaToday + "T00:00") : new Date(); today.setHours(0, 0, 0, 0);
     const target = new Date(`${dateIso}T00:00`);
     const diff = Math.round((target - today) / 86400000);
     const rel = diff === 0 ? "today" : diff === 1 ? "tomorrow" : diff > 1 ? `in ${diff} days` : diff === -1 ? "yesterday" : `${-diff} days ago`;
@@ -66,6 +67,7 @@ export default function NewTaskModal({
     open,
     onClose,
     department,          // current portal's department
+    manilaToday,
     staffOptions = [],   // [{id, name, role?, avatar_url?}]
     lockedRecord = null, // {id, lead_id, name, record_type} — from a record detail page
     onCreated,           // optional callback after a successful create
@@ -81,7 +83,7 @@ export default function NewTaskModal({
     const [description, setDescription] = useState("");
     const [priority, setPriority] = useState("normal");
     const [repeat, setRepeat] = useState("never");
-    const [dueDate, setDueDate] = useState(todayIso());
+    const [dueDate, setDueDate] = useState(manilaToday || todayIso());
     const [dueTime, setDueTime] = useState("17:00");
     const [assigneeIds, setAssigneeIds] = useState([]);
     const [relatedRecords, setRelatedRecords] = useState(lockedRecord ? [lockedRecord] : []);
@@ -98,7 +100,7 @@ export default function NewTaskModal({
         setDescription("");
         setPriority("normal");
         setRepeat("never");
-        setDueDate(todayIso());
+        setDueDate(manilaToday || todayIso());
         setDueTime("17:00");
         setAssigneeIds([]);
         setRelatedRecords(lockedRecord ? [lockedRecord] : []);
@@ -135,7 +137,7 @@ export default function NewTaskModal({
     // ── Submit ────────────────────────────────────────────────────────────
     const buildPayload = () => {
         const isLinked = relatedRecords.length > 0;
-        const dueAt = `${dueDate} ${dueTime || "17:00"}:00`;
+        const dueAt = manilaToday && dueDate ? manilaDeadline(dueDate, dueTime) : `${dueDate} ${dueTime || "17:00"}:00`;
         const recurrence_config = repeat === "never" ? null : {
             frequency: repeat,
             day_of_week: repeat === "weekly" ? new Date(`${dueDate}T00:00`).toLocaleDateString(undefined, { weekday: "long" }) : null,
@@ -255,12 +257,12 @@ export default function NewTaskModal({
                                     <input
                                         type="date"
                                         value={dueDate}
-                                        min={todayIso()}
+                                        min={manilaToday || todayIso()}
                                         onChange={(e) => setDueDate(e.target.value)}
                                         className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900/10"
                                     />
                                 </Field>
-                                <Field label="Time">
+                                <Field label={manilaToday ? "Time (Manila)" : "Time"}>
                                     <input
                                         type="time"
                                         value={dueTime}
@@ -273,7 +275,9 @@ export default function NewTaskModal({
                             {/* Quick date chips */}
                             <div className="flex flex-wrap gap-2 -mt-1">
                                 {[["Today", 0], ["Tomorrow", 1], ["Next week", 7]].map(([label, days]) => {
-                                    const iso = isoPlus(days);
+                                    const iso = manilaToday
+                                        ? new Date(Date.parse(manilaToday) + days * 86400000).toISOString().slice(0, 10)
+                                        : isoPlus(days);
                                     const active = dueDate === iso;
                                     return (
                                         <button
@@ -287,8 +291,8 @@ export default function NewTaskModal({
                                     );
                                 })}
                             </div>
-                            {humanDue(dueDate, dueTime) && (
-                                <p className="text-[11px] text-gray-400 -mt-2">{humanDue(dueDate, dueTime)}</p>
+                            {humanDue(dueDate, dueTime, manilaToday) && (
+                                <p className="text-[11px] text-gray-400 -mt-2">{humanDue(dueDate, dueTime, manilaToday)}</p>
                             )}
                             {errors.due_at && <p className="-mt-2 text-[11px] text-red-600">{errors.due_at}</p>}
 
