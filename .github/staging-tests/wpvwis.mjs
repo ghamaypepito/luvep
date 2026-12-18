@@ -63,6 +63,7 @@ try {
     await modal.screenshot({ path: 'proof/schedule-from-plus-3-more.png', animations: 'disabled' });
     await closeModal.click();
     await expect(modal).toHaveCount(0);
+    await expect(overflow).toBeFocused();
 
     for (const [index, event] of fixture.expected.entries()) {
         step = 'open and verify the details for event ' + (index + 1);
