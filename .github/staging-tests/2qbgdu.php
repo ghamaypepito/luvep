@@ -15,7 +15,7 @@ $prefix = "QA-2QBGDU-{$run}";
 $origin = 'https://staging.epathways.co.nz';
 if (!preg_match('/^\d+-\d+$/D', $run) || rtrim(config('app.url'), '/') !== $origin
     || DB::connection()->getDatabaseName() !== 'epathways_staging'
-    || !hash_equals((string)getenv('QA_HASH'), hash_file('sha256', 'app/Http/Controllers/LeadPortalInvitationController.php'))) exit(2);
+    || (getenv('QA_MODE') !== 'cleanup' && !hash_equals((string)getenv('QA_HASH'), hash_file('sha256', 'app/Http/Controllers/LeadPortalInvitationController.php')))) exit(2);
 
 function verify(bool $condition, string $name): void {
     if (! $condition) throw new RuntimeException($name);
@@ -117,7 +117,7 @@ try {
             ];
             [$response, $request] = requestAs($session, 'POST', "/admin/leads/{$target->id}/portal-invitation/generate-credentials", $data);
             $credentials = $request->session()->get('generated_credentials');
-            verify($response->isRedirect() && ($credentials['email'] ?? null) === $target->email, 'Recovery did not generate credentials.');
+            verify($response->isRedirect() && ($credentials['email'] ?? null) === $target->email, 'Recovery did not generate credentials. HTTP '.$response->getStatusCode().' '.$request->session()->get('errors')?->first());
             $new = $target->portalUser()->sole();
             $old = $prior->portalUser()->sole();
             verify($old->role === User::ROLE_REVOKED_LEAD && !$old->is_active && str_ends_with($old->email, '@portal.invalid'), 'Old login remains usable.');

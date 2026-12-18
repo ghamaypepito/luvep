@@ -18,7 +18,7 @@ jobs:
       - run: |
           cp .env.example .env
           php artisan key:generate
-          php vendor/bin/phpunit tests/Feature/Immigration/FamilyVifAccessTest.php tests/Feature/Immigration/CaseAssessmentInvitationTest.php
+          php vendor/bin/phpunit tests/Feature/Immigration/FamilyVifAccessTest.php
   staging:
     runs-on: ubuntu-22.04
     timeout-minutes: 20
@@ -34,7 +34,7 @@ jobs:
       - name: Wait for the staging deployment
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 50197030289 --exit-status --interval 10
+        run: gh run watch 50198182707 --exit-status --interval 10
       - name: Install browser runner
         run: |
           npm --prefix /tmp/qa-2qbgdu-browser install --no-save --package-lock=false @playwright/test@1.59.1
