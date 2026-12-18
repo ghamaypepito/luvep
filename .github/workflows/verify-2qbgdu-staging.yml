@@ -34,7 +34,7 @@ jobs:
       - name: Wait for the staging deployment
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 50198182707 --exit-status --interval 10
+        run: gh run watch 50198825835 --exit-status --interval 10
       - name: Install browser runner
         run: |
           npm --prefix /tmp/qa-2qbgdu-browser install --no-save --package-lock=false @playwright/test@1.59.1

@@ -13,9 +13,11 @@ $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 $run = (string) getenv('QA_RUN');
 $prefix = "QA-2QBGDU-{$run}";
 $origin = 'https://staging.epathways.co.nz';
+$revisionFiles = ['app/Http/Controllers/LeadPortalInvitationController.php', 'app/Services/Immigration/FamilyAssessmentAccess.php', 'app/Models/Lead.php'];
+$revision = hash('sha256', implode('', array_map('file_get_contents', $revisionFiles)));
 if (!preg_match('/^\d+-\d+$/D', $run) || rtrim(config('app.url'), '/') !== $origin
     || DB::connection()->getDatabaseName() !== 'epathways_staging'
-    || (getenv('QA_MODE') !== 'cleanup' && !hash_equals((string)getenv('QA_HASH'), hash_file('sha256', 'app/Http/Controllers/LeadPortalInvitationController.php')))) exit(2);
+    || (getenv('QA_MODE') !== 'cleanup' && !hash_equals((string) getenv('QA_HASH'), $revision))) exit(2);
 
 function verify(bool $condition, string $name): void {
     if (! $condition) throw new RuntimeException($name);
@@ -91,6 +93,13 @@ try {
         case 'change':
             caseRecord('returning')->update(['email' => caseEmail('household')]);
             caseRecord('excluded')->update(['email' => caseEmail('household')]);
+            $result = ['changed' => true];
+            break;
+        case 'move-linked':
+            $returning = caseRecord('returning');
+            verify($returning->family_assessment_user_id !== null, 'Shared case setup is incomplete.');
+            $returning->update(['email' => caseEmail('recover')]);
+            verify($returning->fresh()->family_assessment_user_id === null, 'Previous family access persisted after changing the email.');
             $result = ['changed' => true];
             break;
         case 'recover':

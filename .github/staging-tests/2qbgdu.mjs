@@ -8,7 +8,8 @@ const origin = 'https://staging.epathways.co.nz';
 const run = process.env.QA_RUN;
 assert.match(run, /^\d+-\d+$/);
 const fixtureSource = readFileSync('.github/staging-tests/2qbgdu.php');
-const revision = createHash('sha256').update(readFileSync('app/Http/Controllers/LeadPortalInvitationController.php')).digest('hex');
+const revisionFiles = ['app/Http/Controllers/LeadPortalInvitationController.php', 'app/Services/Immigration/FamilyAssessmentAccess.php', 'app/Models/Lead.php'];
+const revision = createHash('sha256').update(Buffer.concat(revisionFiles.map((file) => readFileSync(file)))).digest('hex');
 
 function fixture(mode) {
     const remote = 'cd /var/www/epathways-staging && QA_MODE=' + mode + ' QA_RUN=' + run + ' QA_HASH=' + revision + ' php';
@@ -108,11 +109,24 @@ try {
     await expect(changedEmailLogin.getByRole('heading', { name: /^Visa Assessment/ })).toHaveCount(2);
     await expect(changedEmailLogin.getByRole('heading', { name: /Visa Assessment.*Birch Family QA/ })).toBeVisible();
     assert.equal((await changedEmailLogin.request.get(origin + '/portal/lead/visa-assessment?case=' + setup.cases.excluded.id)).status(), 404);
+    step = 'moving an already linked case and reapproving it';
+    assert.deepEqual(fixture('move-linked'), { changed: true });
+    await changedEmailLogin.reload();
+    await expect(changedEmailLogin.getByRole('heading', { name: /^Visa Assessment/ })).toHaveCount(1);
+    assert.equal((await client.request.get(origin + '/portal/lead/visa-assessment?case=' + setup.cases.returning.id)).status(), 404);
+    dialog = await menu(setup.cases.target.name, 'Review family access');
+    await dialog.getByRole('checkbox', { name: /Birch Family QA/ }).check();
+    await dialog.getByRole('button', { name: 'Approve family assessments' }).click();
+    await expect(dialog).not.toBeVisible();
+    await client.reload();
+    await expect(client.getByRole('heading', { name: /^Visa Assessment/ })).toHaveCount(3);
+    await client.screenshot({ path: 'proof/05-three-assessments-after-new-approval.png' });
+
     writeFileSync('proof/results.json', JSON.stringify({
         email_change_refreshed_without_page_reload: true, admin_approval_required: true,
         active_email_holder_protected: true, revoked_email_recovered_with_audit: true,
         old_account_remained_disabled: true, separate_assessments_per_login: 2,
-        unapproved_case_denied: true, outbound_emails: 0,
+        already_linked_case_required_new_approval_after_email_change: true, unapproved_case_denied: true, outbound_emails: 0,
     }, null, 2) + '\n');
     console.log('PASS: live family review, refreshed case matches, confirmed revoked-account recovery, and case-isolated assessments');
 } catch (error) {
