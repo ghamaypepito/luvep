@@ -109,7 +109,7 @@ class FamilyVifAccessTest extends TestCase
 
         $this->actingAs($staff)->getJson($endpoint.'/family-review')->assertOk()->assertJsonCount(0, 'candidates');
         $member->update(['email' => ' FAMILY@example.test ']);
-        $unselected->update(['email' => $primary->email, 'portal_invitation_status' => null]);
+        $unselected->update(['email' => $primary->email, 'portal_invitation_status' => 'none']);
         $this->getJson($endpoint.'/family-review')->assertOk()->assertJsonPath('candidates.0.id', $member->id)
             ->assertJsonPath('candidates.1.id', $unselected->id);
         $this->assertNull($member->fresh()->family_assessment_user_id);
