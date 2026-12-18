@@ -109,8 +109,8 @@ export default function SalesBulkEmail({ templates = [], recipients = [], campai
             </div>
 
             {tab === "compose" && <Compose templates={templates} recipients={recipients} basePath={basePath} isSms={isSms} events={events} filterNewLeads={filterNewLeads} recipientLists={recipientLists} educationVisits={educationVisits} />}
-            {tab === "scheduled" && <CampaignTable rows={scheduled} empty="No scheduled campaigns." showCancel basePath={basePath} />}
-            {tab === "history" && <CampaignTable rows={history} empty="No campaigns sent yet." basePath={basePath} />}
+            {tab === "scheduled" && <CampaignTable rows={scheduled} empty="No scheduled campaigns." showCancel basePath={basePath} isSms={isSms} />}
+            {tab === "history" && <CampaignTable rows={history} empty="No campaigns sent yet." basePath={basePath} isSms={isSms} />}
         </div>
     );
 }
@@ -418,7 +418,7 @@ function Compose({ templates, recipients, basePath, isSms = false, events = [], 
     );
 }
 
-function CampaignTable({ rows, empty, showCancel = false, basePath = "/portal/sales/bulk-email" }) {
+function CampaignTable({ rows, empty, showCancel = false, basePath = "/portal/sales/bulk-email", isSms = false }) {
     const cancel = (c) => {
         if (!window.confirm(`Cancel "${c.name}"? It won't be sent.`)) return;
         router.post(`${basePath}/${c.id}/cancel`, {}, { preserveScroll: true });
@@ -433,7 +433,7 @@ function CampaignTable({ rows, empty, showCancel = false, basePath = "/portal/sa
                             <th className="px-5 py-3">Campaign</th>
                             <th className="px-5 py-3">Status</th>
                             <th className="px-5 py-3">Recipients</th>
-                            <th className="px-5 py-3">{showCancel ? "Scheduled for" : "Completed"}</th>
+                            <th className="px-5 py-3">{showCancel ? "Scheduled for" : isSms ? "Completed" : "Queued at"}</th>
                             <th className="px-5 py-3"></th>
                         </tr>
                     </thead>
@@ -447,12 +447,15 @@ function CampaignTable({ rows, empty, showCancel = false, basePath = "/portal/sa
                                     <span className="block text-[11px] text-gray-400">by {c.created_by || "—"} · {fmt(c.created_at)}</span>
                                 </td>
                                 <td className="px-5 py-3">
-                                    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${STATUS_CHIP[c.status] || "bg-gray-100 text-gray-500"}`}>{c.status}</span>
+                                    <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium capitalize ${STATUS_CHIP[c.status] || "bg-gray-100 text-gray-500"}`}>{!isSms && c.status === "sent" ? (c.queued > 0 ? "Processing" : "Dispatch complete") : c.status}</span>
                                 </td>
                                 <td className="px-5 py-3 text-sm text-gray-600">
                                     {["sent", "failed", "skipped"].includes(c.status) ? (
                                         <span className="inline-flex items-center gap-1">
-                                            <CheckCircle2 size={12} className="text-emerald-500" /> {c.sent}
+                                            <CheckCircle2 size={12} className="text-emerald-500" /> {isSms ? c.sent : c.accepted}{!isSms && " accepted"}
+                                            {!isSms && c.delivered > 0 && <span> · {c.delivered} delivered</span>}
+                                            {!isSms && c.queued > 0 && <span> · {c.queued} queued</span>}
+                                            {!isSms && c.deferred > 0 && <span> · {c.deferred} deferred</span>}
                                             {c.failed > 0 && <span className="text-rose-600 inline-flex items-center gap-0.5"> · <XCircle size={12} /> {c.failed}</span>}
                                             {c.skipped > 0 && <span className="text-gray-500"> · {c.skipped} skipped</span>}
                                             <span className="text-gray-400"> · {c.total} total</span>

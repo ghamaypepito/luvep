@@ -9,6 +9,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
@@ -25,6 +26,11 @@ class SendCampaign implements ShouldQueue
     public int $timeout = 600;
 
     public function __construct(public int $campaignId) {}
+
+    public function middleware(): array
+    {
+        return [(new WithoutOverlapping("bulk-campaign:{$this->campaignId}"))->releaseAfter(30)->expireAfter(660)];
+    }
 
     public function handle(CommunicationService $comms): void
     {
@@ -48,10 +54,23 @@ class SendCampaign implements ShouldQueue
         $fromName = $template?->from_name;
 
         foreach (array_chunk($campaign->recipient_lead_ids ?? [], 200) as $chunk) {
+            // A retried fan-out must not enqueue recipients it already handed off.
+            if (! $isSms) {
+                $handled = $campaign->logs()->whereIn('recipient_id', $chunk)->get(['recipient_id', 'status'])
+                    ->unique('recipient_id')->keyBy('recipient_id');
+                foreach ($handled as $log) {
+                    match ($log->status) {
+                        'skipped' => $skipped++,
+                        'failed', 'bounced', 'blocked' => $failed++,
+                        default => $sent++,
+                    };
+                }
+                $chunk = array_diff($chunk, $handled->keys()->all());
+            }
             $leads = Lead::whereIn('id', $chunk)
                 ->when($campaign->new_leads_only, fn ($query) => $query->inNewLeads())
                 ->get();
-            if ($campaign->new_leads_only) {
+            if ($campaign->new_leads_only || ! $isSms) {
                 foreach (array_diff($chunk, $leads->modelKeys()) as $leadId) {
                     $campaign->logs()->firstOrCreate(
                         ['recipient_type' => 'lead', 'recipient_id' => $leadId, 'status' => 'skipped'],
@@ -59,7 +78,9 @@ class SendCampaign implements ShouldQueue
                             'channel' => $campaign->channel,
                             'recipient_address' => '',
                             'subject' => $campaign->subject,
-                            'error_message' => 'Lead was no longer in New Leads when the campaign ran.',
+                            'error_message' => $campaign->new_leads_only
+                                ? 'Lead was no longer in New Leads when the campaign ran.'
+                                : 'Lead was unavailable when the campaign ran.',
                             'triggered_by_user_id' => $campaign->created_by,
                         ],
                     );
