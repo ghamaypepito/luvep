@@ -29,7 +29,7 @@ compiled._compile(result.outputFiles[0].text, compiled.filename);
 const {AdminLayout, AccommodationLayout, AffiliateAdminLayout} = compiled.exports;
 let root;
 async function render(url, role = 'admin', Layout = AdminLayout, affiliates = false) {
-    global.__epTestPage = { url, props: { auth: { user: { id: 1, role }, modules: affiliates ? ['agents'] : [], can_manage_affiliates: affiliates, portals: role === 'accommodation' ? [{key:role, href:'/portal/accommodation/dashboard', label:'Accommodation'}] : [], ai_enabled: false }, hr: null } };
+    global.__epTestPage = { url, props: { auth: { user: { id: 1, role }, modules: affiliates ? ['agents'] : [], can_manage_affiliates: affiliates, home_url: role === 'accommodation' ? '/portal/accommodation/dashboard' : '/admin/dashboard', portals: [], ai_enabled: false }, hr: null } };
     root ||= createRoot(document.getElementById('root'));
     await act(async () => root.render(React.createElement(Layout, null, 'Page content')));
 }

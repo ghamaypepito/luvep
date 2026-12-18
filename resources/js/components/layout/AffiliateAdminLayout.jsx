@@ -13,8 +13,7 @@ const footerNav = [{ name: 'Back to Admin', href: '/admin/dashboard', icon: <Arr
 export default function AffiliateAdminLayout({ children }) {
     const { auth } = usePage().props;
     const admin = ['admin', 'super_admin'].includes(auth?.user?.role);
-    const workspace = auth?.portals?.find(portal => portal.key === auth?.user?.role) || auth?.portals?.[0];
     const visibleNav = admin ? nav : nav.filter(item => !['Applications', 'All Leads'].includes(item.name));
-    const back = admin ? footerNav : [{ name: 'Back to workspace', href: workspace?.href || '/dashboard', icon: <ArrowLeft size={18} /> }];
+    const back = admin ? footerNav : [{ name: 'Back to workspace', href: auth?.home_url || '/dashboard', icon: <ArrowLeft size={18} /> }];
     return <AffiliateWorkspaceLayout nav={visibleNav} subtitle="Affiliate Partner Management" footerNav={back}>{children}</AffiliateWorkspaceLayout>;
 }

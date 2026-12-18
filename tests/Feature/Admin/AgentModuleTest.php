@@ -32,7 +32,7 @@ class AgentModuleTest extends TestCase
         }
         $partner = User::factory()->create(['role' => 'agent']);
         $this->get('/admin/agents/'.$partner->id)->assertOk()->assertInertia(fn ($page) => $page
-            ->where('agent.account_actions', [])->where('agent.lifecycle_url', null));
+            ->where('agent.account_actions', [])->where('agent.lifecycle_url', null)->where('auth.home_url', '/portal/accommodation/dashboard'));
         $this->post('/admin/agents/'.$partner->id.'/lifecycle', ['action' => 'disable', 'expected' => 'active'])->assertForbidden();
         $this->assertSame('accommodation', $staff->fresh()->role);
     }
