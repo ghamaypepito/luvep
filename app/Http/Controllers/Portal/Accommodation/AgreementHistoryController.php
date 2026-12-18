@@ -39,6 +39,7 @@ class AgreementHistoryController extends Controller
             ], array_reverse($agreement->data['revisions'] ?? [])),
             'emails' => $agreement->emails()->oldest('id')->get()->map(fn ($email) => [
                 'id' => $email->id, 'kind' => $email->kind, 'status' => $email->status,
+                'transportMessageId' => $email->transport_message_id,
                 'at' => ($email->sent_at ?? $email->updated_at)?->toIso8601String(),
             ]),
             'originalUrl' => $hasOriginal ? route('portal.accommodation.forms.agreements.download', $agreement) : null,
