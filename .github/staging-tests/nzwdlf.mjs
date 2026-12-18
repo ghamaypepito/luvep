@@ -70,7 +70,8 @@ try {
         await page.goto(origin + '/admin/dashboard');
         const sidebar = page.locator('aside.md-workspace-sidebar');
         const list = sidebar.locator('.scrollbar-hide');
-        await expect(list.locator(':scope > a[href="/admin/dashboard"]')).toBeVisible();
+        await list.waitFor({ state: 'visible', timeout: 15000 });
+        await sidebar.screenshot({ path: 'proof/' + role + '-sidebar.png' });
         const rows = await list.evaluate(element => [...element.children].map(row => {
             const control = row.matches('a') ? row : row.querySelector(':scope > button');
             return control ? [
@@ -79,6 +80,7 @@ try {
         }));
         const visibleExpected = expected.filter(([label]) => setup.hr || label !== 'HR Portal');
         assert.deepEqual(rows.filter(([label]) => expected.some(([name]) => label === name)), visibleExpected);
+        status = role + ' external sidebar entries';
         await expect(sidebar.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
         await expect(sidebar.getByRole('link', { name: 'Help Center', exact: true })).toHaveAttribute('href','/help-center');
         await expect(sidebar.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();
@@ -87,8 +89,6 @@ try {
         } else {
             await expect(sidebar.getByRole('link', { name: 'Super Dashboard', exact: true })).toHaveCount(0);
         }
-        await sidebar.screenshot({ path: 'proof/' + role + '-sidebar.png' });
-
         status = role + ' submenu actions';
         for (const [label, submenus] of Object.entries(expectedSubmenus)) {
             const toggle = sidebar.getByRole('button', { name: label, exact: true });
@@ -118,7 +118,7 @@ try {
     console.log('PASS: Admin and Super Admin sidebar order, existing destinations and six submenus. Education access unchanged.');
 } catch (error) {
     console.error('Sidebar verification failed at ' + status + ': ' + error.name);
-    console.error(String(error.message).split('\n').filter(line => /Expected|Received|Timeout|Sidebar fixture|403|strict mode/.test(line)).slice(0, 8).join('\n'));
+    console.error(String(error.message).split('\n').slice(0, 25).join('\n'));
     process.exitCode = 1;
 } finally {
     await browser?.close();
