@@ -47,4 +47,31 @@ if (Schema::hasTable('failed_jobs')) {
         $result['recent_failed_signing_jobs'][]=['at'=>$job->failed_at,'queue'=>$job->queue,'categories'=>$categories];
     }
 }
+
+$key = config('services.brevo.sms_key');
+$result['brevo_key_configured'] = is_string($key) && $key !== '';
+if ($result['brevo_key_configured']) {
+    $from = '2026-12-17';
+    $to = '2026-12-19';
+    $reader = Illuminate\Support\Facades\Http::withHeaders(['api-key' => $key])->acceptJson()->timeout(12);
+    foreach ([17,18,19] as $id) {
+        $a = AccommodationAgreement::find($id);
+        if (! $a) continue;
+        foreach ($a->data['signer_indexes'] ?? [] as $index) {
+            $address = $a->data['subtenants'][$index]['email'] ?? null;
+            if (! filter_var($address, FILTER_VALIDATE_EMAIL)) continue;
+            try {
+                $query = ['email'=>$address,'startDate'=>$from,'endDate'=>$to,'limit'=>100];
+                $messages = $reader->get('https://api.brevo.com/v3/smtp/emails',$query);
+                $events = $reader->get('https://api.brevo.com/v3/smtp/statistics/events',$query);
+                $match = collect($messages->json('transactionalEmails', []))->where('subject','Your Exalt tenancy agreement — ready to sign')->keyBy('messageId');
+                $counts = collect($events->json('events', []))->filter(fn ($event) => $match->has($event['messageId'] ?? ''))->countBy('event')->all();
+                $result['brevo'][] = ['agreement'=>$id,'signer'=>$index,'domain'=>str_contains($address,'@gmail.com')?'gmail':'other',
+                    'messages_status'=>$messages->status(),'events_status'=>$events->status(),'matching_messages'=>$match->count(),'events'=>$counts];
+            } catch (Throwable $exception) {
+                $result['brevo'][] = ['agreement'=>$id,'signer'=>$index,'error_type'=>$exception::class];
+            }
+        }
+    }
+}
 echo json_encode($result, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR), PHP_EOL;
