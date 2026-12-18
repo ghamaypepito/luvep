@@ -59,7 +59,11 @@ class AccommodationComposeTest extends TestCase
     {
         Mail::fake();
         Storage::fake('local');
-        config(['mail.from.name' => 'Exalt Accommodation', 'mail.from.address' => 'exalt@example.test']);
+        config([
+            'mail.from.address' => 'support@example.test',
+            'accommodation.mail.name' => 'Exalt Accommodation',
+            'accommodation.mail.address' => 'exalt@example.test',
+        ]);
         $property = $this->property();
         $staff = User::factory()->create(['role' => 'accommodation', 'name' => 'Accommodation staff']);
         $this->actingAs($staff);
@@ -73,7 +77,7 @@ class AccommodationComposeTest extends TestCase
 
         Mail::assertQueuedCount(2);
         Mail::assertQueued(TemplatedMessage::class, fn ($mail) => $mail->hasTo('owner@example.test')
-            && $mail->fromEmail === 'exalt@example.test' && $mail->envelope()->cc === []);
+            && $mail->fromEmail === 'exalt@example.test' && $mail->replyToEmail === 'exalt@example.test' && $mail->envelope()->cc === []);
         $log = MessageLog::where('source', MessageLog::SOURCE_ACCOMMODATION_COMPOSE)->where('recipient_address', 'owner@example.test')->sole();
         $log->update(['status' => MessageLog::STATUS_SENT, 'sent_at' => now()]);
         $path = $log->compose_details['attachments'][0]['path'];
