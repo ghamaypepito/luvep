@@ -14,11 +14,13 @@ class EducationIntakeReport
     {
         $today = now('Pacific/Auckland');
         $emptyYear = [
-            'months' => array_fill(0, 12, 0), 'started' => 0, 'enrolled' => 0, 'missing_school' => 0,
+            'months' => array_fill(0, 12, 0), 'started' => 0,
+            'completed_months' => array_fill(0, 12, 0), 'completed' => 0,
+            'enrolled' => 0, 'missing_school' => 0,
         ];
         $years = array_fill_keys(range(self::FIRST_REPORT_YEAR, $today->year), $emptyYear);
         $schools = [];
-        $unscheduled = ['started' => 0, 'enrolled' => 0];
+        $unscheduled = ['started' => 0, 'enrolled' => 0, 'completed' => 0];
 
         $students = Lead::inStudentsRegister()
             ->select(['id', 'school_id', 'student_school', 'education_stage', 'immigration_stage', 'english_stage', 'status', 'stage_history'])
@@ -30,11 +32,13 @@ class EducationIntakeReport
         foreach ($students as $student) {
             $stage = strtolower(trim((string) StudentIntake::stage($student)));
             $started = $stage === 'started course';
+            $completed = $stage === 'completed';
             $enrolled = $this->hasEnrolment($student, $stage);
             [$bucket] = StudentIntake::bucket($student->studyPlans->first()?->preferred_intake);
             if ($bucket === '9999-99') {
                 $unscheduled['started'] += (int) $started;
                 $unscheduled['enrolled'] += (int) $enrolled;
+                $unscheduled['completed'] += (int) $completed;
 
                 continue;
             }
@@ -43,6 +47,8 @@ class EducationIntakeReport
             $years[$year] ??= $emptyYear;
             $years[$year]['months'][$month - 1] += (int) $started;
             $years[$year]['started'] += (int) $started;
+            $years[$year]['completed_months'][$month - 1] += (int) $completed;
+            $years[$year]['completed'] += (int) $completed;
             $years[$year]['enrolled'] += (int) $enrolled;
             $school = trim((string) StudentIntake::school($student));
             if ($school === '') {
