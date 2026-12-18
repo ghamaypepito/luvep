@@ -20,6 +20,7 @@ const SUPER_ADMIN_NAV = {
 };
 
 const ADMIN_SETTINGS_NAV = [
+    { name: "User Management", href: "/admin/users", icon: <UserCog size={16} /> },
     { name: "Activity Log", href: "/admin/activity-logs", icon: <History size={16} /> },
 ];
 
@@ -87,7 +88,6 @@ const ADMIN_NAV = [
             { name: "Client Portal", href: "/portal/lead/dashboard", icon: <User size={16} /> },
         ],
     },
-    { name: "User Management", href: "/admin/users", icon: <UserCog size={20} /> },
     {
         name: "Email",
         icon: <Mail size={20} />,
