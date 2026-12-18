@@ -1,0 +1,29 @@
+name: Confirm the Social staging baseline for PR 339
+on:
+  push:
+    branches: [codex/check-nzwdlf-social-baseline]
+permissions:
+  contents: read
+jobs:
+  baseline:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 6
+    env:
+      VERIFY_USER: ${{ secrets.VPS_USER }}
+      VERIFY_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Run the unchanged pre-reorder controller against staging
+        run: |
+          file=app/Http/Controllers/Admin/SocialWorkspaceTestController.php
+          before=$(git show d1bd3d51:$file | sha256sum | cut -d' ' -f1)
+          for try in 1 2 3; do
+            if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=25 "$VERIFY_USER@$VERIFY_HOST" "cd /var/www/epathways-staging && BEFORE_HASH=$before php" < .github/staging-tests/nzwdlf-social-baseline.php; then exit 0; else code=$?; fi
+            if [ "$code" != 255 ]; then exit "$code"; fi
+          done
+          exit 255
