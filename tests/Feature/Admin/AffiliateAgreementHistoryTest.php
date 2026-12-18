@@ -44,6 +44,57 @@ class AffiliateAgreementHistoryTest extends TestCase
         $this->actingAs($agent)->get('/portal/agent/agreement')->assertInertia(fn ($p) => $p->where('agreement.id', $draft->id)->has('agreements', 2));
     }
 
+    public function test_template_selection_controls_the_preview_pdf_and_saved_draft(): void
+    {
+        [$staff, $agent, $original] = $this->setupAgreement(['payment_timing' => 'Legacy terms']);
+        $legacyPdf = Storage::disk('local')->get($original->file_path);
+        $base = "/admin/agents/{$agent->id}/agreement";
+        $cases = [
+            'affiliate-ph' => ['Affiliate Partner Agreement PH', 'Schedule A', 'nz_1_5_amount'],
+            'affiliate-india' => ['Affiliate Partner Agreement India', 'Fee-Share Structure', 'student_total_fee'],
+            'interim-ph' => ['Interim Affiliate Agreement PH', 'Commission (PhP)', 'nz_1_5_amount'],
+            'interim-india' => ['Interim Affiliate Agreement India', 'Fee-share (NZD)', 'student_total_fee'],
+        ];
+        foreach ($cases as $key => [$label, $section, $feeField]) {
+            $input = [
+                'template_key' => $key,
+                'agent_full_name' => 'Example & Partner',
+                'effective_date' => '15 January 2027',
+                $feeField => 'QA fee',
+                'bank_name' => 'Unrelated field',
+            ];
+            $this->post($base.'/preview', $input)
+                ->assertOk()->assertSee($label)->assertSee($section)->assertSee('Example & Partner')
+                ->assertSee('QA fee')->assertDontSee('Unrelated field')->assertDontSee('[[');
+            $this->post($base.'/generate', $input + ['intent' => 'draft'])
+                ->assertRedirect()->assertSessionHasNoErrors();
+            $draft = AgentAgreement::latest('id')->firstOrFail();
+            $this->assertSame($key, $draft->template_key);
+            $this->assertSame('QA fee', $draft->fields[$feeField]);
+            $this->assertArrayNotHasKey('bank_name', $draft->fields);
+            $this->assertStringContainsString($section, $draft->rendered_html);
+            $this->assertStringStartsWith('%PDF', Storage::disk('local')->get($draft->file_path));
+            $this->get("/admin/agents/{$agent->id}")->assertInertia(fn ($page) => $page
+                ->where('agreement.template_key', $key)->where("agreement.fields.{$feeField}", 'QA fee'));
+            $this->post($base.'/generate', $input + ['draft_id' => $draft->id])->assertRedirect()->assertSessionHasNoErrors();
+            $this->assertFalse($draft->fresh()->is_draft);
+            $this->assertSame($key, $draft->fresh()->template_key);
+            $this->assertStringContainsString($label, $draft->fresh()->rendered_html);
+        }
+        $this->postJson($base.'/generate', ['template_key' => 'unknown-agreement'])->assertUnprocessable();
+        $this->assertSame($legacyPdf, Storage::disk('local')->get($original->file_path));
+
+        $current = AgentAgreement::latest('id')->firstOrFail();
+        $this->actingAs($agent)->get('/portal/agent/agreement')->assertInertia(fn ($page) => $page->has('affiliateFields', 0));
+        $this->post('/portal/agent/agreement/sign?agreement='.$current->id, [
+            'signer_name' => $agent->name, 'signature_data' => self::SIGNATURE, 'terms_accepted' => 1,
+            'bank_name' => 'Out of scope',
+        ])->assertRedirect();
+        $this->assertArrayNotHasKey('bank_name', $current->fresh()->fields);
+        $this->assertStringContainsString(self::SIGNATURE, $current->fresh()->rendered_html);
+        $this->assertStringContainsString('Fee-share (NZD)', $current->fresh()->rendered_html);
+    }
+
     public function test_history_downloads_are_scoped_and_private(): void
     {
         [$staff, $agent, $original] = $this->setupAgreement();
