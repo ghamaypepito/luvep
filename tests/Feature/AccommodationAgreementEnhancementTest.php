@@ -801,6 +801,78 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $this->assertSame(1, AccommodationAgreement::count());
     }
 
+    public function test_resend_recovers_an_older_active_agreement_and_skips_outdated_queued_links(): void
+    {
+        [, , , $source, $data] = $this->setupAgreement();
+        config(['app.url' => 'https://agreements.example.test']);
+        $data['subtenants'][] = ['first_name' => 'Adult', 'last_name' => 'Two', 'dob' => '1990-01-01', 'email' => 'second@example.test'];
+        $data['subtenants'][] = ['first_name' => 'Minor', 'last_name' => 'One', 'dob' => now('Pacific/Auckland')->subYears(17)->toDateString(), 'email' => 'minor@example.test'];
+        $agreement = $this->generate($source, $data);
+        $mailType = \App\Mail\AgreementSigningLink::class;
+        $old = Mail::queued($mailType, fn ($mail) => $mail->hasTo('tenant@example.test'))->sole();
+        $this->assertSame('agreements.example.test', parse_url($old->signUrl, PHP_URL_HOST));
+
+        $agreement->forceFill(['signing_token' => null, 'created_at' => now()->subMonths(2)])->save();
+        $mailer = (new \Illuminate\Mail\MailManager(app()))->mailer('array');
+        $this->assertNull($old->send($mailer));
+        $this->assertDatabaseHas('accommodation_agreement_emails', ['id' => $old->agreementEmailId, 'status' => 'superseded']);
+        $this->get($old->signUrl)->assertNotFound()->assertSee('This signing link is unavailable')->assertHeader('Referrer-Policy', 'no-referrer');
+
+        $this->post('/portal/accommodation/forms/agreements/'.$agreement->id.'/resend')->assertSessionHas('success');
+        $agreement->refresh();
+        $this->assertSame([0, 1], $agreement->data['signer_indexes']);
+        $this->assertNotNull($agreement->signing_token);
+        $this->assertNotSame($old->signUrl, $agreement->signingUrl(0));
+        $current = Mail::queued($mailType, fn ($mail) => $mail->signUrl === $agreement->signingUrl(1))->sole();
+        $this->assertNotNull($current->send($mailer));
+        $this->assertNotNull($agreement->emails()->findOrFail($current->agreementEmailId)->transport_message_id);
+        $this->get($current->signUrl)->assertInertia(fn (Assert $page) => $page
+            ->where('individualLink', true)->has('signers', 1)->where('signers.0.name', 'Adult Two'));
+        Mail::assertNotQueued($mailType, fn ($mail) => $mail->hasTo('minor@example.test'));
+    }
+
+    public function test_legacy_shared_link_can_be_resent_without_reissuing_the_agreement(): void
+    {
+        [, , , $source, $data] = $this->setupAgreement();
+        $agreement = $this->generate($source, $data);
+        $legacy = $agreement->data;
+        unset($legacy['signer_indexes']);
+        $agreement->update(['data' => $legacy, 'signing_token' => 'current-legacy-shared-link']);
+        $this->post('/portal/accommodation/forms/agreements/'.$agreement->id.'/resend')->assertSessionHas('success');
+
+        $mail = Mail::queued(\App\Mail\AgreementSigningLink::class, fn ($mail) => $mail->signUrl === $agreement->signingUrl())->sole();
+        $this->assertNotNull($mail->send((new \Illuminate\Mail\MailManager(app()))->mailer('array')));
+        $this->get($mail->signUrl)->assertInertia(fn (Assert $page) => $page->where('individualLink', false)->has('signers', 1));
+        $this->assertSame('current-legacy-shared-link', $agreement->fresh()->signing_token);
+        $this->assertSame(1, AccommodationAgreement::count());
+    }
+
+    public function test_exhausted_provider_credits_are_reported_on_new_send_and_resend(): void
+    {
+        [, , , $source, $data] = $this->setupAgreement();
+        $user = 'smtp-synthetic@example.test';
+        config([
+            'mail.default' => 'smtp',
+            'mail.mailers.smtp.host' => 'smtp-relay.brevo.com',
+            'mail.mailers.smtp.username' => $user,
+            'services.brevo.sms_key' => 'synthetic-key',
+        ]);
+        \Illuminate\Support\Facades\Http::fake(['https://api.brevo.com/v3/account' => \Illuminate\Support\Facades\Http::response([
+            'relay' => ['data' => ['userName' => $user]],
+            'plan' => [['type' => 'free', 'creditsType' => 'sendLimit', 'credits' => 0]],
+        ])]);
+
+        $this->post('/portal/accommodation/forms/agreements/generate', [
+            'source' => 'general', 'source_id' => $source->id, 'agreement_type' => 'standard_flatmate', 'data' => $data,
+        ])->assertSessionHas('error', fn ($error) => str_contains($error, 'no email credits'));
+        $agreement = AccommodationAgreement::sole();
+        $this->post('/portal/accommodation/forms/agreements/'.$agreement->id.'/resend')
+            ->assertSessionHas('error', fn ($error) => str_contains($error, 'no email credits'));
+        Mail::assertNotQueued(\App\Mail\AgreementSigningLink::class);
+        $this->assertSame(0, $agreement->emails()->count());
+        \Illuminate\Support\Facades\Http::assertSentCount(1);
+    }
+
     public function test_family_cannot_issue_with_an_unknown_age_or_shared_adult_address(): void
     {
         [, , , $source, $data] = $this->setupAgreement();

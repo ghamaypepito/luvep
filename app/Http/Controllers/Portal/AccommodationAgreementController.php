@@ -52,7 +52,7 @@ class AccommodationAgreementController extends Controller
             'status' => $a->status,
             'signing_url' => $a->archived_at || $a->hasIndividualSigners() ? null : $a->signingUrl(),
             'can_revise' => $canManage && $a->canRevise(),
-            'can_resend' => $canManage && ! $a->archived_at && ! $a->signed_at && $a->signing_token,
+            'can_resend' => $canManage && ($a->canSendSigningLinks() || (! $a->archived_at && ! $a->signed_at && $a->signing_token)),
             'signers' => $a->signerProgress(),
             'version' => $a->data['revision'] ?? 1,
             'tenant_id' => $a->tenant_id,
@@ -222,7 +222,8 @@ class AccommodationAgreementController extends Controller
             }, 3);
 
             // Email the client the signing link.
-            $emailed = app(AgreementEmail::class)->signingLinks($agreement);
+            $email = app(AgreementEmail::class);
+            $emailed = $email->signingLinks($agreement);
 
             // Advance the onboarding record to "Agreement sent" when applicable.
             if ($ctx['eoi_submission_id']) {
@@ -235,9 +236,9 @@ class AccommodationAgreementController extends Controller
             $msg = 'Agreement generated for '.$agreement->client_name.'.';
             $msg .= $emailed
                 ? ' Individual signing emails queued.'
-                : ' Some signing emails could not be queued. Use Resend signing emails to retry.';
+                : ' '.($email->signingDeliveryError() ?? 'Some signing emails could not be queued. Use Resend signing emails to retry.');
 
-            return redirect()->route('portal.accommodation.forms.agreements')->with('success', $msg);
+            return redirect()->route('portal.accommodation.forms.agreements')->with($emailed ? 'success' : 'error', $msg);
         } catch (\Throwable $e) {
             if (isset($path) && ! isset($agreement)) {
                 Storage::disk('local')->delete($path);
@@ -339,9 +340,12 @@ class AccommodationAgreementController extends Controller
             throw $error;
         }
 
-        return app(AgreementEmail::class)->signingLinks($current)
+        $email = app(AgreementEmail::class);
+
+        return $email->signingLinks($current)
             ? back()->with('success', 'Revision saved and signing emails queued. All adults need to sign the updated agreement.')
-            : back()->with('error', 'Revision saved and previous links revoked. Some emails could not be queued. Use Resend signing emails to retry.');
+            : back()->with('error', 'Revision saved and previous links revoked. '.($email->signingDeliveryError()
+                ?? 'Some emails could not be queued. Use Resend signing emails to retry.'));
     }
 
     /** Re-send the signing link to the client. */
@@ -357,23 +361,36 @@ class AccommodationAgreementController extends Controller
                 : back()->with('error', 'Could not queue the completed PDF to the client.');
         }
         abort_if($agreement->status === AccommodationAgreement::STATUS_SIGNED, 409);
+        $delivery = app(AgreementEmail::class);
+        if ($error = $delivery->signingDeliveryError()) {
+            return back()->with('error', $error);
+        }
+
+        $agreement = DB::transaction(function () use ($agreement) {
+            $current = AccommodationAgreement::lockForUpdate()->findOrFail($agreement->id);
+            abort_if($current->archived_at || $current->signed_at || $current->status === AccommodationAgreement::STATUS_SIGNED, 409);
+            if (! $current->hasIndividualSigners() && ! $current->canSendSigningLinks()) {
+                $current->update(['status' => AccommodationAgreement::STATUS_SENT, 'sent_at' => now()]);
+            }
+
+            if (! $current->signing_token && $current->canSendSigningLinks()) {
+                $current->update(['signing_token' => Str::random(48)]);
+            }
+
+            return $current;
+        });
+
         if ($agreement->hasIndividualSigners()) {
-            return app(AgreementEmail::class)->signingLinks($agreement)
+            return $delivery->signingLinks($agreement)
                 ? back()->with('success', 'Signing emails queued for adults with pending signatures.')
                 : back()->with('error', 'Some signing emails could not be queued. Check History and retry.');
         }
-        $email = data_get($agreement->data, 'recipient_email')
-            ?? $agreement->eoiSubmission?->email
-            ?? $agreement->preTenancyForm?->email;
-
-        if (! $agreement->signing_token) {
-            $agreement->update(['signing_token' => Str::random(48), 'status' => AccommodationAgreement::STATUS_SENT, 'sent_at' => now()]);
-        }
+        $email = $agreement->legacySigningRecipient();
         if (! $email) {
             return back()->with('error', 'No client email on file — copy the signing link to send it manually.');
         }
 
-        return app(AgreementEmail::class)->signingLink($agreement, $email)
+        return $delivery->signingLink($agreement, $email)
             ? back()->with('success', 'Signing link queued to '.$email.'.')
             : back()->with('error', 'Could not queue the signing link.');
     }
