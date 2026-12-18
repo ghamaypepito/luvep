@@ -1,3 +1,4 @@
+import { DEPARTMENT_LABEL, ALL_DEPARTMENTS } from "./departments";
 import { postTaskComment } from "@/lib/taskComments";
 import { format } from "date-fns";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -17,16 +18,7 @@ import Avatar from "@/components/ui/Avatar";
 // Save PATCHes /api/tasks/{id}; new attachments POST to /api/tasks/{id}/
 // attachments via the separate attach endpoint.
 
-const DEPARTMENT_LABEL = {
-    sales:         "Sales",
-    education:     "Education",
-    immigration:   "Immigration",
-    accommodation: "Accommodation",
-    finance:       "Finance",
-    admin:         "Admin",
-};
 
-const ALL_DEPARTMENTS = ["sales", "education", "immigration", "accommodation", "finance", "admin"];
 
 const TYPE_OPTIONS = [
     ["call",      "Call"],

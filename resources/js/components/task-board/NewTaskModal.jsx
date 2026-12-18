@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import {
     X, Check, CheckCircle2, Search, Paperclip, FileText, Film, FileImage, Music,
 } from "lucide-react";
+import { DEPARTMENT_LABEL, ALL_DEPARTMENTS } from "./departments";
 import Avatar from "@/components/ui/Avatar";
 
 // New Task modal — used by every portal Task Board's "+ New Task" button and
@@ -221,8 +222,8 @@ export default function NewTaskModal({
                                         onChange={(e) => setTaskDepartment(e.target.value)}
                                         className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-gray-900/10"
                                     >
-                                        {["sales", "education", "immigration", "accommodation", "finance", "admin"].map((d) => (
-                                            <option key={d} value={d}>{ROLE_LABEL[d] || d}</option>
+                                        {ALL_DEPARTMENTS.map((d) => (
+                                            <option key={d} value={d}>{DEPARTMENT_LABEL[d]}</option>
                                         ))}
                                     </select>
                                 </Field>
