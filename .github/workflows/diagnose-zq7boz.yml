@@ -1,0 +1,31 @@
+name: Diagnose TKT-ZQ7BOZ agreement delivery in production
+on:
+  push:
+    branches: [codex/diagnose-zq7boz]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PROD_SSH_USER: ${{ secrets.VPS_USER }}
+      PROD_SSH_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Read agreement history and queue metadata
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "$PROD_SSH_USER@$PROD_SSH_HOST" 'cd /var/www/epathways-production && php' < .github/staging-tests/diagnose-zq7boz.php; then
+              exit 0
+            else
+              code=$?
+              if [ "$code" -ne 255 ]; then exit "$code"; fi
+            fi
+            sleep 4
+          done
+          exit 255
