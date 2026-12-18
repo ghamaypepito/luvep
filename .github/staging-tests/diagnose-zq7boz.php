@@ -52,7 +52,7 @@ $key = config('services.brevo.sms_key');
 $result['brevo_key_configured'] = is_string($key) && $key !== '';
 if ($result['brevo_key_configured']) {
     $from = '2026-12-17';
-    $to = '2026-12-19';
+    $to = '2026-12-18';
     $reader = Illuminate\Support\Facades\Http::withHeaders(['api-key' => $key])->acceptJson()->timeout(12);
     foreach ([17,18,19] as $id) {
         $a = AccommodationAgreement::find($id);
@@ -67,7 +67,7 @@ if ($result['brevo_key_configured']) {
                 $match = collect($messages->json('transactionalEmails', []))->where('subject','Your Exalt tenancy agreement — ready to sign')->keyBy('messageId');
                 $counts = collect($events->json('events', []))->filter(fn ($event) => $match->has($event['messageId'] ?? ''))->countBy('event')->all();
                 $result['brevo'][] = ['agreement'=>$id,'signer'=>$index,'domain'=>str_contains($address,'@gmail.com')?'gmail':'other',
-                    'messages_status'=>$messages->status(),'events_status'=>$events->status(),'matching_messages'=>$match->count(),'events'=>$counts];
+                    'messages_status'=>$messages->status(),'events_status'=>$events->status(),'provider_code'=>$messages->json('code'),'matching_messages'=>$match->count(),'events'=>$counts];
             } catch (Throwable $exception) {
                 $result['brevo'][] = ['agreement'=>$id,'signer'=>$index,'error_type'=>$exception::class];
             }
