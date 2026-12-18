@@ -1,0 +1,131 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chromium, expect } from '@playwright/test';
+
+const origin = 'https://staging.epathways.co.nz';
+const run = process.env.QA_RUN;
+assert.match(run, /^\d+-\d+$/);
+const source = readFileSync('.github/staging-tests/nzwdlf.php');
+const files = ['resources/js/components/layout/AdminLayout.jsx', 'resources/js/components/layout/DashboardLayout.jsx'];
+const hash = createHash('sha256').update(Buffer.concat(files.map(file => readFileSync(file)))).digest('hex');
+const expected = [
+    ['Dashboard','/admin/dashboard'], ['Media Drive','/admin/media-drive'], ['Document Queue','/admin/document-queue'], ['Leads'],
+    ['Verification'], ['Offers of Place','/admin/offers-of-place'], ['Programs','/admin/programs'], ['Schools','/admin/schools'],
+    ['System Tickets','/admin/system-tickets'], ['Portal Invitations','/admin/portal-invitations'], ['Immigration'], ['Portals'],
+    ['User Management','/admin/users'], ['Email'], ['Affiliate Partners','/admin/agents'], ['Events','/admin/events'],
+    ['Bookings','/admin/booking'], ['Availability','/admin/availability'], ['Social'], ['User Reviews','/admin/user-reviews'],
+    ['Video Testimonials','/admin/video-testimonials'], ['Promotions','/admin/promos'], ['Facebook Live','/admin/facebook-live'],
+    ['Visa Approved','/admin/visa-approvals'], ['Daily Time Record','/admin/dtr'], ['All Tasks','/admin/tasks'],
+    ['My Task Calendar','/admin/my-task-calendar'], ['HR Portal','/portal/hr/dashboard'],
+];
+const expectedSubmenus = {
+    Leads: [['List of Leads','/admin/leads'], ['Proposal & Agreements','/admin/leads/proposals-agreements']],
+    Verification: [['Proposal','/program-verification'], ['Consultancy Agreement','/consultancy-verification']],
+    Immigration: [['Dashboard','/portal/immigration/dashboard']],
+    Portals: [
+        ['Sales Portal','/portal/sales/dashboard'], ['Education Portal','/portal/education/dashboard'],
+        ['English Portal','/portal/english/dashboard'], ['Immigration Portal','/portal/immigration/dashboard'],
+        ['Immigration Adviser Portal','/portal/immigration-adviser/dashboard'], ['Accommodation Portal','/portal/accommodation/dashboard'],
+        ['Finance Portal','/portal/finance/dashboard'], ['Affiliate Partner Portal','/portal/agent/dashboard'], ['Client Portal','/portal/lead/dashboard'],
+    ],
+    Email: [['Templates','/admin/message-templates'], ['Automation','/admin/email-automation'], ['Compose','/admin/email/compose'],
+        ['Bulk Mail','/admin/email/bulk'], ['SMS','/admin/email/sms'], ['Replies','/admin/email/replies']],
+    Social: [['Compose','/social/compose'], ['Content Calendar','/admin/content-calendar'], ['Scheduled','/social/scheduled'],
+        ['Inbox','/social/inbox'], ['Ads','/social/ads'], ['Performance','/social/performance'], ['Accounts','/social/accounts']],
+};
+function fixture(mode) {
+    const command = 'cd /var/www/epathways-staging && QA_MODE=' + mode + ' QA_RUN=' + run + ' QA_HASH=' + hash + ' php';
+    for (let attempt = 1; attempt <= 3; attempt++) {
+        try {
+            return JSON.parse(execFileSync('ssh', [
+                '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ConnectTimeout=25',
+                process.env.STAGING_SSH_USER + '@' + process.env.STAGING_SSH_HOST, command,
+            ], { input: source, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] }));
+        } catch (error) {
+            if (error.status !== 255 || attempt === 3) throw new Error('Sidebar fixture failed in ' + mode);
+        }
+    }
+}
+async function login(page, account) {
+    await page.goto(origin + '/login');
+    await page.getByLabel('Your Email').fill(account.email);
+    await page.locator('input[type=password]').fill(account.password);
+    await page.getByRole('button', { name: 'Login', exact: true }).click();
+    await page.waitForURL(url => url.pathname !== '/login');
+}
+let browser;
+let status = 'setup';
+try {
+    const setup = fixture('setup');
+    assert.equal(setup.origin, origin);
+    mkdirSync('proof', { recursive: true });
+    browser = await chromium.launch();
+    const view = { viewport: { width: 1500, height: 1560 } };
+    for (const role of ['admin', 'super_admin']) {
+        status = role + ' sidebar order and links';
+        const page = await browser.newPage(view);
+        await login(page, setup.accounts[role]);
+        await page.goto(origin + '/admin/dashboard');
+        const sidebar = page.locator('aside.md-workspace-sidebar');
+        await expect(sidebar.getByRole('link', { name: 'Dashboard', exact: true })).toBeVisible();
+        const list = sidebar.locator('.scrollbar-hide');
+        const rows = await list.evaluate(element => [...element.children].map(row => {
+            const control = row.matches('a') ? row : row.querySelector(':scope > button');
+            return control ? [
+                control.querySelector('span.flex-1').textContent.trim(), ...(control.matches('a') ? [control.getAttribute('href')] : []),
+            ] : [];
+        }));
+        const visibleExpected = expected.filter(([label]) => setup.hr || label !== 'HR Portal');
+        assert.deepEqual(rows.filter(([label]) => expected.some(([name]) => label === name)), visibleExpected);
+        await expect(sidebar.getByRole('button', { name: 'Settings', exact: true })).toBeVisible();
+        await expect(sidebar.getByRole('link', { name: 'Help Center', exact: true })).toHaveAttribute('href','/help-center');
+        await expect(sidebar.getByRole('button', { name: 'Log out', exact: true })).toBeVisible();
+        if (role === 'super_admin') {
+            assert.deepEqual(rows[0], ['Super Dashboard','/admin/super-dashboard']);
+        } else {
+            await expect(sidebar.getByRole('link', { name: 'Super Dashboard', exact: true })).toHaveCount(0);
+        }
+        await sidebar.screenshot({ path: 'proof/' + role + '-sidebar.png' });
+
+        status = role + ' submenu actions';
+        for (const [label, submenus] of Object.entries(expectedSubmenus)) {
+            const toggle = sidebar.getByRole('button', { name: label, exact: true });
+            await toggle.click();
+            await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+            const children = await toggle.locator('..').getByRole('link').evaluateAll(nodes => nodes.map(node =>
+                [node.querySelector('span.flex-1').textContent.trim(), node.getAttribute('href')]));
+            assert.deepEqual(children, submenus);
+        }
+        await page.close();
+    }
+
+    status = 'existing non-admin access restrictions';
+    const education = await browser.newPage(view);
+    await login(education, setup.accounts.education);
+    await education.goto(origin + '/portal/education/dashboard');
+    const educationSidebar = education.locator('aside.md-workspace-sidebar');
+    await expect(educationSidebar.getByRole('link', { name: 'Media Drive', exact: true })).toHaveAttribute('href','/portal/education/media-drive');
+    await expect(educationSidebar.getByRole('link', { name: 'Affiliate Partners', exact: true })).toHaveCount(0);
+    const restricted = await education.request.get(origin + '/admin/agents', { maxRedirects: 0 });
+    assert.ok([302, 303, 403].includes(restricted.status()), 'Unexpected access to Admin Affiliate Partners.');
+    writeFileSync('proof/results.json', JSON.stringify({
+        verified_roles: ['admin','super_admin'], ordered_entries: setup.hr ? 28 : 27, hr_enabled_on_staging: setup.hr,
+        submenus_verified_per_role: Object.keys(expectedSubmenus).length, direct_destinations_verified: true,
+        settings_help_and_logout_preserved: true, other_portal_access_unchanged: true,
+    }, null, 2) + '\n');
+    console.log('PASS: Admin and Super Admin sidebar order, existing destinations and six submenus. Education access unchanged.');
+} catch (error) {
+    console.error('Sidebar verification failed at ' + status + ': ' + error.name);
+    console.error(String(error.message).split('\n').filter(line => /Expected|Received|Timeout|Sidebar fixture|403|strict mode/.test(line)).slice(0, 8).join('\n'));
+    process.exitCode = 1;
+} finally {
+    await browser?.close();
+    try {
+        assert.deepEqual(fixture('cleanup'), { cleaned: true });
+    } catch {
+        console.error('Sidebar fixture cleanup did not complete.');
+        process.exitCode = 1;
+    }
+}
