@@ -67,7 +67,44 @@ class EducationIntakeReportTest extends TestCase
             ['name' => 'Offers Only College', 'enrolled' => [2025 => 0]],
         ], $report['schools']);
         $this->assertSame(3, $monitoring->where('month_key', '9999-99')->where('status', 'Started Course')->count());
-        $this->assertSame(['started' => 3, 'enrolled' => 3], $report['unscheduled']);
+        $this->assertSame(['started' => 3, 'enrolled' => 3, 'completed' => 0], $report['unscheduled']);
+    }
+
+    public function test_completed_course_counts_follow_the_intake_monitoring_month_and_current_stage(): void
+    {
+        $this->travelTo(now('Pacific/Auckland')->setDate(2026, 12, 12));
+        $this->withoutVite();
+
+        $student = $this->student('Completed', '2025-03-24', null, [
+            'stage_history' => [
+                ['department' => 'education', 'stage' => 'Completed', 'at' => '2026-01-01T00:00:00Z'],
+            ],
+        ]);
+        $student->studyPlans()->create(['qualification_level' => '', 'preferred_intake' => '2026-08-01']);
+        $this->student('Completed', '2025-03-01');
+        $this->student('Completed', '2024-12-02');
+        $this->student('Completed', 'February 2026');
+        $this->student('Completed', null);
+        $this->student('Course Ongoing', '2025-03-24');
+        $this->student('Started Course', '2025-03-24');
+
+        $this->actingAs(User::factory()->create(['role' => 'education']));
+        $monitoring = collect($this->get('/portal/education/students/intake-monitoring')->assertOk()->inertiaProps()['students']);
+        $report = $this->get('/portal/education/reports')->assertOk()->inertiaProps()['intakeReport'];
+
+        foreach ($report['years'] as $year => $counts) {
+            $this->assertCount(12, $counts['completed_months']);
+            foreach ($counts['completed_months'] as $month => $count) {
+                $bucket = sprintf('%d-%02d', $year, $month + 1);
+                $this->assertSame($monitoring->where('month_key', $bucket)->where('status', 'Completed')->count(), $count);
+            }
+            $this->assertSame(array_sum($counts['completed_months']), $counts['completed']);
+        }
+        $this->assertSame(1, $report['years'][2024]['completed_months'][11]);
+        $this->assertSame(2, $report['years'][2025]['completed_months'][2]);
+        $this->assertSame(1, $report['years'][2026]['completed_months'][1]);
+        $this->assertSame(1, $report['years'][2025]['started']);
+        $this->assertSame(1, $report['unscheduled']['completed']);
     }
 
     public function test_new_calendar_year_is_available_before_it_has_intakes(): void

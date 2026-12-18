@@ -42,40 +42,54 @@ export default function IntakeReport({ data }) {
     return <IntakeFilters data={data} />;
 }
 
+function CourseCounts({ title, yearLabel, description, year, setYear, years, data, monthKey, totalKey, yearOptions }) {
+    return (
+        <section aria-label={`${title} counts`} className={cardClass}>
+            <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+            <div className="max-w-xs">
+                <Filter label={yearLabel} value={year} onChange={setYear}>{yearOptions}</Filter>
+            </div>
+            <div aria-live="polite" className="space-y-3">
+                <dl aria-label={`Monthly ${description} for ${year}`} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                    {MONTHS.map((month, index) => (
+                        <div key={month} className="flex items-baseline justify-between gap-2 rounded-md bg-gray-50 px-2.5 py-2 text-sm">
+                            <dt className="text-gray-700">{month}</dt>
+                            <dd className="font-semibold tabular-nums text-gray-900">{data[year][monthKey][index]}</dd>
+                        </div>
+                    ))}
+                </dl>
+                <AnnualTotals year={year} years={years} values={data} metric={totalKey} label={`Annual ${description}`} />
+            </div>
+        </section>
+    );
+}
+
 function IntakeFilters({ data }) {
     const [selectedStartYear, setStartYear] = useState(null);
+    const [selectedCompletedYear, setCompletedYear] = useState(null);
     const [selectedEnrolmentYear, setEnrolmentYear] = useState(null);
     const years = Object.keys(data.years).sort((a, b) => Number(b) - Number(a));
     const startYear = data.years[selectedStartYear] ? selectedStartYear : String(data.current_year);
     const enrolmentYear = data.years[selectedEnrolmentYear] ? selectedEnrolmentYear : String(data.current_year);
-    const starts = data.years[startYear];
+    const completedYear = data.years[selectedCompletedYear] ? selectedCompletedYear : String(data.current_year);
     const enrolments = data.years[enrolmentYear];
     const yearOptions = years.map(year => <option key={year} value={year}>{year}</option>);
 
     return (
         <div className="space-y-3">
             <p className="text-xs leading-relaxed text-gray-600">
-                Counts use the recorded intake month and current school from Intake Monitoring. Course starts count students currently marked Started Course.
+                Counts use the recorded intake month and current school from Intake Monitoring. Course counts use each student's current stage (Started Course or Completed) and recorded intake month.
                 Enrolments count students with a current or recorded Education enrolment or course-start stage.
             </p>
             <div className="grid items-start gap-4 lg:grid-cols-2">
-                <section aria-label="Started Course counts" className={cardClass}>
-                    <h3 className="text-sm font-semibold text-gray-900">Started Course</h3>
-                    <div className="max-w-xs">
-                        <Filter label="Course start year" value={startYear} onChange={setStartYear}>{yearOptions}</Filter>
-                    </div>
-                    <div aria-live="polite" className="space-y-3">
-                        <dl aria-label={`Monthly course starts for ${startYear}`} className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                            {MONTHS.map((month, index) => (
-                                <div key={month} className="flex items-baseline justify-between gap-2 rounded-md bg-gray-50 px-2.5 py-2 text-sm">
-                                    <dt className="text-gray-700">{month}</dt>
-                                    <dd className="font-semibold tabular-nums text-gray-900">{starts.months[index]}</dd>
-                                </div>
-                            ))}
-                        </dl>
-                        <AnnualTotals year={startYear} years={years} values={data.years} metric="started" label="Annual course starts" />
-                    </div>
-                </section>
+                <div className="min-w-0 space-y-4">
+                    <CourseCounts title="Started Course" yearLabel="Course start year" description="course starts"
+                        year={startYear} setYear={setStartYear} years={years} data={data.years}
+                        monthKey="months" totalKey="started" yearOptions={yearOptions} />
+                    <CourseCounts title="Completed Course" yearLabel="Completed course intake year" description="course completions"
+                        year={completedYear} setYear={setCompletedYear} years={years} data={data.years}
+                        monthKey="completed_months" totalKey="completed" yearOptions={yearOptions} />
+                </div>
                 <section aria-label="Enrolment counts" className={cardClass}>
                     <h3 className="text-sm font-semibold text-gray-900">Enrolments by school</h3>
                     <div className="max-w-xs">
@@ -112,7 +126,7 @@ function IntakeFilters({ data }) {
                 </section>
             </div>
             <p className="text-xs text-gray-600">
-                Intake month or year unavailable · {data.unscheduled.started} Started Course · {data.unscheduled.enrolled} enrolled.
+                Intake month or year unavailable · {data.unscheduled.started} Started Course · {data.unscheduled.enrolled} enrolled · {data.unscheduled.completed} Completed Course.
             </p>
         </div>
     );
