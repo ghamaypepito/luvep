@@ -1,0 +1,48 @@
+name: Verify Home Enquiry in Chromium
+on:
+  push:
+    branches: [codex/verify-cydw3q-home-enquiry]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      APP_ENV: testing
+      APP_URL: http://127.0.0.1:8010
+      DB_CONNECTION: sqlite
+      MAIL_MAILER: array
+      QUEUE_CONNECTION: sync
+      CACHE_STORE: array
+      SESSION_DRIVER: file
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: npm ci && npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Run isolated browser check
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          touch database/qa-cydw3q.sqlite
+          export DB_DATABASE="$PWD/database/qa-cydw3q.sqlite"
+          php artisan migrate --force
+          php artisan tinker --execute='\App\Models\User::factory()->create(["name" => "Accommodation QA", "email" => "qa-accommodation@example.test", "role" => "accommodation", "is_active" => true, "password" => \Illuminate\Support\Facades\Hash::make("qa-local-fixture-password")]);'
+          php artisan serve --host=127.0.0.1 --port=8010 > /tmp/cydw3q-server.log 2>&1 &
+          for attempt in {1..30}; do curl -fs -o /dev/null http://127.0.0.1:8010/accommodation && break; sleep 1; done
+          mkdir -p proof
+          node .github/staging-tests/cydw3q-browser.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TKT-CYDW3Q-browser-proof
+          path: proof/*.png
