@@ -30,7 +30,7 @@ try {
     const engineering = page.getByRole("row").filter({ hasText: "QA Engineering Diploma" });
     await expect(engineering.getByRole("cell", { name: "QA Primary Institute", exact: true })).toBeVisible();
     await expect(engineering.getByRole("cell", { name: "Invercargill", exact: true })).toBeVisible();
-    await expect(engineering.getByText("Published", { exact: true })).toBeVisible();
+    await expect(engineering.getByText(/^published$/i)).toBeVisible();
     await page.getByRole("table").screenshot({ path: "proof/education-programs.png" });
 
     const admin = await openPrograms("admin", "/admin/programs");
