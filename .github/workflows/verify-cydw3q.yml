@@ -30,7 +30,7 @@ jobs:
       - run: composer install --no-interaction --prefer-dist
       - run: npm ci && npm run build
       - name: Run focused Accommodation regression tests
-        run: php vendor/bin/phpunit tests/Feature/AccommodationHomeEnquiryTest.php tests/Feature/EoiSubmissionTest.php tests/Feature/AccommodationPublicTest.php
+        run: cp .env.example .env && php artisan key:generate && php vendor/bin/phpunit tests/Feature/AccommodationHomeEnquiryTest.php tests/Feature/EoiSubmissionTest.php tests/Feature/AccommodationPublicTest.php
       - run: npx playwright install --with-deps chromium
       - name: Run isolated browser check
         run: |
