@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import { Head, router } from "@inertiajs/react";
 import {
     Mail, Send, X, Plus, Paperclip, Eye, Wand2, User, Loader2, PenSquare, Search,
@@ -30,7 +30,8 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
     const [cc, setCc] = useState("");
     const [exaltTemplate, setExaltTemplate] = useState(() => templates.find((template) => template.id === onboardingDraft?.template_id) ?? null);
     const [body, setBody] = useState("");
-    const educationCompose = basePath === "/portal/education/compose" && canCc;
+    const educationHistory = basePath === "/portal/education/compose";
+    const educationCompose = educationHistory && canCc;
     const [templateId, setTemplateId] = useState(null);
     const [designJson, setDesignJson] = useState(null);
     const [attachments, setAttachments] = useState([]); // File[]
@@ -40,6 +41,7 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
     const [contactType, setContactType] = useState("tenant");
     const [contactPickerOpen, setContactPickerOpen] = useState(false);
     const [historyQuery, setHistoryQuery] = useState(sentSearch);
+    const [historySearchOpen, setHistorySearchOpen] = useState(() => Boolean(sentSearch));
     const [builderOpen, setBuilderOpen] = useState(false);
     const [previewOpen, setPreviewOpen] = useState(false);
     const [selection, setSelected] = useState(null);
@@ -49,6 +51,9 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
     const [newDraftRequest, setNewDraftRequest] = useState(0);
     const fileRef = useRef(null);
     const recipientRef = useRef(null);
+    const historySearchId = useId();
+    const historySearchRef = useRef(null);
+    const historySearchButtonRef = useRef(null);
 
     useEffect(() => {
         if (!newDraftRequest) return;
@@ -63,13 +68,26 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
     });
 
     useEffect(() => {
-        if (!accommodation || historyQuery.trim() === sentSearch) return undefined;
+        if (educationHistory && historySearchOpen) historySearchRef.current?.focus();
+    }, [educationHistory, historySearchOpen]);
+
+    useEffect(() => {
+        if ((!accommodation && !educationHistory) || historyQuery.trim() === sentSearch) return undefined;
         const timer = setTimeout(() => {
             setSelected(null);
-            loadHistory(basePath, { sent_search: historyQuery.trim() });
+            loadHistory(basePath, {
+                sent_search: historyQuery.trim(),
+                ...(partnerRecipient ? { partner_id: partnerRecipient.id } : {}),
+            });
         }, 300);
         return () => clearTimeout(timer);
-    }, [accommodation, historyQuery, sentSearch, basePath]);
+    }, [accommodation, educationHistory, historyQuery, sentSearch, basePath, partnerRecipient]);
+
+    const closeHistorySearch = () => {
+        setHistoryQuery("");
+        setHistorySearchOpen(false);
+        historySearchButtonRef.current?.focus();
+    };
 
     // Debounced recipient typeahead.
     useEffect(() => {
@@ -204,16 +222,31 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
             <aside className={`shrink-0 flex flex-col bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden ${accommodation ? "min-w-0 max-h-72 lg:max-h-none" : "w-72"}`}>
                 <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
                     <span className="text-sm font-bold text-gray-900 flex items-center gap-2"><Mail size={16} /> Sent</span>
-                    <button type="button" onClick={startNew} disabled={accommodation && sending}
-                        className="text-[11px] font-semibold text-[#436235] hover:text-[#375029] inline-flex items-center gap-1 disabled:opacity-40">
-                        <PenSquare size={12} /> {accommodation ? "New email" : "New"}
-                    </button>
+                    <div className="flex items-center gap-3">
+                        {educationHistory && <button type="button" ref={historySearchButtonRef}
+                            aria-label="Search sent emails" aria-expanded={historySearchOpen} aria-controls={historySearchId}
+                            onClick={historySearchOpen ? closeHistorySearch : () => setHistorySearchOpen(true)}
+                            className="rounded-md p-1.5 text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#436235]">
+                            <Search size={16} aria-hidden="true" />
+                        </button>}
+                        <button type="button" onClick={startNew} disabled={accommodation && sending}
+                            className="text-[11px] font-semibold text-[#436235] hover:text-[#375029] inline-flex items-center gap-1 disabled:opacity-40">
+                            <PenSquare size={12} /> {accommodation ? "New email" : "New"}
+                        </button>
+                    </div>
                 </div>
                 {accommodation && <div className="flex items-center gap-2 border-b border-gray-100 p-3">
                     <input type="search" aria-label="Search sent emails by recipient or subject" placeholder="Recipient or subject"
                         maxLength={150} value={historyQuery} onChange={(event) => setHistoryQuery(event.target.value)} className={inp} />
                     <button type="button" onClick={() => router.reload({ only: ["sent", "sentPages"] })}
                         className="shrink-0 text-xs font-semibold text-[#436235]">Refresh</button>
+                </div>}
+                {educationHistory && <div id={historySearchId} hidden={!historySearchOpen} className="border-b border-gray-100 p-3">
+                    <input ref={historySearchRef} type="search" aria-label="Search sent emails by recipient or subject"
+                        placeholder="Recipient or subject" maxLength={150} value={historyQuery}
+                        onChange={(event) => setHistoryQuery(event.target.value)}
+                        onKeyDown={(event) => { if (event.key === "Escape") closeHistorySearch(); }}
+                        className={inp} />
                 </div>}
                 <div className="flex-1 overflow-y-auto divide-y divide-gray-50">
                     {sent.length === 0 && <p className="px-4 py-6 text-xs text-gray-400 text-center">{sentSearch ? "No matching emails." : "No emails sent yet."}</p>}
@@ -228,7 +261,7 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
                         </button>
                     ))}
                 </div>
-                {accommodation && (sentPages.previous || sentPages.next) && <nav aria-label="Sent email pages" className="flex justify-between border-t p-3 text-xs">
+                {(accommodation || educationHistory) && (sentPages.previous || sentPages.next) && <nav aria-label="Sent email pages" className="flex justify-between border-t p-3 text-xs">
                     <button type="button" disabled={!sentPages.previous} onClick={() => loadHistory(sentPages.previous)} className="text-[#436235] disabled:opacity-40">Newer</button>
                     <button type="button" disabled={!sentPages.next} onClick={() => loadHistory(sentPages.next)} className="text-[#436235] disabled:opacity-40">Older</button>
                 </nav>}
