@@ -244,6 +244,10 @@ Route::post('/webhook/zernio', [App\Http\Controllers\AiAdsWebhookController::cla
 
 Route::get('/accommodation', [PublicAccommodationController::class, 'index']);
 
+Route::get('/accommodation/help-me-find-a-home', [\App\Http\Controllers\AccommodationHomeEnquiryController::class, 'create'])->name('accommodation.home-enquiry.create');
+Route::post('/accommodation/help-me-find-a-home', [\App\Http\Controllers\AccommodationHomeEnquiryController::class, 'store'])
+    ->middleware('throttle:8,1')->name('accommodation.home-enquiry.store');
+
 $viewingBooking = \App\Http\Controllers\Portal\Accommodation\ViewingBookingController::class;
 Route::get('/accommodation/book-viewing/{property}', [$viewingBooking, 'show'])
     ->middleware('signed')->name('accommodation.viewing-booking');
@@ -2492,6 +2496,9 @@ Route::middleware(['auth'])->group(function () {
         Route::middleware('portal:accommodation')->prefix('accommodation')->name('portal.accommodation.')->group(function () {
             Route::get('/dashboard', [AccommodationController::class, 'dashboard'])->name('dashboard');
             Route::get('/tasks', [AccommodationController::class, 'tasks'])->name('tasks');
+            Route::get('/leads', [\App\Http\Controllers\AccommodationHomeEnquiryController::class, 'index'])->name('leads.index');
+            Route::get('/leads/home-enquiries/{enquiry}', [\App\Http\Controllers\AccommodationHomeEnquiryController::class, 'show'])
+                ->whereNumber('enquiry')->name('leads.home-enquiry');
             Route::get('/leads/{id}', [LeadController::class, 'show'])->name('leads.show');
 
             // Property viewing bookings from the public /accommodation page —
