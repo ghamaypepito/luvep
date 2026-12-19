@@ -12,6 +12,7 @@ import SocialPostDialog from '@/components/editorial/SocialPostDialog';
 import NewTaskModal from '@/components/task-board/NewTaskModal';
 import TaskDetailModal from '@/components/task-board/TaskDetailModal';
 import { manilaDate } from '@/components/task-board/manilaTime';
+import CreativeQueue from './CreativeQueue';
 import './marketing.css';
 
 const tools = [
@@ -130,7 +131,7 @@ function Listing({ title, close, children }) {
 }
 
 export default function Dashboard({
-    auth, samplePreview, today, week, start, schedule, tasks, staffOptions, reviews, campaigns, events,
+    auth, samplePreview, today, week, start, schedule, tasks, staffOptions, reviews, campaigns, events, creativeRequests,
     canApproveArticles, canPublishArticles, canApproveSocialPosts, canPublishSocialPosts,
 }) {
     const [mobile, setMobile] = useState(false);
@@ -217,6 +218,7 @@ export default function Dashboard({
                             <span>{title}</span><b>{count}</b><small>{note}</small>
                         </button>)}
                     </div>
+                    <CreativeQueue requests={creativeRequests} today={today} onFeedback={setFeedback} />
                     <div className="mk-grid">
                         <Panel title="Publishing schedule" action={<a href="/admin/content-calendar">Calendar <ArrowUpRight /></a>}>
                             <div className="mk-week">

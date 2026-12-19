@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Marketing;
 
+use App\Models\CreativeRequest;
 use App\Models\EditorialArticle;
 use App\Models\EmailCampaign;
 use App\Models\LeadTask;
@@ -54,6 +55,47 @@ class MarketingDashboardTest extends TestCase
         $this->from(self::URL)->patch('/api/tasks/'.$mine->id, ['status' => 'completed'])->assertRedirect(self::URL);
         $this->get(self::URL)->assertInertia(fn ($page) => $page->has('tasks', 1));
     }
+
+    public function test_creative_queue_shows_all_visible_pending_requests_by_deadline_and_updates_the_existing_task(): void
+    {
+        $owner = $this->member();
+        $sender = $this->member();
+        $today = CarbonImmutable::today('Asia/Manila');
+        $make = function (string $ref, array $fields = [], ?string $deadline = null) use ($owner, $sender) {
+            $task = LeadTask::create($fields + [
+                'title' => $ref, 'created_by' => $sender->id, 'assignee_id' => $owner->id,
+                'status' => 'not_started', 'category' => 'Creative request', 'department' => 'admin',
+            ]);
+
+            return CreativeRequest::create(['request_ref' => $ref, 'lead_task_id' => $task->id,
+                'brief' => ['deadline' => $deadline, 'timezone' => 'Asia/Manila', 'types' => ['Digital media']]]);
+        };
+
+        $make('CR-UNDATED', ['status' => 'in_review']);
+        $make('CR-LATER', ['assignee_id' => $sender->id], $today->addMonth()->toDateString());
+        $urgent = $make('CR-URGENT', ['due_at' => $today->subDay()->utc()], $today->addDay()->toDateString());
+        $make('CR-DONE', ['status' => 'completed']);
+        $make('CR-DELETED')->delete();
+        $make('CR-ARCHIVED')->task->delete();
+
+        $this->actingAs($owner)->get(self::URL)->assertInertia(fn ($page) => $page
+            ->has('creativeRequests', 3)->where('creativeRequests.0.id', $urgent->id)
+            ->where('creativeRequests.0.deadline', $today->subDay()->toDateString())
+            ->where('creativeRequests.0.can_manage', true)->missing('creativeRequests.0.brief')
+            ->where('creativeRequests.1.deadline', $today->addMonth()->toDateString())
+            ->where('creativeRequests.2.deadline', null));
+
+        $url = '/creative-requests/'.$urgent->id.'/status';
+        $this->from(self::URL)->post($url, ['expected_status' => 'not_started', 'status' => 'in_progress'])
+            ->assertRedirect(self::URL)->assertSessionHasNoErrors();
+        $this->post($url, ['expected_status' => 'not_started', 'status' => 'completed'])->assertSessionHasErrors('status');
+        $this->assertSame('in_progress', $urgent->task->status);
+        $this->post($url, ['expected_status' => 'in_progress', 'status' => 'completed'])->assertRedirect(self::URL);
+        $this->assertSame($owner->id, $urgent->task->fresh()->completed_by);
+        $this->get(self::URL)->assertInertia(fn ($page) => $page->has('creativeRequests', 2)
+            ->where('tasks', fn ($tasks) => ! $tasks->contains('id', $urgent->lead_task_id)));
+    }
+
 
     public function test_calendar_uses_manila_dates_and_only_the_configured_social_account(): void
     {

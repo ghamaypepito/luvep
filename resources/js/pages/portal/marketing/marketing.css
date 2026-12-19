@@ -164,3 +164,29 @@
     .mk-thumb { width: 43px; }
     .mk small { font-size: 12px; }
 }
+
+.mk-creative { margin-bottom: 20px; }
+.mk-creative .mk-heading { flex-wrap: wrap; }
+.mk-creative h2 { display: flex; align-items: center; gap: 10px; }
+.mk-creative h2 span { background: #edf4e9; color: var(--green); border-radius: 20px; font-size: 12px; font-weight: 700; letter-spacing: 0; padding: 4px 10px; }
+.mk-briefs { max-height: 305px; overflow-y: auto; }
+.mk-briefs li { display: grid; grid-template-columns: minmax(0, 1fr) 185px 138px; align-items: center; gap: 16px; padding: 12px 3px; }
+.mk-briefs li + li { border-top: 1px solid var(--line); }
+.mk-briefs a:hover strong { text-decoration: underline; color: var(--green); }
+.mk-briefs .mk-text { min-width: 0; }
+.mk-clear, .mk-due { display: flex; gap: 7px; align-items: center; font-size: 14px; font-weight: 600; }
+.mk-clear { color: var(--muted); padding-bottom: 6px; }
+.mk-clear svg { color: var(--green); }
+.mk-due svg { width: 16px; }
+.mk-progress { position: relative; border-radius: 9px; }
+.mk-progress.mk-not_started { background: #edf3fc; color: #31578a; }
+.mk-progress.mk-in_progress { background: #f0ebfc; color: #68469a; }
+.mk-progress select { appearance: none; background: transparent; border: 0; border-radius: inherit; font: inherit; font-size: 14px; font-weight: 700; width: 100%; padding: 9px 31px 9px 13px; color: inherit; cursor: pointer; }
+.mk-progress svg { pointer-events: none; position: absolute; right: 10px; top: 50%; transform: translateY(-50%); width: 16px; }
+@media (max-width: 760px) {
+    .mk-creative { margin-bottom: 13px; }
+    .mk-briefs { max-height: 390px; }
+    .mk-briefs li { grid-template-columns: 1fr 128px; gap: 10px; }
+    .mk-briefs a { grid-column: 1 / -1; }
+    .mk-due { font-size: 13px; }
+}
