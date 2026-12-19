@@ -42,6 +42,12 @@ class CreativeRequest extends Model
         return rtrim(config('hr.main_url'), '/').'/creative-requests/'.$this->id;
     }
 
+    public function deadline(): ?string
+    {
+        return $this->task->due_at?->copy()->timezone($this->brief['timezone'] ?? 'Asia/Manila')->toDateString()
+            ?? ($this->brief['deadline'] ?? null);
+    }
+
     public function row(bool $detail = false): array
     {
         $task = $this->task;
@@ -52,7 +58,7 @@ class CreativeRequest extends Model
 
         return [
             'id' => $this->id, 'request_ref' => $this->request_ref, 'title' => $task->title,
-            'status' => $task->status, 'deadline' => $task->due_at?->copy()->timezone($this->brief['timezone'] ?? 'Asia/Manila')->toDateString() ?? ($this->brief['deadline'] ?? null),
+            'status' => $task->status, 'deadline' => $this->deadline(),
             'types' => $this->brief['types'], 'assignee' => $task->assignee?->name,
             'submitter' => $task->creator?->name, 'attachment_count' => count($files), 'asset_attachment_count' => count($assets),
             'task_id' => $task->id, 'url' => $this->url(),

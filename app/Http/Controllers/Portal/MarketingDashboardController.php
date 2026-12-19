@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Portal;
 
 use App\Http\Controllers\Controller;
+use App\Models\CreativeRequest;
 use App\Models\EditorialArticle;
 use App\Models\EmailCampaign;
 use App\Models\Event;
@@ -70,6 +71,16 @@ class MarketingDashboardController extends Controller
                     'id' => $event->id, 'name' => $event->name,
                     'date' => $event->date_from->toDateString(), 'location' => $event->location,
                 ]),
+            'creativeRequests' => fn () => CreativeRequest::visibleTo($user)
+                ->whereHas('task', fn ($task) => $task->withoutTrashed()->where('completed', false))
+                ->with(['task:id,title,status,due_at,created_by,assignee_id,additional_assignee_ids', 'task.creator:id,name', 'task.assignee:id,name'])
+                ->oldest('id')->get(['id', 'request_ref', 'lead_task_id', 'brief'])
+                ->map(fn (CreativeRequest $creative) => [
+                    'id' => $creative->id, 'request_ref' => $creative->request_ref,
+                    'title' => $creative->task->title, 'status' => $creative->task->status,
+                    'deadline' => $creative->deadline(), 'submitter' => $creative->task->creator?->name,
+                    'assignee' => $creative->task->assignee?->name, 'can_manage' => $creative->canManage($user),
+                ])->sortBy(fn ($item) => $item['deadline'] ?? '9999-12-31')->values(),
             'tasks' => fn () => LeadTask::assignedTo($user->id)->where('completed', false)
                 ->with(['assignee:id,name,avatar_path', 'creator:id,name,avatar_path', 'lead:id,lead_id,first_name,last_name', 'attachments'])
                 ->orderByRaw('due_at IS NULL')->orderBy('due_at')->orderBy('id')
