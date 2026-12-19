@@ -11,6 +11,8 @@ use Tests\TestCase;
 
 class AccommodationHomeEnquiryTest extends TestCase
 {
+    use RefreshDatabase;
+
     private const FORM = '/accommodation/help-me-find-a-home';
 
     private const LEADS = '/portal/accommodation/leads';
