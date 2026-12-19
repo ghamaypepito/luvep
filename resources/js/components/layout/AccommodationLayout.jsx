@@ -10,6 +10,7 @@ const ACCOMMODATION_NAV = [
     { name: "Dashboard", href: "/portal/accommodation/dashboard", icon: <LayoutDashboard size={20} /> },
 
     { name: "Work", section: true },
+    { name: "Leads", href: "/portal/accommodation/leads", icon: <Users size={20} /> },
     { name: "Onboarding", href: "/portal/accommodation/onboarding", icon: <Workflow size={20} /> },
     { name: "Tenant Renewal Pipeline", href: "/portal/accommodation/renewals", icon: <Workflow size={20} /> },
     { name: "Move-Out Pipeline", href: "/portal/accommodation/move-out", icon: <Workflow size={20} /> },

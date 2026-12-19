@@ -126,7 +126,7 @@ const Accommodation = ({ properties = [], bookingTimezone = 'Pacific/Auckland' }
               Your content goes here. Edit or remove this text inline or in the module Content settings. You can also style every aspect of this content in the module Design.
             </p>
 
-            <div className="flex items-center space-x-4 pt-2">
+            <div className="flex flex-wrap items-center gap-4 pt-2">
               <a
                 href="#properties"
                 onClick={(e) => {
@@ -136,6 +136,12 @@ const Accommodation = ({ properties = [], bookingTimezone = 'Pacific/Auckland' }
                 className="px-8 py-3.5 bg-gray-200/60 hover:bg-gray-200 text-black rounded-full text-sm font-bold transition-colors"
               >
                 Browse Properties
+              </a>
+              <a
+                href="/accommodation/help-me-find-a-home"
+                className="rounded-full border border-emerald-800 px-6 py-3.5 text-sm font-bold text-emerald-800 transition-colors hover:bg-emerald-50"
+              >
+                Help Me Find a Home
               </a>
               <a
                 href="/booking"
