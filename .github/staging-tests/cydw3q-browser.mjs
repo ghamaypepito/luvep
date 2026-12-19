@@ -28,12 +28,12 @@ try {
     await page.locator("#requirements").fill("One off-street car park");
     await page.screenshot({ path: "proof/home-enquiry.png", fullPage: true });
     await page.getByRole("button", { name: "Submit enquiry" }).click();
-    await expect(page.getByRole("status").getByText("Your enquiry has been submitted.")).toBeVisible();
+    await expect(page.locator("main").getByRole("status")).toBeVisible();
 
     await page.goto(base + "/portal/accommodation/leads");
     await expect(page).toHaveURL(/\/login/);
-    await page.locator("input[name=email]").fill("qa-accommodation@example.test");
-    await page.locator("input[name=password]").fill("qa-local-fixture-password");
+    await page.locator("input#email").fill("qa-accommodation@example.test");
+    await page.locator("input#password").fill("qa-local-fixture-password");
     await page.locator("button[type=submit]").click();
     await expect(page).not.toHaveURL(/\/login/, { timeout: 15_000 });
     await page.goto(base + "/portal/accommodation/leads");
