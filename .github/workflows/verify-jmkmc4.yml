@@ -1,0 +1,48 @@
+name: Verify public program specializations
+on:
+  push:
+    branches: [codex/verify-jmkmc4-program-specializations]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    env:
+      APP_ENV: testing
+      APP_URL: http://127.0.0.1:8020
+      DB_CONNECTION: sqlite
+      MAIL_MAILER: array
+      QUEUE_CONNECTION: sync
+      CACHE_STORE: array
+      SESSION_DRIVER: file
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: npm ci && npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Check seeded public program pages in Chromium
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          touch database/qa-jmkmc4.sqlite
+          export DB_DATABASE="$PWD/database/qa-jmkmc4.sqlite"
+          php artisan migrate --force
+          php .github/staging-tests/jmkmc4-fixture.php
+          php artisan serve --host=127.0.0.1 --port=8020 >/tmp/jmkmc4-server.log 2>&1 &
+          for attempt in {1..30}; do curl -fs -o /dev/null http://127.0.0.1:8020/program-details/qa-specializations-all && break; sleep 1; done
+          mkdir -p proof
+          node .github/staging-tests/jmkmc4-browser.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TKT-JMKMC4-program-screenshots
+          path: proof/*.png
