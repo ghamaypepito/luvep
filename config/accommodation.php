@@ -1,6 +1,10 @@
 <?php
 
 return [
+    'mail' => [
+        'address' => env('ACCOMMODATION_MAIL_ADDRESS', 'janille@janilles.me'),
+        'name' => env('ACCOMMODATION_MAIL_NAME', 'Exalt'),
+    ],
     'payment_schedule_editors' => [
         'exaltinfo@luvep.com',
         'alane@ferdzservices.com',
