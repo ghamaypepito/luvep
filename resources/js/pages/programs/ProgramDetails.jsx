@@ -37,6 +37,16 @@ export default function ProgramDetails({ program }) {
             : [])
     ).filter(row => hasProgramCost(row.amount));
     const offerings = program?.school_offerings ?? [];
+    const seenSpecializations = new Set();
+    const specializations = offerings
+        .flatMap(({ specialization }) => (specialization ?? '').split(/[,;\r\n]+/))
+        .map(name => name.trim())
+        .filter(name => {
+            const key = name.toLowerCase();
+            if (!key || seenSpecializations.has(key)) return false;
+            seenSpecializations.add(key);
+            return true;
+        });
     const feesBySchool = offerings.length ? offerings.map(school => ({
         ...school,
         rows: school.tuition_fees?.filter(row => hasProgramCost(row.amount)).length
@@ -99,6 +109,11 @@ export default function ProgramDetails({ program }) {
                                 <h1 className="text-4xl md:text-5xl font-bold text-[#282728] mb-2 leading-tight">
                                     {program?.title || 'Program'}
                                 </h1>
+                                {specializations.length > 0 && (
+                                    <p className="mb-2 break-words text-base font-medium leading-relaxed text-[#436235]">
+                                        {specializations.join(', ')}
+                                    </p>
+                                )}
                                 <h2 className="text-2xl font-normal text-[#436235] mb-8">{offerings.length > 1 ? '' : (program?.location || '')}</h2>
 
                                 <div className="prose prose-lg text-gray-600 leading-relaxed space-y-4">
