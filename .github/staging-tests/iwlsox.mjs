@@ -89,6 +89,11 @@ try {
     step = 'list View and Disable actions';
     let actions = await menu(individual);
     await expect(actions.getByRole('button', { name: 'Disable account' })).toBeVisible();
+    await expect.poll(async () => {
+        const button = await row(individual).getByRole('button', { name: 'Actions for ' + individual }).boundingBox();
+        const menuBox = await actions.boundingBox();
+        return button && menuBox && Math.abs((button.x + button.width) - (menuBox.x + menuBox.width)) < 8;
+    }).toBe(true);
     await screenshot(admin, 'application-actions');
     await actions.getByRole('link', { name: 'View application' }).click();
     await expect(admin.getByRole('heading', { name: individual })).toBeVisible();
