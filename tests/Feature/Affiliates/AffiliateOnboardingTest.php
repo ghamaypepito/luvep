@@ -57,7 +57,7 @@ class AffiliateOnboardingTest extends TestCase
         $partner = $this->approve($application, $admin);
         $partner->update(['is_active' => true]);
         $application->update(['activated_at' => now()]);
-        $lead = Lead::create(['first_name' => 'Existing referral', 'email' => 'referral@example.test', 'agent_id' => $partner->id]);
+        $lead = Lead::create(['first_name' => 'Existing', 'last_name' => 'Referral', 'email' => 'referral@example.test', 'agent_id' => $partner->id]);
         $list = '/admin/agents/applications';
         $lifecycle = "/admin/agents/{$partner->id}/lifecycle";
 
