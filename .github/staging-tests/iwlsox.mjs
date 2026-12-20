@@ -6,22 +6,18 @@ import { chromium, expect } from '@playwright/test';
 
 const run = process.env.QA_RUN;
 assert.match(run, /^\d+-\d+$/);
-const origin = 'https://staging.epathways.co.nz';
+const origin = 'http://127.0.0.1:8020';
 const source = readFileSync('.github/staging-tests/iwlsox.php');
 const hash = createHash('sha256').update(readFileSync('app/Http/Controllers/Admin/AffiliateApplicationController.php')).digest('hex');
 function fixture(mode, payload = {}) {
     const params = Buffer.from(JSON.stringify(payload)).toString('base64');
-    const command = 'cd /var/www/epathways-staging && QA_MODE=' + mode + ' QA_RUN=' + run + ' QA_HASH=' + hash + ' QA_PAYLOAD=' + params + ' php';
-    for (let attempt = 1; ; attempt++) {
-        try {
-            const output = execFileSync('ssh', ['-o', 'StrictHostKeyChecking=accept-new', '-o', 'ConnectTimeout=20',
-                process.env.STAGING_SSH_USER + '@' + process.env.STAGING_SSH_HOST, command],
-            { input: source, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] });
-            return JSON.parse(output);
-        } catch (error) {
-            if (error.status !== 255 || attempt === 3) throw new Error('Staging fixture failed during ' + mode);
-        }
-    }
+    const output = execFileSync('php', [], {
+        input: source,
+        encoding: 'utf8',
+        stdio: ['pipe', 'pipe', 'inherit'],
+        env: { ...process.env, QA_MODE: mode, QA_PAYLOAD: params, QA_HASH: hash },
+    });
+    return JSON.parse(output);
 }
 let browser;
 let step = 'setup';

@@ -8,13 +8,13 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
-if (realpath(getcwd()) !== '/var/www/epathways-staging') exit(1);
+
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-$origin = 'https://staging.epathways.co.nz';
+$origin = 'http://127.0.0.1:8020';
 $run = getenv('QA_RUN');
-if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_staging'
+if (rtrim(config('app.url'), '/') !== $origin || (! $app->environment('testing') || config('database.default') !== 'sqlite')
     || ! preg_match('/^\d+-\d+$/D', $run ?: '')) exit(1);
 
 $tag = "IWLSOX {$run}";
