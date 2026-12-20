@@ -66,13 +66,14 @@ class AdminOverview
             })->count();
             $open = (clone $ledger)->whereIn('u.state', ['reserved', 'sent', 'uncertain']);
             $budgets = DB::table('ep_budget_accounts')->orderByDesc('id')->limit(21)->get();
-            $connector = ['can_manage' => $user->isSuperAdmin(), 'ep_transport_connected' => false, 'paid_enabled' => false];
+            $paid = OpenAiGuide::enabled();
+            $connector = ['can_manage' => $user->isSuperAdmin(), 'ep_transport_connected' => filled(config('services.openai.api_key')), 'paid_enabled' => $paid];
             if ($user->isSuperAdmin()) {
                 $settings = app(ClaudeSettings::class);
                 $connector += ['legacy_configured' => $settings->apiKey() !== '', 'legacy_staff_enabled' => $settings->enabled('staff'), 'legacy_staff_model' => $settings->model('staff'), 'settings_url' => '/admin/ai-connectors'];
             }
 
-            return ['as_of' => now('UTC')->toIso8601String(), 'period' => $period, 'period_start' => $start->toIso8601String(), 'paid_enabled' => false,
+            return ['as_of' => now('UTC')->toIso8601String(), 'period' => $period, 'period_start' => $start->toIso8601String(), 'paid_enabled' => $paid,
                 'runs' => ['total' => (clone $query)->count(), 'states' => $states],
                 'ledger' => array_merge(['actual_micros' => (string) $sum('actual_micros'),
                     'reconciled_count' => (clone $reconciled)->count(),

@@ -24,7 +24,7 @@ async function input(text){const el=document.querySelector('textarea');await act
 test.afterEach(async()=>{if(root){await act(async()=>root.unmount());root=null;}document.getElementById('root').innerHTML='';});
 test('failed saves preserve draft and do not invent an assistant reply',async()=>{
  global.fetch=async(url,options)=>url.endsWith('/conversations')&&options.method==='GET'?reply({data:[]}):url.endsWith('/conversations')?reply({id:7},201):reply({},503);
- await mount();await input('Draft my email');await click(byText('button','Save request'));
+ await mount();await input('Draft my email');await click(byText('button','Ask EP'));
  assert.equal(document.querySelector('textarea').value,'Draft my email');assert.match(document.body.textContent,/not saved|could not save/i);assert.doesNotMatch(document.body.textContent,/Here is your draft/);
 });
 test('saved requests show paid-off status and retain the persisted conversation id',async()=>{
@@ -35,8 +35,8 @@ test('saved requests show paid-off status and retain the persisted conversation 
   if(url.endsWith('/runs'))return reply({id:3,state:'blocked',reason:'provider_not_activated'},201);
   return reply({});
  };
- await mount({onConversationChange:id=>changed=id});await input('Prepare a presentation');await click(byText('button','Save request'));
- assert.equal(changed,7);assert.equal(document.querySelector('textarea').value,'');assert.match(document.body.textContent,/generation.*off|generation.*not enabled/i);assert.match(document.body.textContent,/Prepare a presentation/);
+ await mount({onConversationChange:id=>changed=id});await input('Prepare a presentation');await click(byText('button','Ask EP'));
+ assert.equal(changed,7);assert.equal(document.querySelector('textarea').value,'');assert.match(document.body.textContent,/request is saved/i);assert.match(document.body.textContent,/Prepare a presentation/);
 });
 test('late conversation results cannot replace the latest selection and revocation clears content',async()=>{
  let resolveFirst;global.fetch=async(url)=>{
@@ -59,7 +59,7 @@ test('task-status outage after saving never reports a saved message as unsaved',
   if(url.endsWith('/messages'))return reply({id:12,role:'user',content:'Saved once'},201);
   throw Error('network lost');
  };
- await mount();await input('Saved once');await click(byText('button','Save request'));
+ await mount();await input('Saved once');await click(byText('button','Ask EP'));
  assert.equal(document.querySelector('textarea').value,'');assert.match(document.body.textContent,/request is saved|request saved/i);assert.doesNotMatch(document.body.textContent,/Request not saved/);
 });
 test('switching from an archived conversation to an active one restores the composer',async()=>{
@@ -76,7 +76,7 @@ test('new chat restores matching initial record and portal after another portal 
   return reply({id:1,state:'blocked'},201);
  };
  await mount({portals:['education','immigration'],context:{id:5,label:'Education client',portal:'education'}});
- await click(byText('button','Immigration thread'));await click(byText('button','New conversation'));await input('New scoped request');await click(byText('button','Save request'));
+ await click(byText('button','Immigration thread'));await click(byText('button','New conversation'));await input('New scoped request');await click(byText('button','Ask EP'));
  assert.equal(sent.portal,'education');assert.equal(sent.lead_id,5);
 });
 test('unsaved drafts warn on browser and Inertia navigation',async()=>{
@@ -84,4 +84,43 @@ test('unsaved drafts warn on browser and Inertia navigation',async()=>{
  const event=new Event('beforeunload',{cancelable:true});window.dispatchEvent(event);assert.equal(event.defaultPrevented,true);
  let prevented=false;window.confirm=()=>false;
  for(const hook of global.__epBeforeHooks||[])hook({preventDefault:()=>prevented=true});assert.equal(prevented,true);
+});
+
+test('guide prompts open local links and OpenAI requires a separate click', async()=>{
+ const calls=[];
+ const question={id:4,role:'user',content:'What should I work on today?'};
+ const guide={id:5,role:'assistant',content:'Check overdue tasks.',links:[{label:'Task Board',url:'/portal/education/tasks'}],can_explain:true,article:{title:'Published',excerpt:'<script>test</script>'}};
+ global.fetch=async(url,options)=>{
+  calls.push([url,JSON.parse(options.body||'{}')]);
+  if(url.endsWith('/conversations'))return options.method==='GET'?reply({data:[]}):reply({id:7},201);
+  if(url.endsWith('/messages'))return reply(question,201);
+  if(url.endsWith('/runs'))return reply({id:3,state:'succeeded'},201);
+  if(url.endsWith('/explain')){guide.draft='Review your queue.';guide.can_explain=false;return reply({},204);}
+  return reply({conversation:{id:7,title:'Today',portal:'education'},messages:[question,guide]});
+ };
+ await mount();await click(byText('button','What should I work on today?'));
+ assert.equal(document.querySelector('textarea').value,question.content);
+ await click(byText('button','Ask EP'));
+ assert.equal(calls.find(([url])=>url.endsWith('/runs'))[1].message_id,4);
+ assert.equal(calls.some(([url])=>url.endsWith('/explain')),false);
+ assert.ok(calls.every(([url])=>url.startsWith('/api/ep-agent/')));
+ assert.equal(byText('a','Task Board').getAttribute('href'),'/portal/education/tasks');
+ assert.equal(document.querySelector('script'),null);
+ await click(byText('button','Send question to OpenAI'));
+ assert.deepEqual(calls.find(([url])=>url.endsWith('/explain'))[1],{reply_id:5,share_question:true});
+ assert.match(document.body.textContent,/Review your queue/);
+ assert.equal(byText('button','Send question to OpenAI'),undefined);
+});
+
+test('private notes do not start local or paid runs',async()=>{
+ const calls=[];
+ global.fetch=async(url,options)=>{
+  calls.push(url);
+  if(url.endsWith('/conversations'))return options.method==='GET'?reply({data:[]}):reply({id:7},201);
+  return reply({id:3,role:'user',content:'Personal notes'},201);
+ };
+ await mount();await input('Personal notes');await click(byText('button','Save note'));
+ assert.match(document.body.textContent,/Private note saved/);
+ assert.equal(calls.some(url=>url.endsWith('/runs')||url.endsWith('/explain')),false);
+ assert.equal(byText('button','Send question to OpenAI'),undefined);
 });

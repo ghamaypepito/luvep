@@ -32,7 +32,7 @@ class EpWorkspaceController extends PrivateController
             $context = ['id' => $lead->id, 'label' => trim($lead->first_name.' '.$lead->last_name), 'portal' => $portal];
         }
 
-        return ['portals' => $state['portals'], 'portal' => $portal, 'context' => $context, 'conversation_id' => $id ? (int) $id : null, 'paid_enabled' => false];
+        return ['portals' => $state['portals'], 'portal' => $portal, 'context' => $context, 'conversation_id' => $id ? (int) $id : null, 'paid_enabled' => $request->user()->isAdmin() && \App\EpAgent\OpenAiGuide::enabled()];
     }
 
     public function show(Request $request)

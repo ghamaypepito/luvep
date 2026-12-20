@@ -45,10 +45,13 @@ class ConversationService
 
     public function messages(User $user, int $id, int $before = PHP_INT_MAX): \Illuminate\Support\Collection
     {
-        $this->read($user, $id);
+        $conversation = $this->read($user, $id);
+        $guide = new PortalGuide($user->fresh(), $conversation);
 
-        return DB::table('ep_messages')->where('conversation_id', $id)->where('id', '<', $before)
+        $messages = DB::table('ep_messages')->where('conversation_id', $id)->where('id', '<', $before)
             ->orderByDesc('id')->limit(50)->get(['id', 'role', 'content', 'created_at'])->reverse()->values();
+
+        return $guide->replies($messages);
     }
 
     public function append(User $user, int $id, string $content): object
