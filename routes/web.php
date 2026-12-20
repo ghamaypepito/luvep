@@ -691,6 +691,7 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/{application}', 'show')->name('show');
             Route::post('/{application}/approve', 'approve')->name('approve');
             Route::post('/{application}/decline', 'decline')->name('decline');
+            Route::post('/{application}/archive', 'archive')->name('archive');
         });
         Route::post('/admin/agents/{agent}/lifecycle', [\App\Http\Controllers\Admin\AgentModuleController::class, 'lifecycle'])
             ->withTrashed()->name('admin.agents.lifecycle');

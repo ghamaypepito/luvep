@@ -68,6 +68,7 @@ export default function AgentShow({
                 <div className="min-w-0">
                     <p className="text-[10px] font-bold uppercase tracking-[0.28em] text-gray-400">Affiliate Partner</p>
                     <h1 className="text-2xl font-bold text-gray-900 tracking-tight">{agent.name}</h1>
+                    {agent.applicant_type && <p className="text-sm capitalize text-gray-600">{agent.applicant_type} affiliate partner</p>}
                     <div className="flex items-center gap-4 flex-wrap text-[13px] text-gray-500 mt-1">
                         {agent.email && <span className="inline-flex items-center gap-1.5"><Mail size={13} /> {agent.email}</span>}
                         {agent.phone && <span className="inline-flex items-center gap-1.5"><Phone size={13} /> {agent.phone}</span>}
