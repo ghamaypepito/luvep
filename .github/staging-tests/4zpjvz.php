@@ -6,13 +6,18 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
-if (realpath(getcwd()) !== '/var/www/epathways-staging') exit(1);
+$isolated = getenv('QA_ISOLATED') === '1';
+if (! $isolated && realpath(getcwd()) !== '/var/www/epathways-staging') exit(1);
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-$origin = 'https://staging.epathways.co.nz';
+$origin = $isolated ? 'http://127.0.0.1:8020' : 'https://staging.epathways.co.nz';
+$allowedDatabase = $isolated
+    ? $app->environment('testing') && DB::connection()->getDriverName() === 'sqlite'
+        && DB::connection()->getDatabaseName() === getcwd().'/database/qa-4zpjvz.sqlite'
+    : DB::connection()->getDatabaseName() === 'epathways_staging';
 $run = getenv('QA_RUN');
-if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_staging'
+if (rtrim(config('app.url'), '/') !== $origin || ! $allowedDatabase
     || ! preg_match('/^\d+-\d+$/D', $run ?: '')) exit(1);
 
 $adminEmail = "qa-4zpjvz-{$run}@example.test";
@@ -24,7 +29,7 @@ try {
         Lead::whereIn('email', $emails)->get()->each->forceDelete();
         foreach (User::withTrashed()->where('email', $adminEmail)->get() as $user) {
             $user->forceFill(['is_active' => false, 'remember_token' => null, 'password' => Str::random(64)])->saveQuietly();
-            DB::table('sessions')->where('user_id', $user->id)->delete();
+            if (! $isolated) DB::table('sessions')->where('user_id', $user->id)->delete();
         }
         echo '{}';
         exit;

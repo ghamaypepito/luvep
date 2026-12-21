@@ -6,11 +6,17 @@ import { chromium, expect } from '@playwright/test';
 
 const run = process.env.QA_RUN;
 assert.match(run, /^\d+-\d+$/);
-const origin = 'https://staging.epathways.co.nz';
+const isolated = process.env.QA_ISOLATED === '1';
+const origin = isolated ? 'http://127.0.0.1:8020' : 'https://staging.epathways.co.nz';
 const source = readFileSync('.github/staging-tests/4zpjvz.php');
 const hash = createHash('sha256').update(readFileSync('app/Services/Reports/EducationStageHistory.php')).digest('hex');
 
 function fixture(mode) {
+    if (isolated) {
+        return JSON.parse(execFileSync('php', {
+            input: source, encoding: 'utf8', env: { ...process.env, QA_MODE: mode, QA_HASH: hash },
+        }));
+    }
     const command = 'cd /var/www/epathways-staging && QA_MODE=' + mode + ' QA_RUN=' + run + ' QA_HASH=' + hash + ' php';
     for (let attempt = 1; ; attempt++) {
         try {
@@ -26,9 +32,11 @@ function fixture(mode) {
 }
 
 let browser;
+let setupCompleted = false;
 let step = 'setup';
 try {
     const data = fixture('setup');
+    setupCompleted = true;
     assert.equal(data.origin, origin);
     mkdirSync('proof', { recursive: true });
     browser = await chromium.launch();
@@ -68,5 +76,5 @@ try {
 } catch (error) {
     throw new Error('Staging check failed at ' + step, { cause: error });
 } finally {
-    try { await browser?.close(); } finally { fixture('cleanup'); }
+    try { await browser?.close(); } finally { if (setupCompleted) fixture('cleanup'); }
 }
