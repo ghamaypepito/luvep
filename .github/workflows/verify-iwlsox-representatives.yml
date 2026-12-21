@@ -17,7 +17,7 @@ jobs:
       - name: Wait for staging deployment
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 50723680255 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+        run: gh run watch 50725107074 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -65,11 +65,14 @@ jobs:
           cache: npm
       - run: composer install --no-interaction --prefer-dist
       - run: npm ci && npm run build
-      - run: npx playwright install --with-deps chromium
-      - name: Verify with a disposable SQLite database
+      - name: Run targeted Affiliate Company feature tests
         run: |
           cp .env.example .env
           php artisan key:generate
+          vendor/bin/phpunit --filter AffiliateCompanyManagementTest
+      - run: npx playwright install --with-deps chromium
+      - name: Verify with a disposable SQLite database
+        run: |
           touch database/qa-iw-company.sqlite
           export DB_DATABASE="$PWD/database/qa-iw-company.sqlite"
           php artisan migrate --force
