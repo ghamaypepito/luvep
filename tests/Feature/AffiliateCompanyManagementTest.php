@@ -67,7 +67,7 @@ class AffiliateCompanyManagementTest extends TestCase
         $oldLink = $company->signedUrl('verify');
         $this->actingAs($admin)->patch($base, [
             'name' => 'Updated Company', 'email' => 'updated-company@example.test', 'phone' => '0219876555', 'location' => 'Wellington',
-        ])->assertSessionHasNoErrors();
+        ])->assertRedirect()->assertSessionHasNoErrors();
         $company->refresh();
         $this->assertSame('Updated Company', $company->company);
         $this->assertSame('updated-company@example.test', $company->user->email);
