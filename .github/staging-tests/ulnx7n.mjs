@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium, expect } from '@playwright/test';
 
-const host = 'https://staging.epathways.co.nz';
+const isolated = process.env.QA_ISOLATED === '1';
+const host = isolated ? 'http://127.0.0.1:8010' : 'https://staging.epathways.co.nz';
 const accommodation = host + '/portal/accommodation';
 const run = process.env.QA_RUN;
 assert.match(run, /^\d+-\d+$/);
@@ -12,6 +13,9 @@ const client = 'qa-ulnx-client-' + run + '@example.test';
 const staff = 'qa-ulnx-staff-' + run + '@example.test';
 const source = readFileSync('.github/staging-tests/ulnx7n.php');
 const fixture = action => {
+    if (isolated) {
+        return JSON.parse(execFileSync('php', { input: source, encoding: 'utf8', env: { ...process.env, QA_ACTION: action } }));
+    }
     const command = 'cd /var/www/epathways-staging && QA_RUN=' + run + ' QA_ACTION=' + action + ' php';
     for (let attempt = 1; ; attempt++) {
         try {

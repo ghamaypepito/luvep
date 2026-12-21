@@ -54,3 +54,27 @@ jobs:
           php artisan key:generate
           php artisan test --filter 'AccommodationHomeEnquiryTest|OnboardingPipelineTest'
           node tests/Frontend/accommodation-onboarding.cjs
+      - run: npx playwright install --with-deps chromium
+      - name: Verify the form and staff views in isolated Chromium
+        env:
+          APP_ENV: testing
+          APP_URL: http://127.0.0.1:8010
+          DB_CONNECTION: sqlite
+          MAIL_MAILER: array
+          CACHE_STORE: array
+          SESSION_DRIVER: file
+          QA_ISOLATED: '1'
+          QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          touch database/qa-ulnx7n.sqlite
+          export DB_DATABASE="$PWD/database/qa-ulnx7n.sqlite"
+          php artisan migrate --force
+          php artisan serve --host=127.0.0.1 --port=8010 > /tmp/ulnx7n-server.log 2>&1 &
+          for attempt in {1..20}; do curl -fs -o /dev/null http://127.0.0.1:8010/accommodation && break; sleep 1; done
+          node .github/staging-tests/ulnx7n.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TKT-ULNX7N-isolated
+          path: proof/*.png
+          retention-days: 14

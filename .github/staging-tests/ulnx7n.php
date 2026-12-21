@@ -5,12 +5,16 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-if (realpath(getcwd()) !== '/var/www/epathways-staging') exit(1);
+$isolated = getenv('QA_ISOLATED') === '1';
+if (! $isolated && realpath(getcwd()) !== '/var/www/epathways-staging') exit(1);
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 $run = getenv('QA_RUN');
-if (DB::connection()->getDatabaseName() !== 'epathways_staging' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) exit(1);
+$allowedDb = $isolated
+    ? $app->environment('testing') && DB::connection()->getDatabaseName() === getcwd().'/database/qa-ulnx7n.sqlite'
+    : DB::connection()->getDatabaseName() === 'epathways_staging';
+if (! $allowedDb || ! preg_match('/^\d+-\d+$/D', $run ?: '')) exit(1);
 $email = "qa-ulnx-staff-{$run}@example.test";
 if (getenv('QA_ACTION') === 'cleanup') {
     AccommodationHomeEnquiry::where('email', "qa-ulnx-client-{$run}@example.test")->delete();
