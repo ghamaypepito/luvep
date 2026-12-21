@@ -325,10 +325,45 @@ class ZernioService
     /** GET /inbox/conversations → [{id, account_id, platform, name, snippet, unread, updated_at}]. */
     public function listConversations(array $query = []): array
     {
-        $res = $this->client()->get('/inbox/conversations', $this->scoped($query))->throw();
-        $rows = $res->json('data') ?? $res->json('conversations') ?? $res->json() ?? [];
+        $scope = $this->scoped($query);
+        $res = $this->client()->get('/inbox/conversations', $scope)->throw();
+        $rows = $res->json('data') ?? $res->json('conversations') ?? $res->json();
+        if (! is_array($rows) || ! array_is_list($rows)) {
+            return ['conversations' => [], 'warning' => 'The inbox provider returned an unexpected response. Please refresh.'];
+        }
+        $warning = null;
+        $meta = $res->json('meta') ?? [];
+        $failed = collect($meta['failedAccounts'] ?? []);
+        $skipped = collect($meta['accountsSkipped'] ?? []);
+        if ($failed->isNotEmpty() || ! empty($meta['accountsFailed'])) {
+            $warning = 'Some accounts could not sync. Check the messaging permissions in Zernio.';
+        }
+        $code = data_get($failed->firstWhere('platform', 'facebook'), 'code');
+        if (is_string($code) && preg_match('/^[A-Z0-9_]{2,60}$/D', $code)) {
+            $warning = "Facebook sync failed ($code). Check Page access in Zernio.";
+        }
+        if ($skipped->contains('platform', 'facebook')) {
+            $warning = 'Zernio skipped Facebook. Check that Inbox is enabled for the connected Page.';
+        }
+        // Keep the same profile boundary. A single-account query can surface
+        // a permission error hidden by a successful aggregate response.
+        if (! $rows && ! empty($scope['profileId']) && empty($query) && ! $failed->contains('platform', 'facebook')) {
+            $pages = collect($this->listAccounts()['accounts'])->where('platform', 'facebook')->filter(fn ($a) => ! empty($a['id']));
+            if ($pages->count() === 1) {
+                $id = $pages->first()['id'];
+                $page = $this->client()->get('/inbox/conversations', $scope + ['accountId' => $id, 'platform' => 'facebook'])->throw();
+                $items = $page->json('data') ?? $page->json('conversations') ?? [];
+                $rows = array_filter($items, fn ($row) => ($row['accountId'] ?? null) === $id);
+                if (! $rows && ! $warning) {
+                    $warning = 'Zernio returned no Facebook chats for this Page. Check Inbox access and message sync in Zernio.';
+                }
+                if ($rows && ! $failed->count()) {
+                    $warning = null;
+                }
+            }
+        }
 
-        return ['conversations' => array_values(array_map(function ($c) {
+        return ['warning' => $warning, 'conversations' => array_values(array_map(function ($c) {
             $last = $c['lastMessage'] ?? '';
 
             return [
