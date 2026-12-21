@@ -39,3 +39,47 @@ jobs:
           path: proof/*.png
           if-no-files-found: warn
           retention-days: 14
+  isolated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 14
+    env:
+      APP_ENV: testing
+      APP_URL: http://127.0.0.1:8020
+      DB_CONNECTION: sqlite
+      MAIL_MAILER: array
+      QUEUE_CONNECTION: sync
+      CACHE_STORE: array
+      SESSION_DRIVER: file
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+      QA_ISOLATED: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+      - run: composer install --no-interaction --prefer-dist
+      - run: npm ci && npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Verify with a disposable SQLite database
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+          touch database/qa-iw-company.sqlite
+          export DB_DATABASE="$PWD/database/qa-iw-company.sqlite"
+          php artisan migrate --force
+          php artisan serve --host=127.0.0.1 --port=8020 >/tmp/iw-company-server.log 2>&1 &
+          for attempt in {1..30}; do curl -fs -o /dev/null http://127.0.0.1:8020/login && break; sleep 1; done
+          node .github/staging-tests/iwlsox-representatives.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TKT-IWLSOX-follow-up-isolated
+          path: proof/*.png
+          if-no-files-found: warn
+          retention-days: 14

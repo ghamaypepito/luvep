@@ -6,12 +6,18 @@ import { chromium, expect } from '@playwright/test';
 
 const run = process.env.QA_RUN;
 assert.match(run, /^\d+-\d+$/);
-const origin = 'https://staging.epathways.co.nz';
+const isolated = process.env.QA_ISOLATED === '1';
+const origin = isolated ? 'http://127.0.0.1:8020' : 'https://staging.epathways.co.nz';
 const source = readFileSync('.github/staging-tests/iwlsox-representatives.php');
 const hash = createHash('sha256').update(readFileSync('app/Http/Controllers/Admin/AffiliateCompanyController.php')).digest('hex');
 
 function fixture(mode, data = {}) {
     const payload = Buffer.from(JSON.stringify(data)).toString('base64');
+    if (isolated) {
+        return JSON.parse(execFileSync('php', {
+            input: source, encoding: 'utf8', env: { ...process.env, QA_MODE: mode, QA_HASH: hash, QA_PAYLOAD: payload },
+        }));
+    }
     const command = 'cd /var/www/epathways-staging && QA_MODE=' + mode + ' QA_RUN=' + run + ' QA_HASH=' + hash + ' QA_PAYLOAD=' + payload + ' php';
     for (let attempt = 1; ; attempt++) {
         try {
