@@ -101,8 +101,25 @@ class EducationReportPeriodTest extends TestCase
             foreach ($expected as $stage => $id) {
                 $card = $this->stage($report, $stage);
                 $this->assertSame(1, $card['count'], $stage);
+                $this->assertSame(1, $card['accumulated'], $stage);
                 $this->assertSame([$id], array_column($card['clients'], 'id'), $stage);
             }
+        }
+    }
+
+    public function test_accumulated_stage_totals_exclude_the_selected_period_at_nz_midnight(): void
+    {
+        $beforeWeek = $this->event('Proposal Sent', '2026-11-01T10:59:59Z');
+        $firstInWeek = $this->event('Proposal Sent', '2026-11-01T11:00:00Z');
+        $firstToday = $this->event('Proposal Sent', '2026-11-03T11:00:00Z');
+        $this->student([$beforeWeek, $beforeWeek, $firstInWeek, $firstToday]);
+        $this->student([$firstInWeek]);
+        $this->student([$this->event('Proposal Sent', '2026-11-04T02:00:00Z')]);
+        foreach (['?preset=today' => [2, 1], '?preset=this_week' => [1, 2], '?preset=last_week' => [0, 1]] as $query => [$prior, $current]) {
+            $card = $this->stage($this->report($query), 'Proposal Sent');
+            $this->assertSame($prior, $card['accumulated']);
+            $this->assertSame($current, $card['count']);
+            $this->assertCount($current, $card['clients']);
         }
     }
 
