@@ -7,7 +7,7 @@ permissions:
   actions: read
 jobs:
   staging:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 16
     env:
       QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -47,6 +47,10 @@ jobs:
           extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
           coverage: none
       - run: composer install --no-interaction --prefer-dist
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: npm ci && npm run build
       - run: |
           cp .env.example .env
           php artisan key:generate
