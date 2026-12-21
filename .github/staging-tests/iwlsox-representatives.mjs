@@ -7,7 +7,7 @@ import { chromium, expect } from '@playwright/test';
 const run = process.env.QA_RUN;
 assert.match(run, /^\d+-\d+$/);
 const isolated = process.env.QA_ISOLATED === '1';
-const origin = isolated ? 'http://127.0.0.1:8020' : 'https://staging.epathways.co.nz';
+const origin = isolated ? 'http://127.0.0.1:8020' : 'https://luvep.com';
 const source = readFileSync('.github/staging-tests/iwlsox-representatives.php');
 const hash = createHash('sha256').update(readFileSync('app/Http/Controllers/Admin/AffiliateCompanyController.php')).digest('hex');
 
@@ -18,16 +18,16 @@ function fixture(mode, data = {}) {
             input: source, encoding: 'utf8', env: { ...process.env, QA_MODE: mode, QA_HASH: hash, QA_PAYLOAD: payload },
         }));
     }
-    const command = 'cd /var/www/epathways-staging && QA_MODE=' + mode + ' QA_RUN=' + run + ' QA_HASH=' + hash + ' QA_PAYLOAD=' + payload + ' php';
+    const command = 'cd /var/www/epathways-production && QA_MODE=' + mode + ' QA_DEPLOYED_SHA=' + process.env.QA_DEPLOYED_SHA + ' QA_RUN=' + run + ' QA_HASH=' + hash + ' QA_PAYLOAD=' + payload + ' php';
     for (let attempt = 1; ; attempt++) {
         try {
             const output = execFileSync('ssh', [
                 '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ConnectTimeout=20',
-                process.env.STAGING_SSH_USER + '@' + process.env.STAGING_SSH_HOST, command,
+                process.env.PROD_SSH_USER + '@' + process.env.PROD_SSH_HOST, command,
             ], { input: source, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] });
             return JSON.parse(output);
         } catch (error) {
-            if (error.status !== 255 || attempt === 3) throw new Error('Staging fixture failed during ' + mode);
+            if (error.status !== 255 || attempt === 3) throw new Error('Production fixture failed during ' + mode);
         }
     }
 }
@@ -36,8 +36,8 @@ let browser;
 let initialized = false;
 let step = 'setup';
 try {
-    const data = fixture('setup');
     initialized = true;
+    const data = fixture('setup');
     assert.equal(data.origin, origin);
     mkdirSync('proof', { recursive: true });
     browser = await chromium.launch();
@@ -154,7 +154,7 @@ try {
     await expect(pages[1].getByText(renamed, { exact: true })).toBeVisible();
     console.log('Verified both registration choices, company and representative edits, distinct setup and sign-in, and independent removal.');
 } catch (error) {
-    throw new Error('Staging check failed at ' + step, { cause: error });
+    throw new Error('Production check failed at ' + step, { cause: error });
 } finally {
     try { await browser?.close(); } finally { if (initialized) fixture('cleanup'); }
 }

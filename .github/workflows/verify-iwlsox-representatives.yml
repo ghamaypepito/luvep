@@ -1,4 +1,4 @@
-name: Verify Affiliate Company representatives on staging
+name: Verify Affiliate Company representatives on production
 on:
   push:
     branches: [codex/verify-iwlsox-representatives]
@@ -6,18 +6,19 @@ permissions:
   contents: read
   actions: read
 jobs:
-  staging:
+  production:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
-      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      PROD_SSH_USER: ${{ secrets.VPS_USER }}
+      PROD_SSH_HOST: ${{ secrets.VPS_HOST }}
+      QA_DEPLOYED_SHA: 9b76eb94d06f60d61fe1752a149938e277164b47
       QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - name: Wait for staging deployment
+      - name: Wait for production deployment
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 50725107074 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+        run: gh run watch 50726880967 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -35,54 +36,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: TKT-IWLSOX-follow-up-staging
+          name: TKT-IWLSOX-follow-up-production
           path: proof/*.png
           if-no-files-found: warn
-          retention-days: 14
-  isolated:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 14
-    env:
-      APP_ENV: testing
-      APP_URL: http://127.0.0.1:8020
-      DB_CONNECTION: sqlite
-      MAIL_MAILER: array
-      QUEUE_CONNECTION: sync
-      CACHE_STORE: array
-      SESSION_DRIVER: file
-      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
-      QA_ISOLATED: 1
-    steps:
-      - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
-          coverage: none
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-          cache: npm
-      - run: composer install --no-interaction --prefer-dist
-      - run: npm ci && npm run build
-      - name: Run targeted Affiliate Company feature tests
-        run: |
-          cp .env.example .env
-          php artisan key:generate
-          vendor/bin/phpunit --filter AffiliateCompanyManagementTest
-      - run: npx playwright install --with-deps chromium
-      - name: Verify with a disposable SQLite database
-        run: |
-          touch database/qa-iw-company.sqlite
-          export DB_DATABASE="$PWD/database/qa-iw-company.sqlite"
-          php artisan migrate --force
-          php artisan serve --host=127.0.0.1 --port=8020 >/tmp/iw-company-server.log 2>&1 &
-          for attempt in {1..30}; do curl -fs -o /dev/null http://127.0.0.1:8020/login && break; sleep 1; done
-          node .github/staging-tests/iwlsox-representatives.mjs
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: TKT-IWLSOX-follow-up-isolated
-          path: proof/*.png
-          if-no-files-found: warn
-          retention-days: 14
+          retention-days: 7

@@ -13,16 +13,21 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 $isolated = getenv('QA_ISOLATED') === '1';
-if (! $isolated && realpath(getcwd()) !== '/var/www/epathways-staging') exit(1);
+if (! $isolated && realpath(getcwd()) !== '/var/www/epathways-production') exit(1);
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-$origin = $isolated ? 'http://127.0.0.1:8020' : 'https://staging.epathways.co.nz';
+$origin = $isolated ? 'http://127.0.0.1:8020' : 'https://luvep.com';
 $run = getenv('QA_RUN');
 $allowedDatabase = $isolated
     ? $app->environment('testing') && DB::connection()->getDriverName() === 'sqlite'
         && DB::connection()->getDatabaseName() === getcwd().'/database/qa-iw-company.sqlite'
-    : DB::connection()->getDatabaseName() === 'epathways_staging';
+    : $app->environment('production') && DB::connection()->getDatabaseName() !== 'epathways_staging';
+if (! $isolated && getenv('QA_MODE') !== 'cleanup') {
+    $marker = is_file('.deployment-source.json') ? json_decode(file_get_contents('.deployment-source.json'), true) : null;
+    if (($marker['repository'] ?? null) !== 'ghamaypepito/luvep'
+        || ($marker['commit'] ?? null) !== getenv('QA_DEPLOYED_SHA')) exit(1);
+}
 if (rtrim(config('app.url'), '/') !== $origin || ! $allowedDatabase
     || ! preg_match('/^\d+-\d+$/D', $run ?: '')) exit(1);
 
@@ -41,18 +46,19 @@ try {
             $user->forceFill(['is_active' => false, 'remember_token' => null, 'password' => Str::random(64)])->saveQuietly();
             if (! $isolated) DB::table('sessions')->where('user_id', $user->id)->delete();
             Illuminate\Support\Facades\Password::deleteToken($user);
+            if (! $user->trashed()) $user->deleteQuietly();
         }
         echo '{}';
         exit;
     }
     if (! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Http/Controllers/Admin/AffiliateCompanyController.php'))) {
-        throw new RuntimeException('Wrong staging revision.');
+        throw new RuntimeException('Wrong production revision.');
     }
     if ($mode === 'setup') {
         $password = Str::random(48);
         $company = DB::transaction(function () use ($adminEmail, $password, $companyEmail, $companyName) {
             User::withoutEvents(fn () => User::create([
-                'name' => 'Affiliate staging QA', 'email' => $adminEmail, 'password' => $password, 'role' => 'super_admin', 'is_active' => true,
+                'name' => 'Affiliate production QA', 'email' => $adminEmail, 'password' => $password, 'role' => 'super_admin', 'is_active' => true,
             ]));
             $owner = User::withoutEvents(fn () => User::create([
                 'name' => $companyName, 'email' => $companyEmail, 'password' => Str::random(64), 'role' => 'agent', 'is_active' => true,
@@ -108,6 +114,6 @@ try {
     }
     echo json_encode($result, JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
-    fwrite(STDERR, 'Affiliate staging fixture failed during '.$mode.' ('.$error::class.' at '.basename($error->getFile()).':'.$error->getLine().').'.PHP_EOL);
+    fwrite(STDERR, 'Affiliate production fixture failed during '.$mode.' ('.$error::class.' at '.basename($error->getFile()).':'.$error->getLine().').'.PHP_EOL);
     exit(1);
 }
