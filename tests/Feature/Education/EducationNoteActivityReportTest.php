@@ -126,6 +126,8 @@ class EducationNoteActivityReportTest extends TestCase
         $this->assertArrayNotHasKey('details', $rows[0]);
         $this->assertArrayNotHasKey('author', $rows[0]);
         $this->assertSame(0, $weekly->inertiaProps('summary.note_activity.total'));
+        $this->assertSame(1, $weekly->inertiaProps('summary.follow_up_accumulated'));
+        $this->assertSame(3, $this->get('/portal/education/reports?preset=today')->inertiaProps('summary.follow_up_accumulated'));
         $this->assertSame([$both->id], array_column($this->get('/portal/education/reports?preset=today')
             ->inertiaProps('summary.follow_up_clients'), 'id'));
         $this->assertSame([$lastWeek->id], array_column($this->get('/portal/education/reports?preset=last_week')

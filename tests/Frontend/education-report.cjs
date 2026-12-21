@@ -44,9 +44,9 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
     const contactProps = {
         ...props,
         departments: { ...props.departments, education: { ...props.departments.education, stages: [
-            { stage: 'New Lead', count: 1, clients: [] },
-            { stage: 'Approved Visa', count: 1, clients: [{ id: 20, name: 'Approved example' }] },
-            { stage: 'Declined Visa', count: 1, clients: [{ id: 21, name: 'Declined example' }] },
+            { stage: 'New Lead', count: 1, accumulated: 14, clients: [] },
+            { stage: 'Approved Visa', count: 1, accumulated: 8, clients: [{ id: 20, name: 'Approved example' }] },
+            { stage: 'Declined Visa', count: 1, accumulated: 2, clients: [{ id: 21, name: 'Declined example' }] },
             ...props.departments.education.stages,
             { stage: 'No stage set', count: 3, clients: [] },
         ] } },
@@ -66,11 +66,11 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
         personalReport: { notes: {}, contacts: {
             'Contact Attempted': [{ id: 14, name: 'My contact', date: '2026-11-01T00:00:00Z' }],
             Contacted: [],
-        } },
+        }, contact_accumulated: { 'Contact Attempted': 6, Contacted: 0 } },
         summary: { note_activity: { total: 5, clients: 3, counts: {
             follow_up: { label: 'Follow-ups', events: 5, clients: 3 },
         }, entries: { data: [], last_page: 1 } },
-        follow_up_clients: [{ id: 31, name: 'Follow-up client A' }, { id: 32, name: 'Follow-up client B' }] },
+        follow_up_clients: [{ id: 31, name: 'Follow-up client A' }, { id: 32, name: 'Follow-up client B' }], follow_up_accumulated: 12 },
         register: { ...props.register,
             'Contact Attempted': [{ id: 12, name: 'Attempted lead', date: null }],
             'Contacted for Booking': [{ id: 13, name: 'Reached lead', date: null }],
@@ -78,6 +78,9 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
     };
     await render(contactProps);
     const cards = document.querySelector('button[aria-label^="New Leads:"]').parentElement;
+    assert.equal(cards.children[0].getAttribute('aria-description'), 'Accumulated: 14');
+    assert.equal(cards.children[1].getAttribute('aria-description'), 'Accumulated: 6');
+    assert.equal(cards.children[3].getAttribute('aria-description'), 'Accumulated: 12');
     assert.deepEqual([...cards.children].map(node => node.querySelector('p').textContent), [
         'New Leads', 'Contact Attempted', 'Contacted for Booking', 'Followed-up',
         'Pre-Screening Done', 'Goal Setting Done', 'Proposal Sent', 'Engagement Sent',
@@ -161,9 +164,10 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
     assert.match(cards.children[14].textContent, /No report data available/);
     await click(cards.children[1]);
     assert.match(document.body.textContent, /My contact/);
-    await click(button('Approved: 1'));
+    assert.match(cards.querySelector('[aria-label="Approved: 1"]').textContent, /Accumulated 8/);
+    await click(cards.querySelector('[aria-label="Approved: 1"]'));
     assert.match(document.body.textContent, /Approved example/);
-    await click(button('Declined: 1'));
+    await click(cards.querySelector('[aria-label="Declined: 1"]'));
     assert.match(document.body.textContent, /Declined example/);
     assert.doesNotMatch(document.body.textContent, /Attempted lead|Reached lead/, 'Shared contact totals must not appear as student accomplishments');
     await render(props);
