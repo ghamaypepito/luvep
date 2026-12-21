@@ -1,0 +1,56 @@
+name: Verify Education status totals on staging
+on:
+  push:
+    branches: [codex/verify-oxg4cx-education-totals]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+      QA_HOST: ${{ secrets.VPS_HOST }}
+      QA_USER: ${{ secrets.VPS_USER }}
+    steps:
+      - name: Wait for staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 50785540611 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: |
+          npm --prefix /tmp/qa-education-browser install --no-save --package-lock=false @playwright/test@1.63.0
+          /tmp/qa-education-browser/node_modules/.bin/playwright install --with-deps chromium
+          ln -s /tmp/qa-education-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - run: node .github/staging-tests/oxg4cx.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TKT-OXG4CX-staging
+          path: proof/*.png
+          retention-days: 14
+  report-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: composer install --no-interaction --prefer-dist
+      - run: npm ci && npm run build
+      - run: |
+          cp .env.example .env
+          php artisan key:generate
+          php artisan test --filter 'Education(Report|NoteActivityReport|IntakeReport|PersonalReport)'
+          node tests/Frontend/education-report.cjs
