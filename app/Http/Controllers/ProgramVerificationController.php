@@ -360,6 +360,7 @@ class ProgramVerificationController extends Controller
     {
         $review = is_array($lead->proposal_review) ? $lead->proposal_review : [];
         abort_unless(in_array($review['status'] ?? null, ['pending', 'verified'], true), 422, 'This proposal cannot be approved.');
+        $submittedReview = $review;
 
         $sendEmail = $request->boolean('send_email', true);
         $verifyAll = $request->boolean('verify_all', false);
@@ -386,7 +387,18 @@ class ProgramVerificationController extends Controller
         $review['emailed'] = $sendEmail;
         unset($review['changes_requested']);
         $lead->proposal_review = $review;
-        $lead->save();
+        if (isset($review['arp'])) {
+            \Illuminate\Support\Facades\DB::transaction(function () use ($lead, $submittedReview, $review) {
+                $current = Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
+                abort_unless($current->proposal_review === $submittedReview
+                    && $current->proposed_program_ids === $lead->proposed_program_ids, 409, 'The proposal has changed. Refresh before approval.');
+                \App\Services\ArpOffshoreDocuments::requireContact();
+                $lead->saveOrFail();
+                app(\App\Services\AgreementGenerator::class)->arpProposal($lead, $review['arp']);
+            });
+        } else {
+            $lead->save();
+        }
 
         if ($sendEmail) {
             try {

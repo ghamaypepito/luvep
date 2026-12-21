@@ -2,7 +2,13 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Study proposal draft</title>
+    <title>{{ ($issued ?? false) ? 'Study proposal' : 'Study proposal draft' }}</title>
+    @php
+        $arp = $arp ?? false;
+        $preview = $preview ?? false;
+        $issuer = $arp ? \App\Services\ArpOffshoreDocuments::COMPANY : 'EP';
+        $logo = $arp ? 'images/arp-offshore-logo.png' : 'images/ep-logo.png';
+    @endphp
     <style>
         @page { margin: 110px 54px 56px; }
         @font-face { font-family: Urbanist; font-weight: 400; src: url('{{ public_path("fonts/urbanist/Urbanist-Regular.ttf") }}'); }
@@ -18,15 +24,34 @@
         .program { border-bottom: 1px solid #dce3d7; padding: 16px 0; page-break-inside: avoid; overflow-wrap: break-word; }
         p { margin: 6px 0; }
         .reason { margin-top: 12px; white-space: pre-wrap; word-wrap: break-word; }
+        body.preview { margin: 20px 30px; }
+        body.preview header, body.preview footer { position: static; margin-bottom: 14px; }
+        body.preview footer { display: none; }
     </style>
 </head>
-<body>
-    <header><img src="{{ public_path('images/ep-logo.png') }}" alt="EP"></header>
-    <footer>EP · Study proposal draft · {{ now()->format('d F Y') }}</footer>
+<body class="{{ $preview ? 'preview' : '' }}">
+    <header><img src="{{ $preview ? asset($logo) : public_path($logo) }}" alt="{{ $issuer }}"></header>
+    <footer>{{ $issuer }} · Study proposal{{ ($issued ?? false) ? '' : ' draft' }} · {{ now()->format('d F Y') }}</footer>
     <h1>Study proposal</h1>
     <p>Prepared for <strong>{{ trim($lead->first_name.' '.$lead->last_name) }}</strong></p>
     <p class="muted">{{ $lead->tracking_code }} · {{ now()->format('d F Y') }}</p>
-    <div class="notice">Draft for review. These programme selections have not been approved or sent by downloading this file.</div>
+    @unless ($issued ?? false)
+        <div class="notice">Draft for review. These programme selections have not been approved or sent by downloading this file.</div>
+    @endunless
+    @if ($arp)
+        <p><strong>{{ $issuer }}</strong></p>
+        @if ($arp_contact)
+            <p>Company representative: <strong>{{ $arp_contact['representative_name'] }}</strong></p>
+            @if ($arp_contact['representative_email'])<p>{{ $arp_contact['representative_email'] }}</p>@endif
+            @if ($arp_contact['representative_phone'])<p>{{ $arp_contact['representative_phone'] }}</p>@endif
+        @else
+            <p role="status"><strong>Company representative details are missing from the linked ARP Affiliate Partner record.</strong></p>
+        @endif
+        <div class="notice">
+            <h2>Bank details</h2>
+            @include('agreements.arp-bank')
+        </div>
+    @endif
     @foreach ($programs as $program)
         <section class="program">
             <h2>{{ $loop->iteration }}. {{ $program->title }}</h2>

@@ -34,6 +34,8 @@ export default function ProposalsAgreements({
     agreements = [],
     picker = [],
     programs = [],
+    arpBank = {},
+    arpContactReady = false,
 }) {
     const portalBase = PORTAL_BASE[portal] || PORTAL_BASE.sales;
     const [search, setSearch] = useState('');
@@ -220,6 +222,9 @@ export default function ProposalsAgreements({
                 picker={picker}
                 programs={programs}
                 prefill={prefill}
+                tab={tab}
+                arpBank={arpBank}
+                arpContactReady={arpContactReady}
             />
 
             <NotifyLeadModal target={notifyTarget} onClose={closeNotify} />
@@ -1406,7 +1411,7 @@ function StepHeader({ n, label, hint, trailing = null }) {
 
 // Currency-prefixed number input with an inline symbol pill that matches
 // the brand emerald. Handles the parseInt-guard so the caller stays clean.
-function FeeInput({ label, value, onChange, step = 1000, symbol = '₱' }) {
+function FeeInput({ label, value, onChange, step = 1000, symbol = '₱', allowBlank = false }) {
     return (
         <label className="block">
             <span className="block text-[10px] font-semibold text-gray-600 mb-1">{label}</span>
@@ -1419,7 +1424,7 @@ function FeeInput({ label, value, onChange, step = 1000, symbol = '₱' }) {
                     min="0"
                     step={step}
                     value={value}
-                    onChange={(e) => onChange(parseInt(e.target.value, 10) || 0)}
+                    onChange={(e) => onChange(allowBlank && e.target.value === '' ? '' : parseInt(e.target.value, 10) || 0)}
                     className="w-full px-2.5 py-1.5 text-sm bg-transparent focus:outline-none tabular-nums font-semibold text-gray-900"
                 />
             </div>
@@ -1756,6 +1761,8 @@ function NotifyLeadModal({ target, onClose }) {
 // `category` groups doc types under the Category selector. `all` = shown in
 // every category (Study Proposal). `free` doc types have no fee/bank panel.
 const DOC_TYPES = [
+    { value: 'proposal_offshore_arp', label: 'Standard Offshore ARP', category: 'offshore', arpTab: 'proposals' },
+    { value: 'consultancy_offshore_arp', label: 'Standard Offshore ARP', category: 'offshore', arpTab: 'agreements', backendType: 'consultancy_offshore_arp', applicantMode: 'single', singleFee: true },
     { value: 'proposal',                          label: 'Study Proposal',                                 category: 'all',         hint: 'Suggest up to 5 programs — the lead picks one on their tracker.' },
 
     { value: 'consultancy_std_single_100',        label: 'Standard · Single · 100,000',                    category: 'philippines', hint: 'Sole applicant. School Enrolment + Documentation Fee.',                                       backendType: 'consultancy_std_100',     applicantMode: 'single', defaultSchoolFee: 100000 },
@@ -1816,10 +1823,23 @@ const BANK_PRESETS = {
     other: { label: 'Other', heading: '',                                                                 bank_name: '',     account_name: '',                     account_number: '' },
 };
 
-function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null }) {
+const ARP_BANK_FIELDS = {
+    bank_account_holder: 'Account holder name',
+    bank_account_name: 'Account name',
+    bank_account_currency: 'Account currency',
+    bank_iban: 'IBAN',
+    bank_swift: 'BIC/SWIFT',
+    bank_account_number: 'Account number',
+    bank_routing_code: 'Routing code',
+};
+
+function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null, tab, arpBank, arpContactReady }) {
     const [leadId, setLeadId] = useState('');
     const [downloading, setDownloading] = useState('');
     const [downloadError, setDownloadError] = useState('');
+    const [arpBankEdits, setArpBankEdits] = useState({});
+    const [arpConfirmed, setArpConfirmed] = useState(false);
+    const [showArpProposal, setShowArpProposal] = useState(false);
     // No default — staff must actively pick a doc type. Empty string
     // keeps the preview area empty and the Generate button disabled.
     const [type, setType] = useState('');
@@ -1902,6 +1922,9 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
         setBank({ preset: 'rcbc', ...BANK_PRESETS.rcbc, reference: '' });
         setApplicationDescription(APPLICATION_DESCRIPTIONS[meta?.backendType] || '');
         setSubmitErrors({});
+        setArpBankEdits({});
+        setArpConfirmed(false);
+        setShowArpProposal(false);
     }, [open, prefill]);
 
     // Reset the fee amounts to the scenario's defaults whenever the type
@@ -1910,11 +1933,14 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
     useEffect(() => {
         const meta = DOC_TYPES.find((t) => t.value === type);
         // For the English engagement the single package fee reuses schoolFee.
-        setSchoolFee(meta?.defaultSchoolFee ?? meta?.defaultEnglishFee ?? 100000);
+        setSchoolFee(meta?.arpTab ? '' : (meta?.defaultSchoolFee ?? meta?.defaultEnglishFee ?? 100000));
         setEnglishFee(DEFAULT_ENGLISH_FEE);
         setPteFee(meta?.defaultPteFee ?? 240);
         setApplicationDescription(APPLICATION_DESCRIPTIONS[meta?.backendType] || '');
         setSubmitErrors({});
+        setArpBankEdits({});
+        setArpConfirmed(false);
+        setShowArpProposal(false);
         // Offshore uses the ANZ bank block; English agreements use BPI; other
         // PH consultancy uses RCBC.
         if (type === 'consultancy_offshore') {
@@ -1929,6 +1955,8 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
     // Resolve the selected doc-type entry once — used for backendType +
     // applicantMode when building the preview URL and the submit body.
     const typeMeta = useMemo(() => DOC_TYPES.find((t) => t.value === type) || null, [type]);
+    const isArp = Boolean(typeMeta?.arpTab);
+    const isArpProposal = type === 'proposal_offshore_arp';
     const hasEnglishProficiencyFee = typeMeta?.backendType === 'consultancy_english_100';
     const defaultApplicationDescription = APPLICATION_DESCRIPTIONS[typeMeta?.backendType];
     const customApplicationDescription = defaultApplicationDescription && applicationDescription.trim() !== defaultApplicationDescription
@@ -1936,8 +1964,9 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
 
     // Doc types available for the chosen category ('all' shows everywhere).
     const visibleTypes = useMemo(
-        () => DOC_TYPES.filter((t) => t.category === category || t.category === 'all'),
-        [category],
+        () => DOC_TYPES.filter((t) => (t.category === category || t.category === 'all')
+            && (! t.arpTab || t.arpTab === tab || prefill?.type === t.value)),
+        [category, tab, prefill?.type],
     );
 
     const filteredPicker = useMemo(() => {
@@ -1969,9 +1998,9 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
     const canNotify = !! chosenLead?.email;
 
     const submit = () => {
-        if (! leadId || ! type) return;
+        if (! canSubmit || ! arpReadyToSubmit) return;
         setSubmitting(true);
-        const isProposal = type === 'proposal';
+        const isProposal = isProposalType;
         const routeType = typeMeta?.backendType || type;
         const url = isProposal
             ? `/admin/leads/${leadId}/proposal`
@@ -2033,7 +2062,12 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
             setNotify(true);
         };
 
-        router.post(url, payload, {
+        router.post(url, isArp ? {
+            ...payload,
+            ...arpBankEdits,
+            arp_confirmed: arpConfirmed,
+            ...(isArpProposal ? { proposal_kind: type } : {}),
+        } : payload, {
             preserveScroll: true,
             onSuccess: () => {
                 // Consultancy/onshore/offshore agreements already emailed the
@@ -2084,10 +2118,11 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
         });
     };
 
-    const isProposalType = type === 'proposal';
+    const isProposalType = type === 'proposal' || isArpProposal;
     // Must have a lead AND an explicitly chosen type. Proposals also
     // require at least one picked program.
     const canSubmit = leadId && type && (! isProposalType || pickedProgramIds.length > 0);
+    const arpReadyToSubmit = ! isArp || (arpContactReady && arpConfirmed && (isArpProposal || schoolFee !== ''));
 
     // Consultancy = has a fee/bank panel (excludes the free onshore engagement).
     const isConsultancyType = CONSULTANCY_TYPES.has(type);
@@ -2121,6 +2156,18 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
         // applicant_mode; everything else passes through as-is.
         const routeType = typeMeta?.backendType || type;
         const base = `/admin/leads/${leadId}/generate/${routeType}/preview`;
+        if (isArp) {
+            const params = new URLSearchParams(arpBankEdits);
+            if (isArpProposal) {
+                pickedProgramIds.forEach((id) => {
+                    params.append('program_ids[]', String(id));
+                    if (pickedReasons[id]?.trim()) params.set(`reasons[${id}]`, pickedReasons[id].trim());
+                });
+            } else if (schoolFee !== '') {
+                params.set('school_enrolment_fee', String(schoolFee));
+            }
+            return `${base}?${params.toString()}`;
+        }
         // Currency rides on every preview (not just consultancy) so the symbol
         // updates live for English Engagement too.
         if (! isConsultancyType) {
@@ -2150,7 +2197,7 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
         if (hasEnglishProficiencyFee) params.set('english_proficiency_fee', String(englishFee || 0));
         if (customApplicationDescription) params.set('application_description', customApplicationDescription);
         return `${base}?${params.toString()}`;
-    }, [leadId, type, isConsultancyType, schoolFee, englishFee, pteFee, typeMeta, currency, bank, customApplicationDescription, hasEnglishProficiencyFee]);
+    }, [leadId, type, isArp, isArpProposal, arpBankEdits, pickedProgramIds, pickedReasons, isConsultancyType, schoolFee, englishFee, pteFee, typeMeta, currency, bank, customApplicationDescription, hasEnglishProficiencyFee]);
 
     // Reset the loading flag every time the URL swings — the iframe's
     // onLoad callback will clear it once the new content is painted.
@@ -2177,9 +2224,10 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
                 : new URLSearchParams(params);
             const csrfCookie = document.cookie.split('; ').find((cookie) => cookie.startsWith('XSRF-TOKEN='));
             if (isProposalType) {
+                body.delete('program_ids[]');
                 pickedProgramIds.forEach((id) => {
                     body.append('program_ids[]', String(id));
-                    if (pickedReasons[id]?.trim()) body.append(`reasons[${id}]`, pickedReasons[id].trim());
+                    if (pickedReasons[id]?.trim()) body.set(`reasons[${id}]`, pickedReasons[id].trim());
                 });
             }
             const response = await fetch(url.pathname.replace(/\/preview$/, '/download-preview'), {
@@ -2364,6 +2412,29 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
                         </div>
 
                         {/* Fees section — consultancy + English engagement */}
+                        {isArp && (
+                            <div className="px-5 py-4 border-b border-gray-100 space-y-3">
+                                <div className="flex items-center justify-between gap-2">
+                                    <span className="text-xs font-bold text-gray-700">ARP bank details</span>
+                                    <button type="button" onClick={() => setArpBankEdits({})}
+                                        className="rounded-lg border px-3 py-1.5 text-xs font-semibold">Reset ARP defaults</button>
+                                </div>
+                                {Object.entries(ARP_BANK_FIELDS).map(([key, label]) => (
+                                    <BankField key={key} label={label} value={arpBankEdits[key] ?? arpBank[key] ?? ''}
+                                        onChange={(value) => setArpBankEdits((edits) => ({ ...edits, [key]: value }))} />
+                                ))}
+                                {! arpContactReady && (
+                                    <p role="status" className="text-xs text-amber-800">Add ARP’s representative to its approved Company application in Affiliate Partners before submitting.</p>
+                                )}
+                                <label className="flex items-start gap-2 text-xs text-gray-700">
+                                    <input type="checkbox" checked={arpConfirmed} onChange={(event) => setArpConfirmed(event.target.checked)} />
+                                    I confirmed the ARP document terms and payment details.
+                                </label>
+                                {(submitErrors.arp_contact || submitErrors.arp_confirmed || submitErrors.school_enrolment_fee) && (
+                                    <p role="alert" className="text-xs text-red-700">{submitErrors.arp_contact || submitErrors.arp_confirmed || submitErrors.school_enrolment_fee}</p>
+                                )}
+                            </div>
+                        )}
                         {(isConsultancyType || isEnglishType) && (
                             <div className="px-5 py-4 border-b border-gray-100">
                                 <div className="flex items-center justify-between mb-2">
@@ -2401,6 +2472,7 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
                                             label="Package fee"
                                             value={schoolFee}
                                             onChange={setSchoolFee}
+                                            allowBlank={isArp}
                                             step={500}
                                             symbol={cur.symbol}
                                         />
@@ -2459,7 +2531,7 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
                         {/* Bank details section — consultancy + English agreements.
                             A preset fills the fields; every field stays editable.
                             "Other" blanks them for a fully custom bank. */}
-                        {(isConsultancyType || isEnglishType) && (
+                        {! isArp && (isConsultancyType || isEnglishType) && (
                             <div className="px-5 py-4 border-b border-gray-100">
                                 <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-gray-500 mb-2">Bank details</div>
                                 <div className="grid grid-cols-4 gap-2 mb-3">
@@ -2514,6 +2586,12 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
                                 )}
                             </div>
                             <div className="ml-auto flex flex-wrap gap-2">
+                                {isArpProposal && leadId && (
+                                    <button type="button" onClick={() => setShowArpProposal((shown) => ! shown)}
+                                        className="rounded-lg border px-3 py-2 text-xs font-semibold">
+                                        {showArpProposal ? 'Edit shortlist' : 'Preview proposal'}
+                                    </button>
+                                )}
                                 {typeMeta?.category === 'philippines' && (
                                     <button type="button" onClick={() => downloadPdf('cost_breakdown')}
                                         disabled={!canSubmit || Boolean(downloading) || amountSettling}
@@ -2537,7 +2615,7 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
                             staff has real room to browse; agreements show
                             the iframe preview. */}
                         <div className="flex-1 relative min-h-0">
-                            {isProposalType ? (
+                            {isProposalType && ! showArpProposal ? (
                                 <div className="absolute inset-0 bg-white flex flex-col min-h-0">
                                     <ProgramPicker
                                         allPrograms={programs}
@@ -2641,7 +2719,7 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
                         </button>
                         <button
                             type="button"
-                            disabled={! canSubmit || submitting || amountSettling}
+                            disabled={! canSubmit || ! arpReadyToSubmit || submitting || amountSettling}
                             onClick={() => (needsAmountConfirm ? setConfirmOpen(true) : submit())}
                             title={amountSettling ? 'Rendering the amount — hold on…' : ''}
                             className="inline-flex items-center gap-2 px-4 py-2 bg-gray-900 text-white rounded-lg text-sm font-bold hover:bg-black disabled:opacity-60 disabled:cursor-not-allowed transition-colors"

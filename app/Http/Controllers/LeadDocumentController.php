@@ -693,11 +693,17 @@ class LeadDocumentController extends Controller
 
             $consultancyScenario = $this->consultancyScenarioForType($type);
             $overrides = $this->feeOverridesFromRequest($request);
+            if ($type === \App\Services\ArpOffshoreDocuments::AGREEMENT) {
+                $details = $request->validate(['school_enrolment_fee' => 'required|integer|min:0|max:99999999', 'arp_confirmed' => 'accepted']);
+                $overrides['school_enrolment_fee'] = (int) $details['school_enrolment_fee'];
+                $overrides['currency'] = 'nzd';
+                $overrides['arp_contact'] = \App\Services\ArpOffshoreDocuments::requireContact();
+            }
 
             $isEnglishAgreement = in_array($type, \App\Services\ConsultancyReviewService::ENGLISH_TYPES, true);
 
             if ($consultancyScenario !== null
-                || in_array($type, ['consultancy_onshore', 'consultancy_offshore', 'consultancy_offshore_zero'], true)
+                || in_array($type, ['consultancy_onshore', 'consultancy_offshore', 'consultancy_offshore_zero', \App\Services\ArpOffshoreDocuments::AGREEMENT], true)
                 || $isEnglishAgreement) {
                 // Consultancy AND English agreements go through verification
                 // BEFORE any PDF exists: submitting only snapshots the scenario +
@@ -1595,7 +1601,8 @@ class LeadDocumentController extends Controller
         // Editable bank details (ANZ / RCBC preset or fully custom). Blank
         // fields are left unset so the generator falls back to its RCBC
         // defaults. Capped so a stray value can't bloat the PDF.
-        foreach (['bank_heading', 'bank_name', 'bank_account_name', 'bank_account_number', 'bank_reference'] as $key) {
+        foreach (array_unique(['bank_heading', 'bank_name', 'bank_account_name', 'bank_account_number', 'bank_reference',
+            ...array_keys(\App\Services\ArpOffshoreDocuments::BANK)]) as $key) {
             $val = $request->input($key);
             if (is_string($val) && trim($val) !== '') {
                 $clean = mb_substr(trim($val), 0, 120);
@@ -1639,13 +1646,19 @@ class LeadDocumentController extends Controller
             return $this->draftPdfResponse($lead, 'indicative-cost-breakdown', 'agreements.consultancy-cost-breakdown', $payload);
         }
 
-        if ($type === 'proposal' && $download) {
+        if (($type === 'proposal' && $download) || $type === \App\Services\ArpOffshoreDocuments::PROPOSAL) {
             $data = $request->validate([
-                'program_ids' => ['required', 'array', 'min:1', 'max:5'],
+                'program_ids' => [$download ? 'required' : 'sometimes', 'array', 'min:1', 'max:5'],
                 'program_ids.*' => ['required', 'integer', 'distinct', 'exists:programs,id'],
                 'reasons' => ['sometimes', 'array', 'max:5'],
                 'reasons.*' => ['nullable', 'string', 'max:1000'],
             ]);
+            if ($type === \App\Services\ArpOffshoreDocuments::PROPOSAL) {
+                $payload = $generator->buildArpProposalPayload($lead, $data['program_ids'] ?? [], $data['reasons'] ?? [], $this->feeOverridesFromRequest($request));
+                return $download
+                    ? $this->draftPdfResponse($lead, $type, 'agreements.proposal-draft', $payload)
+                    : response(view('agreements.proposal-draft', $payload + ['preview' => true])->render())->header('Content-Type', 'text/html; charset=utf-8');
+            }
             $programs = \App\Models\Program::with('school')->whereIn('id', $data['program_ids'])->get()->keyBy('id');
 
             return $this->draftPdfResponse($lead, $type, 'agreements.proposal-draft', [
@@ -1726,6 +1739,13 @@ class LeadDocumentController extends Controller
             $payload = $generator->buildOnshoreEngagementPayload($lead, $overrides);
             $payload['preview'] = true;   // in-flow logo, no PDF-only running footer
             $view = 'agreements.onshore-engagement';
+        } elseif ($type === \App\Services\ArpOffshoreDocuments::AGREEMENT) {
+            $overrides['currency'] = 'nzd';
+            $fee = $request->input('school_enrolment_fee');
+            if ($fee === '0' || $fee === 0) {
+                $overrides['school_enrolment_fee'] = 0;
+            }
+            [$view, $payload] = \App\Services\ConsultancyReviewService::previewPayload($generator, $lead, $type, $overrides);
         } elseif ($type === 'consultancy_offshore' || $type === 'consultancy_offshore_zero') {
             $offshoreOverrides = $type === 'consultancy_offshore_zero'
                 ? array_merge($overrides, ['zero_fees' => true])
@@ -1824,7 +1844,15 @@ class LeadDocumentController extends Controller
             // Per-program "why this program" reasons, keyed by program id.
             'reasons' => 'nullable|array',
             'reasons.*' => 'nullable|string|max:1000',
+            'proposal_kind' => 'sometimes|in:proposal_offshore_arp',
         ]);
+
+        $arp = null;
+        if (($validated['proposal_kind'] ?? null) === \App\Services\ArpOffshoreDocuments::PROPOSAL) {
+            $request->validate(['program_ids' => 'required|array|min:1|max:5', 'arp_confirmed' => 'accepted']);
+            $arp = \App\Services\ArpOffshoreDocuments::bank($this->feeOverridesFromRequest($request))
+                + ['arp_contact' => \App\Services\ArpOffshoreDocuments::requireContact()];
+        }
 
         try {
             $lead = Lead::findOrFail($leadId);
@@ -1886,7 +1914,7 @@ class LeadDocumentController extends Controller
                     'status' => 'pending',
                     'submitted_at' => now()->toIso8601String(),
                     'submitted_by' => optional($request->user())->id,
-                ];
+                ] + ($arp ? ['arp' => $arp] : []);
             } else {
                 $lead->proposal_review = null;
             }

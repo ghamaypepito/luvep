@@ -50,14 +50,30 @@ class AffiliateApplicationController extends Controller
         $state = $partner?->role === 'agent' ? $onboarding->accountState($partner, $application) : null;
 
         return inertia('admin/agents/Application', [
-            'application' => $application->only(['name', 'email', 'phone', 'location', 'company', 'applicant_type', 'created_at', 'submitted_at', 'verified_at', 'reviewed_at', 'activated_at']) + [
+            'application' => $application->only(['name', 'email', 'phone', 'location', 'company', 'applicant_type', 'created_at', 'submitted_at', 'verified_at', 'reviewed_at', 'activated_at', 'representative_name', 'representative_email', 'representative_phone']) + [
                 'status' => $this->status($application, $state), 'reviewer' => \App\Models\User::withTrashed()->whereKey($application->reviewed_by)->value('name'),
                 'partner_url' => $partner?->role === 'agent' ? route('admin.agents.show', $partner) : null,
                 'agreement_version' => $application->agreement?->version,
                 'approve_url' => $reviewable ? route('admin.agents.applications.approve', $application) : null,
                 'decline_url' => $reviewable ? route('admin.agents.applications.decline', $application) : null,
+                'representative_url' => $application->applicant_type === 'company' && ! $application->archived_at && ! $partner?->trashed()
+                    ? route('admin.agents.applications.representative', $application) : null,
             ],
         ]);
+    }
+
+    public function representative(Request $request, AffiliateApplication $application)
+    {
+        abort_unless($application->applicant_type === 'company' && ! $application->archived_at
+            && ! $application->user()->withTrashed()->first()?->trashed(), 422);
+        $data = $request->validate([
+            'representative_name' => 'required|string|max:255',
+            'representative_email' => 'nullable|required_without:representative_phone|email|max:255',
+            'representative_phone' => 'nullable|required_without:representative_email|string|max:60',
+        ]);
+        $application->forceFill($data)->saveOrFail();
+
+        return back()->with('success', 'Company representative updated.');
     }
 
     private function status(AffiliateApplication $application, ?string $accountState): string
