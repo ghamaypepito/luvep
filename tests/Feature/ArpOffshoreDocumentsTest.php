@@ -27,6 +27,7 @@ class ArpOffshoreDocumentsTest extends TestCase
         $application = AffiliateApplication::create([
             'uuid' => (string) Str::uuid(), 'name' => Arp::COMPANY, 'email' => $company->email,
             'applicant_type' => 'company', 'decision' => 'approved', 'user_id' => $company->id,
+            'phone' => '+971 500 000 000', 'location' => 'Dubai', 'consented_at' => now(),
             'verified_at' => now(), 'submitted_at' => now(),
         ]);
         $application->forceFill([
