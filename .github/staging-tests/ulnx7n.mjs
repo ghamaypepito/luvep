@@ -47,7 +47,7 @@ try {
     await page.locator('#weekly_budget').selectOption('700');
     await page.locator('#stay_duration').selectOption({ label: 'Long-term (12 months or more)' });
     await page.getByRole('button', { name: 'Submit enquiry' }).click();
-    await expect(page.getByText('Your enquiry has been submitted.', { exact: true })).toBeVisible();
+    await expect(page.getByRole('status')).toHaveText('Your enquiry has been submitted.');
     await page.goto(accommodation + '/onboarding?stage=registration');
     await page.waitForURL(/\/login/);
     await page.locator('input#email').fill(staff);
