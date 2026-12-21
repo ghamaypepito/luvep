@@ -29,6 +29,16 @@ class StudentCourseStartTest extends TestCase
             ->where('students.0.intake', '2026-09-01'));
     }
 
+    public function test_new_student_without_a_selected_stage_does_not_seed_school_enrolment(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'education']))
+            ->post('/portal/education/students', $this->payload(['education_stage' => null]))
+            ->assertRedirect()->assertSessionHasNoErrors()->assertSessionMissing('error');
+        $lead = Lead::where('email', 'course@example.test')->sole();
+        $this->assertSame('New Lead', $lead->education_stage);
+        $this->assertSame(['New Lead'], array_column($lead->stage_history, 'stage'));
+    }
+
     public function test_edit_preserves_other_notes_and_omitted_date_but_allows_clear(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'sales']));
@@ -67,6 +77,7 @@ class StudentCourseStartTest extends TestCase
             ->assertSessionHasNoErrors()->assertSessionMissing('error');
         $this->assertSame(['education_docs' => ['CV'], 'actual_course_started_on' => '2026-09-04'], $lead->refresh()->education_notes);
         $this->assertSame('School Enrolment', $lead->education_stage);
+        $this->assertTrue($lead->stage_history[0]['selected_at_intake']);
         $this->assertDatabaseCount('leads', 1);
     }
 

@@ -84,6 +84,44 @@ class EducationReportPeriodTest extends TestCase
         $this->assertStringContainsString('23:00:00', $this->stage($p, 'School Enrolment')['clients'][0]['date']);
     }
 
+    public function test_corrected_intake_default_does_not_create_an_enrolment_in_either_report(): void
+    {
+        $intake = '2026-11-03T21:30:00Z';
+        $actor = ['by_id' => $this->staff->id];
+        $seed = $this->event('School Enrolment', $intake) + $actor;
+        $screened = $this->event('Pre-Screening Done', '2026-11-03T21:36:00Z') + $actor;
+        $confirmed = $this->event('School Enrollment', '2026-11-03T22:00:00Z') + $actor;
+        $attrs = ['education_stage' => 'Pre-Screening Done', 'student_converted_at' => $intake,
+            'student_converted_by' => $this->staff->id, 'student_school' => 'QA College'];
+        $corrected = $this->student([$seed, $screened], $attrs);
+        $laterEnrolment = $this->student([$seed, $screened, $confirmed], array_replace($attrs, ['education_stage' => 'School Enrollment']));
+        $explicitIntake = $this->student([$seed + ['selected_at_intake' => true], $screened], $attrs);
+        foreach ([$corrected, $laterEnrolment, $explicitIntake] as $student) {
+            $student->studyPlans()->create(['qualification_level' => '', 'preferred_intake' => '2026-11-01']);
+        }
+
+        foreach (['?preset=today', '?preset=this_week', '?preset=custom&from=2026-11-04&to=2026-11-04'] as $query) {
+            $report = $this->report($query);
+            $education = $report['departments']['education'];
+            $this->assertSame(3, $education['total']);
+            $this->assertSame(5, $education['event_count']);
+            $screeningStage = $this->stage($report, 'Pre-Screening Done');
+            $enrolmentStage = $this->stage($report, 'School Enrolment');
+            $this->assertSame(3, $screeningStage['count']);
+            $this->assertContains($corrected->id, array_column($screeningStage['clients'], 'id'));
+            $this->assertSame(2, $enrolmentStage['count']);
+            $this->assertEqualsCanonicalizing([$laterEnrolment->id, $explicitIntake->id], array_column($enrolmentStage['clients'], 'id'));
+            $metric = collect($education['insights']['metrics'])->firstWhere('key', 'School Enrolment');
+            $this->assertSame(2, $metric['count']);
+            $this->assertSame(2, $report['intakeReport']['years'][2026]['enrolled']);
+        }
+
+        $register = $this->report('?preset=all');
+        $this->assertSame(2, $this->stage($register, 'Pre-Screening Done')['count']);
+        $this->assertSame([$laterEnrolment->id], array_column($this->stage($register, 'School Enrolment')['clients'], 'id'));
+        $this->assertSame([$seed, $screened], $corrected->fresh()->stage_history);
+    }
+
     public function test_nz_midnight_and_future_events_are_handled_without_utc_day_leakage(): void
     {
         $this->student([$this->event('School Enrolment', '2026-11-03T11:00:00Z')]);
