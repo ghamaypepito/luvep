@@ -1947,7 +1947,7 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
             setBank({ preset: 'anz', ...BANK_PRESETS.anz, reference: '' });
         } else if (meta?.englishFee) {
             setBank({ preset: 'bpi', ...BANK_PRESETS.bpi, reference: '' });
-        } else if (meta?.backendType && ! meta.free) {
+        } else if (meta?.backendType && ! meta.free && ! meta.arpTab) {
             setBank({ preset: 'rcbc', ...BANK_PRESETS.rcbc, reference: '' });
         }
     }, [type]);
@@ -1957,6 +1957,10 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
     const typeMeta = useMemo(() => DOC_TYPES.find((t) => t.value === type) || null, [type]);
     const isArp = Boolean(typeMeta?.arpTab);
     const isArpProposal = type === 'proposal_offshore_arp';
+    const arpPayment = useMemo(() => ({ ...arpBank, ...arpBankEdits }), [arpBank, arpBankEdits]);
+    useEffect(() => {
+        setArpConfirmed(false);
+    }, [arpBankEdits, schoolFee]);
     const hasEnglishProficiencyFee = typeMeta?.backendType === 'consultancy_english_100';
     const defaultApplicationDescription = APPLICATION_DESCRIPTIONS[typeMeta?.backendType];
     const customApplicationDescription = defaultApplicationDescription && applicationDescription.trim() !== defaultApplicationDescription
@@ -2030,11 +2034,13 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
                     applicant_mode: typeMeta?.applicantMode || 'single',
                     ...(customApplicationDescription ? { application_description: customApplicationDescription } : {}),
                     currency,
-                    bank_heading: bank.heading,
-                    bank_name: bank.bank_name,
-                    bank_account_name: bank.account_name,
-                    bank_account_number: bank.account_number,
-                    bank_reference: bank.reference,
+                    ...(isArp ? {} : {
+                        bank_heading: bank.heading,
+                        bank_name: bank.bank_name,
+                        bank_account_name: bank.account_name,
+                        bank_account_number: bank.account_number,
+                        bank_reference: bank.reference,
+                    }),
                     notify: wantNotify,
                 }
                 : (isEnglishType
@@ -2064,7 +2070,7 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
 
         router.post(url, isArp ? {
             ...payload,
-            ...arpBankEdits,
+            ...arpPayment,
             arp_confirmed: arpConfirmed,
             ...(isArpProposal ? { proposal_kind: type } : {}),
         } : payload, {
@@ -2420,7 +2426,7 @@ function NewDocumentModal({ open, onClose, picker, programs = [], prefill = null
                                         className="rounded-lg border px-3 py-1.5 text-xs font-semibold">Reset ARP defaults</button>
                                 </div>
                                 {Object.entries(ARP_BANK_FIELDS).map(([key, label]) => (
-                                    <BankField key={key} label={label} value={arpBankEdits[key] ?? arpBank[key] ?? ''}
+                                    <BankField key={key} label={label} value={arpPayment[key] ?? ''}
                                         onChange={(value) => setArpBankEdits((edits) => ({ ...edits, [key]: value }))} />
                                 ))}
                                 {! arpContactReady && (

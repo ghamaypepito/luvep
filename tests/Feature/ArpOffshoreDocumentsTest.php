@@ -54,6 +54,10 @@ class ArpOffshoreDocumentsTest extends TestCase
         $this->assertDatabaseCount('lead_documents', 0);
         $this->postJson("{$base}/generate/".Arp::AGREEMENT, $agreement)
             ->assertUnprocessable()->assertJsonValidationErrors('arp_confirmed');
+        $this->postJson("{$base}/generate/".Arp::AGREEMENT, $agreement + [
+            'arp_confirmed' => true, 'bank_name' => 'RCBC', 'bank_account_number' => 'wrong-preset',
+        ])->assertUnprocessable()->assertJsonValidationErrors('arp_confirmed');
+        $this->assertNull($lead->fresh()->consultancy_review);
         $this->post("{$base}/proposal", $proposal + ['arp_confirmed' => true, 'proposal_kind' => Arp::PROPOSAL])
             ->assertRedirect()->assertSessionHasNoErrors();
         $this->post("{$base}/generate/".Arp::AGREEMENT, $agreement + ['arp_confirmed' => true])
@@ -85,6 +89,7 @@ class ArpOffshoreDocumentsTest extends TestCase
     private function assertArpPdf(string $binary): void
     {
         $text = (new Parser)->parseContent($binary)->getText();
+        $this->assertMatchesRegularExpression('/Account number:\s*'.Arp::BANK['bank_account_number'].'/', $text);
         foreach ([Arp::COMPANY, 'Alan Palma', '808610099', 'AED'] as $expected) {
             $this->assertStringContainsString($expected, $text);
         }

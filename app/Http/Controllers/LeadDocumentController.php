@@ -695,6 +695,12 @@ class LeadDocumentController extends Controller
             $consultancyScenario = $this->consultancyScenarioForType($type);
             $overrides = $this->feeOverridesFromRequest($request);
             if ($type === \App\Services\ArpOffshoreDocuments::AGREEMENT) {
+                // Reject older editor submissions carrying a hidden standard bank preset.
+                if ($request->hasAny(['bank_name', 'bank_heading', 'bank_reference'])) {
+                    throw \Illuminate\Validation\ValidationException::withMessages([
+                        'arp_confirmed' => 'Reload the ARP agreement and verify the payment details again.',
+                    ]);
+                }
                 $details = $request->validate(['school_enrolment_fee' => 'required|integer|min:0|max:99999999', 'arp_confirmed' => 'accepted']);
                 $overrides['school_enrolment_fee'] = (int) $details['school_enrolment_fee'];
                 $overrides['currency'] = 'nzd';
