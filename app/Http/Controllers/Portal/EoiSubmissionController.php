@@ -10,6 +10,7 @@ use App\Http\Requests\Onboarding\LinkPropertyRequest;
 use App\Http\Requests\Onboarding\UpdateStatusRequest;
 use App\Models\ActivityLog;
 use App\Models\AccommodationAgreement;
+use App\Models\AccommodationHomeEnquiry;
 use App\Models\EoiSubmission;
 use App\Models\Property;
 use App\Models\Tenant;
@@ -41,6 +42,12 @@ class EoiSubmissionController extends Controller
         $archived = ($filters['view'] ?? null) === 'archived';
         $query = $this->filteredQuery($request);
         $stageCounts = $archived ? [] : $this->stageCounts((clone $query)->unarchived());
+        $homeEnquiries = $archived ? null : $this->homeEnquiries($request, $filters);
+        if ($homeEnquiries !== null) {
+            $enquiryCount = (clone $homeEnquiries)->count();
+            $stageCounts['registration'] += $enquiryCount;
+            $stageCounts['all'] += $enquiryCount;
+        }
         $shared = [
             'filters' => $filters,
             'options' => ['stages' => AccommodationOnboardingStages::options(), 'team' => OnboardingOwners::options()],
@@ -53,21 +60,74 @@ class EoiSubmissionController extends Controller
                 ? $q->whereNotNull('welcome_email_sent_at')
                 : $q->whereNull('welcome_email_sent_at')->whereIn('status', AccommodationOnboardingStages::STAGES[$stage][1]));
 
-        $submissions = $this->applySort($query, $request->query('sort'))->orderByDesc('id')
-            ->with(['property', 'assignedTo'])
-            ->paginate(15)
-            ->withQueryString()
-            ->through(function (EoiSubmission $s) {
-                return [
-                    'id' => $s->id, 'full_legal_name' => $s->full_legal_name, 'email' => $s->email,
-                    'mobile' => $s->mobile, 'created_at' => $s->created_at,
-                    'property_label' => $s->property?->address ?: ($s->property?->name ?: $s->property_interested),
-                    'assigned_to' => $s->assignedTo?->only(['id', 'name']),
-                    'stage_label' => AccommodationOnboardingStages::label($s),
-                ];
-            });
+        $sort = $request->query('sort');
+        $submissions = $homeEnquiries !== null && ($stage === 'registration' || ! isset(AccommodationOnboardingStages::STAGES[$stage]))
+            ? $this->combinedSubmissions($query, $homeEnquiries, $sort)
+            : $this->applySort($query, $sort)->orderByDesc('id')->with(['property', 'assignedTo'])
+                ->paginate(15)->withQueryString()->through($this->submissionRow(...));
 
         return inertia('portal/accommodation/Applications', array_merge($shared, ['submissions' => $submissions]));
+    }
+
+    private function homeEnquiries(Request $request, array $filters): ?\Illuminate\Database\Eloquent\Builder
+    {
+        $status = (string) $request->query('status');
+        if (! in_array($filters['assigned_to'] ?? '', ['', 'unassigned'], true)
+            || $request->query('property_id')
+            || $request->query('form_type') === 'hot'
+            || $request->query('lead_temperature') === 'hot'
+            || (OnboardingPipeline::isValidStatus($status) && $status !== 'new')) {
+            return null;
+        }
+
+        return AccommodationHomeEnquiry::query()
+            ->when($filters['search'] ?? null, fn ($query, $search) => $query->where(fn ($fields) => $fields
+                ->where('full_name', 'like', "%{$search}%")
+                ->orWhere('email', 'like', "%{$search}%")->orWhere('phone', 'like', "%{$search}%")))
+            ->when($request->filled('days_at_stage_min'), fn ($query) =>
+                $query->where('updated_at', '<=', now()->subDays((int) $request->query('days_at_stage_min'))));
+    }
+
+    private function combinedSubmissions($registrations, $enquiries, ?string $sort)
+    {
+        $records = $registrations->selectRaw("id, created_at, updated_at, status, 'registration' AS record_type")->toBase()
+            ->unionAll($enquiries->selectRaw("id, created_at, updated_at, 'new' AS status, 'home_enquiry' AS record_type")->toBase());
+        $page = $this->applySort(DB::query()->fromSub($records, 'onboarding_records'), $sort)
+            ->orderByDesc('id')->orderBy('record_type')->paginate(15)->withQueryString();
+        $registrations = EoiSubmission::with(['property', 'assignedTo'])
+            ->whereKey($page->getCollection()->where('record_type', 'registration')->pluck('id')->all())->get()->keyBy('id');
+        $enquiries = AccommodationHomeEnquiry::whereKey($page->getCollection()->where('record_type', 'home_enquiry')->pluck('id')->all())
+            ->get(['id', 'full_name', 'email', 'phone', 'created_at'])->keyBy('id');
+        $page->setCollection($page->getCollection()->map(function ($row) use ($registrations, $enquiries) {
+            if ($row->record_type === 'registration') {
+                $submission = $registrations->get($row->id);
+
+                return $submission ? $this->submissionRow($submission) : null;
+            }
+            $enquiry = $enquiries->get($row->id);
+
+            return $enquiry ? [
+                'id' => $enquiry->id, 'full_legal_name' => $enquiry->full_name, 'email' => $enquiry->email,
+                'mobile' => $enquiry->phone, 'created_at' => $enquiry->created_at,
+                'property_label' => null, 'assigned_to' => null,
+                'stage_label' => AccommodationOnboardingStages::STAGES['registration'][0],
+                'record_type' => 'home_enquiry',
+                'view_url' => route('portal.accommodation.leads.home-enquiry', $enquiry, false),
+            ] : null;
+        })->filter()->values());
+
+        return $page;
+    }
+
+    private function submissionRow(EoiSubmission $submission): array
+    {
+        return [
+            'id' => $submission->id, 'full_legal_name' => $submission->full_legal_name, 'email' => $submission->email,
+            'mobile' => $submission->mobile, 'created_at' => $submission->created_at,
+            'property_label' => $submission->property?->address ?: ($submission->property?->name ?: $submission->property_interested),
+            'assigned_to' => $submission->assignedTo?->only(['id', 'name']),
+            'stage_label' => AccommodationOnboardingStages::label($submission),
+        ];
     }
 
     public function show(EoiSubmission $submission)
