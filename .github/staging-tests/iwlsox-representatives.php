@@ -82,7 +82,9 @@ try {
             app(AffiliateApplicationController::class)->store($request, app(AffiliateOnboarding::class));
             $application = AffiliateApplication::where('email', $applications[0])->sole();
             if ($application->verified_at || $application->canReview()) throw new RuntimeException('Email was prematurely verified.');
-            Mail::assertQueued(AffiliateApplicationMail::class, fn ($mail) => $mail->hasTo($applications[0]));
+            if (Mail::queued(AffiliateApplicationMail::class, fn ($mail) => $mail->hasTo($applications[0]))->count() !== 1) {
+                throw new RuntimeException('Expected one captured verification email.');
+            }
             $result = ['registration' => '/admin/agents/applications/'.$application->id];
         } elseif ($mode === 'invite') {
             if (! in_array($data['email'] ?? null, $representatives, true)) throw new RuntimeException('Unexpected test representative.');
@@ -106,6 +108,6 @@ try {
     }
     echo json_encode($result, JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
-    fwrite(STDERR, 'Affiliate staging fixture failed during '.$mode.' ('.$error::class.').'.PHP_EOL);
+    fwrite(STDERR, 'Affiliate staging fixture failed during '.$mode.' ('.$error::class.' at '.basename($error->getFile()).':'.$error->getLine().').'.PHP_EOL);
     exit(1);
 }
