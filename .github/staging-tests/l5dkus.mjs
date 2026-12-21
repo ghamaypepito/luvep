@@ -5,7 +5,9 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { chromium, expect } from '@playwright/test';
 
 const isolated = process.env.QA_ISOLATED === '1';
-const origin = isolated ? 'http://127.0.0.1:8020' : 'https://staging.epathways.co.nz';
+const release = process.env.QA_RELEASE;
+if (release) assert.match(release, /^[0-9a-f]{40}$/);
+const origin = isolated ? 'http://127.0.0.1:8020' : release ? 'https://luvep.com' : 'https://staging.epathways.co.nz';
 const source = readFileSync('.github/staging-tests/l5dkus.php');
 const hash = createHash('sha256').update(readFileSync('app/Http/Controllers/Admin/AffiliatePortalInvitationController.php')).digest('hex');
 const run = process.env.QA_RUN;
@@ -18,7 +20,9 @@ function fixture(mode, data = {}) {
             input: source, encoding: 'utf8', env: { ...process.env, QA_MODE: mode, QA_HASH: hash, QA_PAYLOAD: payload },
         }));
     }
-    const command = 'cd /var/www/epathways-staging && QA_MODE=' + mode + ' QA_RUN=' + run + ' QA_HASH=' + hash + ' QA_PAYLOAD=' + payload + ' php';
+    const directory = release ? '/var/www/epathways-production' : '/var/www/epathways-staging';
+    const command = 'cd ' + directory + ' && QA_MODE=' + mode + ' QA_RUN=' + run + ' QA_HASH=' + hash
+        + ' QA_RELEASE=' + (release ?? '') + ' QA_PAYLOAD=' + payload + ' php';
     for (let attempt = 1; ; attempt++) {
         try {
             const output = execFileSync('ssh', [
@@ -27,7 +31,7 @@ function fixture(mode, data = {}) {
             ], { input: source, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] });
             return JSON.parse(output);
         } catch (error) {
-            if (error.status !== 255 || attempt === 3) throw new Error('Staging connection or fixture failed during ' + mode);
+            if (error.status !== 255 || attempt === 3) throw new Error('Browser QA connection or fixture failed during ' + mode);
         }
     }
 }
@@ -118,7 +122,7 @@ try {
     await expect(menu.getByRole('button', { name: 'Delete application', exact: true })).toHaveCount(0);
     console.log('Separate representative logins, Delete cancellation, deletion, and linked record protections passed.');
 } catch (error) {
-    throw new Error('Staging check failed at ' + step, { cause: error });
+    throw new Error('Affiliate browser check failed at ' + step, { cause: error });
 } finally {
     try { await browser?.close(); } finally { if (initialized) fixture('cleanup'); }
 }

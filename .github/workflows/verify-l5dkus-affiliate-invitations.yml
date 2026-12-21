@@ -1,4 +1,4 @@
-name: Verify affiliate invitation credentials on staging
+name: Verify affiliate invitation credentials in production
 on:
   push:
     branches: [codex/verify-l5dkus-affiliate-invitations]
@@ -6,18 +6,19 @@ permissions:
   contents: read
   actions: read
 jobs:
-  staging:
+  production:
     runs-on: ubuntu-latest
     timeout-minutes: 16
     env:
       QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+      QA_RELEASE: 8b7ebe43efcfb5b343746ec477b468efe02e9ee7
       QA_HOST: ${{ secrets.VPS_HOST }}
       QA_USER: ${{ secrets.VPS_USER }}
     steps:
-      - name: Wait for staging deployment
+      - name: Wait for production deployment
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 50774648446 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+        run: gh run watch 50777730452 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -34,7 +35,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: TKT-L5DKUS-staging-screenshots
+          name: TKT-L5DKUS-production-screenshots
           path: proof/*.png
           retention-days: 14
   focused-tests:

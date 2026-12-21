@@ -10,24 +10,32 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
 $isolated = getenv('QA_ISOLATED') === '1';
-if (! $isolated && realpath(getcwd()) !== '/var/www/epathways-staging') exit(1);
+$release = getenv('QA_RELEASE');
+$mode = getenv('QA_MODE');
+$directory = $release ? '/var/www/epathways-production' : '/var/www/epathways-staging';
+if (! $isolated && realpath(getcwd()) !== $directory) exit(1);
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
-$origin = $isolated ? 'http://127.0.0.1:8020' : 'https://staging.epathways.co.nz';
+$origin = $isolated ? 'http://127.0.0.1:8020' : ($release ? 'https://luvep.com' : 'https://staging.epathways.co.nz');
 $run = getenv('QA_RUN');
 $allowedDatabase = $isolated
     ? $app->environment('testing') && DB::connection()->getDriverName() === 'sqlite'
         && DB::connection()->getDatabaseName() === getcwd().'/database/qa-l5dkus.sqlite'
-    : DB::connection()->getDatabaseName() === 'epathways_staging';
+    : ($release
+        ? $app->environment('production') && DB::connection()->getDatabaseName() !== 'epathways_staging'
+        : DB::connection()->getDatabaseName() === 'epathways_staging');
 if (rtrim(config('app.url'), '/') !== $origin || ! $allowedDatabase
     || ! preg_match('/^\d+-\d+$/D', $run ?: '')) exit(1);
+if ($release && $mode !== 'cleanup') {
+    $marker = is_file('.deployment-source.json') ? json_decode(file_get_contents('.deployment-source.json'), true) : null;
+    if (($marker['repository'] ?? null) !== 'ghamaypepito/luvep' || ($marker['commit'] ?? null) !== $release) exit(1);
+}
 $addresses = [];
 foreach (['admin', 'company', 'one', 'two', 'unlinked'] as $kind) {
     $addresses[$kind] = "qa-l5-{$kind}-{$run}@example.test";
 }
 $name = "QA Affiliate Company {$run}";
-$mode = getenv('QA_MODE');
 Mail::fake();
 try {
     if ($mode === 'cleanup') {
@@ -41,7 +49,7 @@ try {
         exit;
     }
     if (! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Http/Controllers/Admin/AffiliatePortalInvitationController.php'))) {
-        throw new RuntimeException('Staging is on a different revision.');
+        throw new RuntimeException('The environment is on a different revision.');
     }
     if ($mode === 'setup') {
         $password = Str::random(48);
