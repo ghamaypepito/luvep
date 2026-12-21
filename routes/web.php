@@ -695,6 +695,7 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/{application}/approve', 'approve')->name('approve');
             Route::post('/{application}/decline', 'decline')->name('decline');
             Route::post('/{application}/archive', 'archive')->name('archive');
+            Route::delete('/{application}', 'destroy')->name('destroy');
             Route::post('/{application}/representative', 'representative')->name('representative');
         });
         Route::controller(\App\Http\Controllers\Admin\AffiliateCompanyController::class)
@@ -975,6 +976,8 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/{agent}/approve', [$affiliateInvitations, 'approve'])->name('approve');
             Route::post('/{agent}/grant-early-access', [$affiliateInvitations, 'grantEarlyAccess'])->name('grant-early-access');
             Route::post('/{agent}/resend', [$affiliateInvitations, 'resend'])->middleware('throttle:10,1')->name('resend');
+            Route::post('/{agent}/credentials/{representative?}', [$affiliateInvitations, 'generateCredentials'])
+                ->whereNumber('representative')->middleware('throttle:10,1')->name('credentials');
         });
 
     // Lead Portal invitations — admin approval / rejection / revocation.

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Mail\AffiliatePortalSetup;
+use App\Mail\AffiliatePortalCredentials;
 use App\Models\ActivityLog;
 use App\Models\AffiliateApplication;
 use App\Models\User;
@@ -11,7 +12,9 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
 class AffiliatePortalInvitationController extends Controller
 {
@@ -19,12 +22,13 @@ class AffiliatePortalInvitationController extends Controller
     {
         $invitations = AffiliateApplication::query()
             ->whereNotNull('portal_access_requested_at')
-            ->with(['user', 'portalAccessRequester:id,name', 'portalAccessApprover:id,name'])
+            ->with(['user.companyRepresentatives', 'portalAccessRequester:id,name', 'portalAccessApprover:id,name'])
             ->orderByDesc('portal_access_requested_at')
             ->paginate(25)
             ->through(function (AffiliateApplication $application) {
                 $partner = $application->user;
                 $active = $application->matchesPartner($partner) && $partner->is_active;
+                $canIssue = $active && ! $application->archived_at && $application->activated_at && $application->portal_access_approved_by;
                 $status = match (true) {
                     ! $application->matchesPartner($partner) => 'Unavailable',
                     $active => $partner->last_login_at ? 'Active' : 'Invitation sent',
@@ -52,6 +56,16 @@ class AffiliatePortalInvitationController extends Controller
                     'resend_url' => $active && $application->portal_access_approved_by
                         ? route('admin.portal-invitations.affiliates.resend', $partner) : null,
                     'sign_in_url' => $active ? route('login') : null,
+                    'credential_recipients' => $canIssue
+                        ? collect([$partner])->concat($application->applicant_type === 'company' ? $partner->companyRepresentatives : [])
+                            ->map(fn (User $recipient) => [
+                                'name' => $recipient->name, 'email' => $recipient->email,
+                                'requires_confirmation' => $this->requiresResetConfirmation($recipient),
+                                'url' => route('admin.portal-invitations.affiliates.credentials', [
+                                    'agent' => $partner, 'representative' => $recipient->is($partner) ? null : $recipient->id,
+                                ]),
+                            ])->values()
+                        : [],
                 ];
             });
 
@@ -145,6 +159,70 @@ class AffiliatePortalInvitationController extends Controller
         });
 
         return back()->with('success', 'A fresh password setup email was sent.');
+    }
+
+    public function generateCredentials(Request $request, User $agent, ?int $representative = null)
+    {
+        $request->validate(['confirm_reset' => 'sometimes|boolean']);
+
+        $result = DB::transaction(function () use ($request, $agent, $representative) {
+            [$partner, $application] = $this->lockApplication($agent);
+            abort_unless(! $application->archived_at && $application->activated_at
+                && $application->portal_access_approved_by && $partner->is_active, 422, 'Approve portal access before generating credentials.');
+
+            $recipient = $partner;
+            if ($representative !== null) {
+                abort_unless($application->applicant_type === 'company', 404);
+                $recipient = $partner->companyRepresentatives()->lockForUpdate()->findOrFail($representative);
+            }
+            if ($this->requiresResetConfirmation($recipient) && ! $request->boolean('confirm_reset')) {
+                throw ValidationException::withMessages(['confirm_reset' => 'Confirm before issuing credentials for an existing login.']);
+            }
+
+            $password = Str::password(20);
+            $recipient->forceFill([
+                'is_active' => true,
+                'password' => $password,
+                'affiliate_credentials_issued_at' => now(),
+                'remember_token' => null,
+            ])->saveQuietly();
+            Password::deleteToken($recipient);
+            if (config('session.driver') === 'database') {
+                DB::connection(config('session.connection'))->table(config('session.table'))
+                    ->where('user_id', $recipient->id)->delete();
+            }
+
+            $instructions = implode("\n", [
+                'Your EP Affiliate Partner Portal access has been approved.',
+                'Sign in: '.route('login'),
+                'Login email: '.$recipient->email,
+                'Password: '.$password,
+            ]);
+            $mailSent = true;
+            try {
+                Mail::to($recipient->email)->cc(config('mail.affiliate_credentials_cc', 'eireen@dimmigration.co'))
+                    ->send(new AffiliatePortalCredentials($instructions));
+            } catch (TransportExceptionInterface) {
+                $mailSent = false;
+            }
+            if ($mailSent && $recipient->is($partner)) {
+                $application->update(['portal_access_sent_at' => now()]);
+            }
+            ActivityLog::record('affiliate.portal_access.credentials_issued', [
+                'entity_type' => AffiliateApplication::class, 'entity_id' => $application->id,
+                'properties' => ['recipient_id' => $recipient->id, 'mail_sent' => $mailSent],
+            ]);
+
+            return ['instructions' => $instructions, 'mail_sent' => $mailSent];
+        });
+
+        return response()->json($result)->header('Cache-Control', 'no-store');
+    }
+
+    private function requiresResetConfirmation(User $recipient): bool
+    {
+        return (bool) ($recipient->last_login_at || $recipient->affiliate_credentials_issued_at
+            || ($recipient->affiliate_company_representative && $recipient->email_verified_at));
     }
 
     private function lockApplication(User $agent): array
