@@ -66,6 +66,14 @@ const change = (control, value) => act(async () => {
     await change(document.querySelector('select[aria-label="Assign Sample Applicant"]'), '2');
     assert.deepEqual(posts[0].slice(0, 2), ['/portal/accommodation/applications/42/assign', {user_id: '2'}]);
     assert.equal(document.querySelector('tbody a').getAttribute('href'), '/portal/accommodation/applications/42');
+    await act(async () => root.render(React.createElement(Onboarding, { ...props, submissions: {
+        data: [...props.submissions.data, { id: 42, full_legal_name: 'Example Cold Lead', record_type: 'home_enquiry',
+            stage_label: list[0], created_at: '2026-11-26T11:30:00Z', view_url: '/portal/accommodation/leads/home-enquiries/42' }],
+    } })));
+    const cold = document.querySelectorAll('tbody tr')[1];
+    assert.match(cold.textContent, /Cold Lead.*Not matched.*Unassigned/);
+    assert.equal(cold.querySelector('select'), null);
+    assert.equal(cold.querySelector('a').getAttribute('href'), '/portal/accommodation/leads/home-enquiries/42');
     assert.doesNotMatch(document.body.textContent, /Sort: Newest|Stalling 7d|Active pipeline/);
     await act(async () => root.render(React.createElement(Onboarding, { ...props, filters: { stage: '3' }, submissions: { ...props.submissions, from: 16 } })));
     assert.equal(document.querySelector('th').textContent, '#');

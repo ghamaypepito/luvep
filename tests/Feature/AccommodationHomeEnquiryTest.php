@@ -41,6 +41,19 @@ class AccommodationHomeEnquiryTest extends TestCase
                 $page->where('enquiry.'.$key, $value);
             }
         });
+
+        $onboarding = '/portal/accommodation/onboarding';
+        $this->get($onboarding.'?stage=registration&assigned_to=unassigned&search=jamie%40example.test')
+            ->assertInertia(fn ($page) => $page->component('portal/accommodation/Applications')
+                ->where('stageCounts.registration', 1)->where('stageCounts.all', 1)
+                ->where('submissions.total', 1)->where('submissions.data.0.record_type', 'home_enquiry')
+                ->where('submissions.data.0.property_label', null)->where('submissions.data.0.assigned_to', null)
+                ->where('submissions.data.0.view_url', $path));
+        $this->get($onboarding.'?stage=shortlisted')->assertInertia(fn ($page) => $page->where('submissions.total', 0)
+            ->where('stageCounts.registration', 1));
+        $this->get($onboarding.'?assigned_to=me')->assertInertia(fn ($page) => $page->where('submissions.total', 0)
+            ->where('stageCounts.registration', 0));
+        $this->get($onboarding.'?view=archived')->assertInertia(fn ($page) => $page->where('submissions.total', 0));
     }
 
     public function test_required_answers_and_the_conditional_suburb_are_validated(): void

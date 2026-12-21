@@ -85,14 +85,16 @@ export default function Applications({ submissions = {}, options = {}, filters =
                         {["Applicant", "Property", "Assigned to", "Stage", "Submitted", "Actions"].map((name) => <th key={name} scope="col" className="px-4 py-3">{name}</th>)}
                     </tr></thead>
                     <tbody className="divide-y divide-gray-100">
-                        {rows.map((row, index) => <tr key={row.id}>
+                        {rows.map((row, index) => <tr key={`${row.record_type ?? "registration"}-${row.id}`}>
                             {stage && <td className="px-4 py-3 tabular-nums">{(submissions.from ?? 1) + index}</td>}
-                            <td className="px-4 py-3 font-semibold text-gray-900">{row.full_legal_name}</td>
-                            <td className="px-4 py-3">{row.property_label || "—"}</td>
-                            <td className="px-4 py-3">{archived ? row.assigned_to?.name || "Unassigned" : <OwnerSelect submission={row} team={team} />}</td>
+                            <td className="px-4 py-3 font-semibold text-gray-900">{row.full_legal_name}
+                                {row.record_type === "home_enquiry" && <span className="mt-1 block w-fit rounded-full bg-emerald-50 px-2 py-0.5 text-xs text-emerald-900">Cold Lead</span>}
+                            </td>
+                            <td className="px-4 py-3">{row.property_label || (row.record_type === "home_enquiry" ? "Not matched" : "—")}</td>
+                            <td className="px-4 py-3">{archived || row.record_type === "home_enquiry" ? row.assigned_to?.name || "Unassigned" : <OwnerSelect submission={row} team={team} />}</td>
                             <td className="px-4 py-3">{row.stage_label}</td>
                             <td className="whitespace-nowrap px-4 py-3">{new Date(row.created_at).toLocaleDateString("en-NZ", { timeZone: "Pacific/Auckland" })}</td>
-                            <td className="px-4 py-3"><Link href={`/portal/accommodation/applications/${row.id}`}
+                            <td className="px-4 py-3"><Link href={row.view_url ?? `/portal/accommodation/applications/${row.id}`}
                                 className="inline-block rounded-lg bg-[#1F5A8B] px-4 py-2 font-semibold text-white">View</Link></td>
                         </tr>)}
                         {!rows.length && <tr><td colSpan={stage ? 7 : 6} className="px-4 py-12 text-center text-gray-600">No applicants match these filters.</td></tr>}
