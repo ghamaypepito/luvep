@@ -737,10 +737,7 @@ class EducationController extends Controller
                     'referral' => $data['referral'] ?? null,
                     'agent_id' => $data['agent_id'] ?? null,
                     'residence_country' => $data['location'] ?? null,
-                    // First canonical stage if the staff member didn't pick
-                    // one — the row shows up under "Endorsed to School" with
-                    // an "Endorsed by [Name]" subtitle in the table, instead
-                    // of looking unstaged from day one.
+                    // An intake without a selected stage starts at New Lead.
                     'education_stage' => $data['education_stage'] ?? Lead::EDUCATION_STAGE_DEFAULT,
                     'english_stage' => $data['english_stage'] ?? null,
                     'immigration_stage' => $data['immigration_stage'] ?? null,
@@ -768,7 +765,7 @@ class EducationController extends Controller
                 // Seed the status timeline with whichever stage the student
                 // started on so the Pipeline shows a dated first entry.
                 if ($lead->education_stage) {
-                    $lead->pushStageHistory('education', $lead->education_stage);
+                    $lead->pushStageHistory('education', $lead->education_stage, selectedAtIntake: isset($data['education_stage']));
                 }
                 if ($lead->english_stage) {
                     $lead->pushStageHistory('english', $lead->english_stage, $lead->english_assignee);
@@ -940,7 +937,7 @@ class EducationController extends Controller
                 if (empty($lead->education_stage)) {
                     $lead->education_stage = $data['education_stage'] ?? Lead::EDUCATION_STAGE_DEFAULT;
                     if ($lead->education_stage) {
-                        $lead->pushStageHistory('education', $lead->education_stage);
+                        $lead->pushStageHistory('education', $lead->education_stage, selectedAtIntake: isset($data['education_stage']));
                     }
                 } elseif (! empty($data['education_stage']) && $data['education_stage'] !== $lead->education_stage) {
                     $lead->education_stage = $data['education_stage'];

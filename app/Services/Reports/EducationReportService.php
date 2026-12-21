@@ -16,9 +16,15 @@ class EducationReportService
 
     public function build(ReportPeriod $period): array
     {
-        $students = Lead::inStudentsRegister()->get(['id', 'first_name', 'last_name', 'referral', 'student_school',
-            'education_stage', 'english_stage', 'immigration_stage', 'stage', 'is_student', 'is_immigration_case', 'stage_history']);
-        $events = $students->flatMap(fn ($lead) => $this->history($lead, $period->now))->all();
+        $students = EducationStageHistory::withEnrolmentEvidence(Lead::inStudentsRegister()->select([
+            'id', 'first_name', 'last_name', 'referral', 'student_school', 'education_stage', 'english_stage',
+            'immigration_stage', 'stage', 'is_student', 'is_immigration_case', 'stage_history',
+            'student_converted_at', 'student_converted_by',
+        ]))->get();
+        $events = $students->flatMap(fn ($lead) => array_map(
+            fn ($event) => $event + ['lead' => $lead],
+            EducationStageHistory::recorded($lead, $period->now),
+        ))->all();
         if ($period->isAll()) {
             $earliest = collect($events)->sortBy(fn ($e) => $e['at']->getTimestamp())->first();
             $period = $period->withAllStart($earliest['at'] ?? null);
@@ -74,28 +80,6 @@ class EducationReportService
         return is_string($value) && trim($value) !== '' && mb_strlen($value) <= 255 ? trim($value) : null;
     }
 
-    private function history(Lead $lead, CarbonImmutable $now): array
-    {
-        $entries = $lead->stage_history;
-        if (! is_array($entries)) {
-            return [];
-        }
-        $unique = [];
-        foreach ($entries as $entry) {
-            if (! is_array($entry) || ! is_string($entry['department'] ?? null) || ! in_array($entry['department'], ['education', 'english', 'immigration'], true)) {
-                continue;
-            }
-            $stage = $this->label($entry['stage'] ?? null);
-            $at = ReportPeriod::eventDate($entry['at'] ?? null);
-            if ($stage === null || ! $at || $at->gt($now)) {
-                continue;
-            }
-            $unique[$entry['department'].'|'.$stage.'|'.$at->format('U.u')] = ['lead' => $lead, 'stage' => $stage, 'department' => $entry['department'], 'at' => $at];
-        }
-
-        return array_values($unique);
-    }
-
     private function latest(array $events, ReportPeriod $period, ?string $stage = null, bool $previous = false): array
     {
         $rows = [];
@@ -128,18 +112,23 @@ class EducationReportService
     private function department(string $key, Collection $members, array $canonical, array $events, ReportPeriod $period): array
     {
         $column = $key.'_stage';
-        $currentNames = $members->map(fn ($lead) => $this->label($lead->{$column}))->filter(fn ($name) => $name !== null)->unique()->values()->all();
+        $currentStage = function (Lead $lead) use ($key, $column): ?string {
+            $stage = $this->label($lead->{$column});
+
+            return $key === 'education' ? EducationStageHistory::label($stage) : $stage;
+        };
+        $currentNames = $members->map($currentStage)->filter(fn ($name) => $name !== null)->unique()->values()->all();
         $eventNames = $period->isAll() ? [] : array_column(array_filter($events, fn ($e) => $period->contains($e['at'])), 'stage');
         $occupied = array_unique(array_merge($currentNames, $eventNames));
         $names = array_values(array_unique(array_merge(array_values(array_intersect($canonical, $occupied)), $occupied)));
-        if ($members->contains(fn ($lead) => $this->label($lead->{$column}) === null)) {
+        if ($members->contains(fn ($lead) => $currentStage($lead) === null)) {
             $names[] = 'No stage set';
         }
         $names = array_values(array_unique($names));
         $stages = [];
         foreach ($names as $name) {
             if ($period->isAll()) {
-                $clients = $members->filter(fn ($lead) => ($this->label($lead->{$column}) ?? 'No stage set') === $name)
+                $clients = $members->filter(fn ($lead) => ($currentStage($lead) ?? 'No stage set') === $name)
                     ->map(function ($lead) use ($events, $name) {
                         $matching = array_filter($events, fn ($e) => $e['lead']->id === $lead->id && $e['stage'] === $name);
                         usort($matching, fn ($a, $b) => $b['at'] <=> $a['at']);
@@ -160,9 +149,9 @@ class EducationReportService
                 $largest = ['stage' => $stage, 'count' => $count, 'share' => count($active) ? round($count / count($active) * 100, 1) : 0];
             }
         }
-        $missingStage = $members->filter(fn ($lead) => $this->label($lead->{$column}) === null)->count();
-        $missingHistory = $members->filter(function ($lead) use ($column, $events) {
-            $name = $this->label($lead->{$column});
+        $missingStage = $members->filter(fn ($lead) => $currentStage($lead) === null)->count();
+        $missingHistory = $members->filter(function ($lead) use ($currentStage, $events) {
+            $name = $currentStage($lead);
 
             return $name !== null && ! collect($events)->contains(fn ($e) => $e['lead']->id === $lead->id && $e['stage'] === $name);
         })->count();

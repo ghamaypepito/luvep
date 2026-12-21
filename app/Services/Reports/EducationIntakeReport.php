@@ -3,16 +3,17 @@
 namespace App\Services\Reports;
 
 use App\Models\Lead;
+use Carbon\CarbonImmutable;
 
 class EducationIntakeReport
 {
     private const FIRST_REPORT_YEAR = 2025;
 
-    private const ENROLMENT_STAGES = ['school enrolment', 'school enrollment', 'started course'];
+    private const ENROLMENT_STAGES = ['School Enrolment', 'Started Course'];
 
     public function build(): array
     {
-        $today = now('Pacific/Auckland');
+        $today = CarbonImmutable::now('Pacific/Auckland');
         $emptyYear = [
             'months' => array_fill(0, 12, 0), 'started' => 0,
             'completed_months' => array_fill(0, 12, 0), 'completed' => 0,
@@ -22,8 +23,10 @@ class EducationIntakeReport
         $schools = [];
         $unscheduled = ['started' => 0, 'enrolled' => 0, 'completed' => 0];
 
-        $students = Lead::inStudentsRegister()
-            ->select(['id', 'school_id', 'student_school', 'education_stage', 'immigration_stage', 'english_stage', 'status', 'stage_history'])
+        $students = EducationStageHistory::withEnrolmentEvidence(Lead::inStudentsRegister()->select([
+            'id', 'school_id', 'student_school', 'education_stage', 'immigration_stage', 'english_stage',
+            'status', 'stage_history', 'student_converted_at', 'student_converted_by',
+        ]))
             ->with([
                 'school:id,name',
                 'studyPlans' => fn ($query) => $query->select(['id', 'lead_id', 'preferred_intake'])->oldest('id'),
@@ -33,7 +36,7 @@ class EducationIntakeReport
             $stage = strtolower(trim((string) StudentIntake::stage($student)));
             $started = $stage === 'started course';
             $completed = $stage === 'completed';
-            $enrolled = $this->hasEnrolment($student, $stage);
+            $enrolled = $this->hasEnrolment($student, $today);
             [$bucket] = StudentIntake::bucket($student->studyPlans->first()?->preferred_intake);
             if ($bucket === '9999-99') {
                 $unscheduled['started'] += (int) $started;
@@ -74,15 +77,15 @@ class EducationIntakeReport
         ];
     }
 
-    private function hasEnrolment(Lead $student, string $stage): bool
+    private function hasEnrolment(Lead $student, CarbonImmutable $now): bool
     {
-        if (in_array($stage, self::ENROLMENT_STAGES, true)) {
+        $current = EducationStageHistory::label(trim((string) StudentIntake::stage($student)));
+        if (in_array($current, self::ENROLMENT_STAGES, true)) {
             return true;
         }
 
-        foreach ((array) $student->stage_history as $event) {
-            if (is_array($event) && ($event['department'] ?? null) === 'education'
-                && in_array(strtolower(trim((string) ($event['stage'] ?? ''))), self::ENROLMENT_STAGES, true)) {
+        foreach (EducationStageHistory::recorded($student, $now) as $event) {
+            if ($event['department'] === 'education' && in_array($event['stage'], self::ENROLMENT_STAGES, true)) {
                 return true;
             }
         }
