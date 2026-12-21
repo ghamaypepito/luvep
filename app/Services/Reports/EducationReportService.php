@@ -63,6 +63,7 @@ class EducationReportService
             'summary' => [
                 'note_activity' => app(EducationNoteActivityReport::class)->build($period, auth()->user()),
                 'follow_up_clients' => $this->followUpClients($period),
+                'follow_up_accumulated' => $period->isAll() ? null : $this->followUpAccumulated($period),
             ],
             'summaryLists' => [],
             'programs' => ['total' => (int) $programCounts->sum(),
@@ -115,20 +116,36 @@ class EducationReportService
         return array_map(fn ($e) => $this->row($e['lead'], $e['at'], true), $events);
     }
 
-    private function followUpClients(ReportPeriod $period): array
+    private function followUpDates(ReportPeriod $period, bool $before = false): array
     {
         $notes = EducationNoteActivity::query()->where('activity', 'follow_up')
             ->where('posted_at', '<=', $period->now->utc())
-            ->when(! $period->isAll(), fn ($query) => $query->where('posted_at', '>=', $period->start->utc())
+            ->when($before, fn ($query) => $query->where('posted_at', '<', $period->start->utc()))
+            ->when(! $before && ! $period->isAll(), fn ($query) => $query->where('posted_at', '>=', $period->start->utc())
                 ->where('posted_at', '<', $period->end->utc()))
             ->selectRaw('lead_id, MAX(posted_at) as latest')->groupBy('lead_id')->pluck('latest', 'lead_id');
 
         $manual = EducationReportActivity::query()->where('kind', 'follow_up')->whereNotNull('lead_id')
             ->where('occurred_on', '<=', $period->now->toDateString())
-            ->when(! $period->isAll(), fn ($query) => $query->where('occurred_on', '>=', $period->start->toDateString())
+            ->when($before, fn ($query) => $query->where('occurred_on', '<', $period->start->toDateString()))
+            ->when(! $before && ! $period->isAll(), fn ($query) => $query->where('occurred_on', '>=', $period->start->toDateString())
                 ->where('occurred_on', '<', $period->end->toDateString()))
             ->selectRaw('lead_id, MAX(occurred_on) as latest')->groupBy('lead_id')->pluck('latest', 'lead_id');
 
+        return [$notes, $manual];
+    }
+
+    private function followUpAccumulated(ReportPeriod $period): int
+    {
+        [$notes, $manual] = $this->followUpDates($period, true);
+
+        return EducationNoteActivityReport::clients()
+            ->whereIntegerInRaw('id', $notes->keys()->merge($manual->keys())->unique()->all())->count();
+    }
+
+    private function followUpClients(ReportPeriod $period): array
+    {
+        [$notes, $manual] = $this->followUpDates($period);
         $clients = EducationNoteActivityReport::clients()
             ->whereIntegerInRaw('id', $notes->keys()->merge($manual->keys())->unique()->all())
             ->get(['id', 'first_name', 'last_name', 'referral', 'student_school']);
@@ -152,7 +169,15 @@ class EducationReportService
         };
         $currentNames = $members->map($currentStage)->filter(fn ($name) => $name !== null)->unique()->values()->all();
         $eventNames = $period->isAll() ? [] : array_column(array_filter($events, fn ($e) => $period->contains($e['at'])), 'stage');
-        $occupied = array_unique(array_merge($currentNames, $eventNames));
+        $earlier = [];
+        if (! $period->isAll()) {
+            foreach ($events as $event) {
+                if ($event['at']->lt($period->start)) {
+                    $earlier[$event['stage']][$event['lead']->id] = true;
+                }
+            }
+        }
+        $occupied = array_unique(array_merge($currentNames, $eventNames, array_keys($earlier)));
         $names = array_values(array_unique(array_merge(array_values(array_intersect($canonical, $occupied)), $occupied)));
         if ($members->contains(fn ($lead) => $currentStage($lead) === null)) {
             $names[] = 'No stage set';
@@ -171,7 +196,9 @@ class EducationReportService
             } else {
                 $clients = $this->rows($this->latest($events, $period, $name));
             }
-            $stages[] = ['stage' => $name, 'count' => count($clients), 'moved' => $period->isAll() ? 0 : count($clients), 'clients' => $clients];
+            $stages[] = ['stage' => $name, 'count' => count($clients),
+                'accumulated' => $period->isAll() ? null : count($earlier[$name] ?? []),
+                'moved' => $period->isAll() ? 0 : count($clients), 'clients' => $clients];
         }
         $active = $this->latest($events, $period);
         $eventCount = count(array_filter($events, fn ($e) => $period->contains($e['at'])));
