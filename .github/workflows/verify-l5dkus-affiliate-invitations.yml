@@ -7,7 +7,7 @@ permissions:
   actions: read
 jobs:
   staging:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     timeout-minutes: 16
     env:
       QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
@@ -24,7 +24,7 @@ jobs:
           node-version: '20'
       - name: Install browser runner
         run: |
-          npm --prefix /tmp/qa-affiliate-browser install --no-save --package-lock=false @playwright/test@1.59.1
+          npm --prefix /tmp/qa-affiliate-browser install --no-save --package-lock=false @playwright/test@1.63.0
           /tmp/qa-affiliate-browser/node_modules/.bin/playwright install --with-deps chromium
           ln -s /tmp/qa-affiliate-browser/node_modules "$GITHUB_WORKSPACE/node_modules"
       - uses: webfactory/ssh-agent@v0.9.0
@@ -55,3 +55,27 @@ jobs:
           cp .env.example .env
           php artisan key:generate
           php artisan test --filter AffiliateInvitationCredentialsTest
+      - run: npx playwright install --with-deps chromium
+      - name: Run browser checks in an isolated database
+        env:
+          APP_ENV: testing
+          APP_URL: http://127.0.0.1:8020
+          DB_CONNECTION: sqlite
+          SESSION_DRIVER: database
+          CACHE_STORE: array
+          MAIL_MAILER: array
+          QA_ISOLATED: '1'
+          QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          touch database/qa-l5dkus.sqlite
+          export DB_DATABASE="$PWD/database/qa-l5dkus.sqlite"
+          php artisan migrate --force
+          php artisan serve --host=127.0.0.1 --port=8020 >/tmp/affiliate-qa-server.log 2>&1 &
+          for attempt in {1..20}; do curl -fs -o /dev/null http://127.0.0.1:8020/login && break; sleep 1; done
+          node .github/staging-tests/l5dkus.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TKT-L5DKUS-isolated-screenshots
+          path: proof/*.png
+          retention-days: 14
