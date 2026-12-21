@@ -91,8 +91,18 @@ try {
     await edit.getByLabel('Company name', { exact: true }).fill(renamed);
     await edit.getByLabel('Country or location', { exact: true }).fill('Wellington');
     await shot(edit, 'edit-company');
+    const companySave = admin.waitForResponse(response => response.request().method() === 'PATCH'
+        && response.url().endsWith('/company'), { timeout: 12000 });
     await edit.getByRole('button', { name: 'Save company details' }).click();
-    await expect(admin.getByRole('heading', { name: renamed, exact: true })).toBeVisible();
+    try {
+        console.log('Company save status', (await companySave).status());
+        await expect(admin.getByRole('heading', { name: renamed, exact: true })).toBeVisible();
+    } catch (error) {
+        const alerts = await managerAlerts(admin);
+        console.log('Company editor alerts:', alerts);
+        await admin.screenshot({ path: 'proof/company-edit-diagnostic.png' });
+        throw error;
+    }
     const reps = ['QA Representative One', 'QA Representative Two'];
     const manager = admin.getByRole('region', { name: 'Company management' });
     for (const [index, name] of reps.entries()) {
@@ -146,4 +156,9 @@ try {
     throw new Error('Staging check failed at ' + step, { cause: error });
 } finally {
     try { await browser?.close(); } finally { if (initialized) fixture('cleanup'); }
+}
+
+async function managerAlerts(page) {
+    return (await page.getByRole('region', { name: 'Company management' }).getByRole('alert').allTextContents())
+        .map(value => value.slice(0, 180));
 }
