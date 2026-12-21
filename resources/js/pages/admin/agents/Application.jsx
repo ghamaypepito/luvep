@@ -18,11 +18,11 @@ export default function Application({ application }) {
         <Head title={application.name + " · Affiliate application"} />
         <Link href="/admin/agents/applications" className="text-sm font-semibold text-[#285d46] underline">All applications</Link>
         <header><h1 className="text-3xl font-semibold">{application.name}</h1>
-            <p className="mt-2 text-sm text-[#53655a]">Affiliate application · {application.status}</p></header>
+            <p className="mt-2 text-sm text-[#53655a]"><span className="capitalize">{application.applicant_type}</span> affiliate application · {application.status}</p></header>
         <section className="rounded-2xl border border-[#e1e7dc] bg-white p-6">
             <h2 className="text-lg font-semibold">Application details</h2>
             <dl className="mt-5 grid gap-4 sm:grid-cols-2">
-                {[["Email", application.email], ["Phone", application.phone], ["Country or location", application.location], ["Company", application.company], ["Started", date(application.created_at)], ["Submitted", date(application.submitted_at)], ["Email verified", date(application.verified_at)], ["Reviewed", date(application.reviewed_at)], ["Reviewer", application.reviewer], ["Selected agreement", application.agreement_version && "Version " + application.agreement_version], ["Activated", date(application.activated_at)]]
+                {[["Email", application.email], ["Phone", application.phone], ["Country or location", application.location], ["Company", application.applicant_type === "individual" && application.company], ["Started", date(application.created_at)], ["Submitted", date(application.submitted_at)], ["Email verified", date(application.verified_at)], ["Reviewed", date(application.reviewed_at)], ["Reviewer", application.reviewer], ["Selected agreement", application.agreement_version && "Version " + application.agreement_version], ["Activated", date(application.activated_at)]]
                     .filter(([,value]) => value).map(([label,value]) => <div key={label}><dt className="text-xs text-[#53655a]">{label}</dt><dd className="mt-1 break-words text-sm font-semibold">{value}</dd></div>)}
             </dl>
         </section>

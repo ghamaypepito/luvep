@@ -9,10 +9,12 @@ use Illuminate\Support\Facades\URL;
 
 class AffiliateApplication extends Model
 {
-    protected $fillable = ['uuid', 'name', 'email', 'phone', 'location', 'company', 'consented_at', 'verified_at', 'submitted_at', 'draft_version', 'decision', 'reviewed_at', 'reviewed_by', 'user_id', 'agreement_id', 'activated_at', 'agreement_signed_at', 'portal_access_requested_at', 'portal_access_requested_by', 'portal_access_approved_by', 'portal_access_sent_at', 'portal_access_early_reason'];
+    protected $fillable = ['uuid', 'name', 'email', 'phone', 'location', 'company', 'applicant_type', 'archived_at', 'consented_at', 'verified_at', 'submitted_at', 'draft_version', 'decision', 'reviewed_at', 'reviewed_by', 'user_id', 'agreement_id', 'activated_at', 'agreement_signed_at', 'portal_access_requested_at', 'portal_access_requested_by', 'portal_access_approved_by', 'portal_access_sent_at', 'portal_access_early_reason'];
+
+    protected $attributes = ['applicant_type' => 'individual'];
 
     protected $casts = ['consented_at' => 'datetime', 'verified_at' => 'datetime', 'submitted_at' => 'datetime', 'draft_version' => 'integer', 'reviewed_at' => 'datetime', 'activated_at' => 'datetime',
-        'agreement_signed_at' => 'datetime', 'portal_access_requested_at' => 'datetime', 'portal_access_sent_at' => 'datetime'];
+        'agreement_signed_at' => 'datetime', 'portal_access_requested_at' => 'datetime', 'portal_access_sent_at' => 'datetime', 'archived_at' => 'datetime'];
 
     public function user(): BelongsTo
     {
@@ -51,6 +53,7 @@ class AffiliateApplication extends Model
     public function status(): string
     {
         return match (true) {
+            $this->archived_at !== null => 'Archived',
             $this->hasEarlyPortalAccess() && ! $this->agreement_signed_at => 'Early access granted',
             $this->activated_at !== null => 'Activated',
             $this->agreement_signed_at !== null => 'Awaiting portal approval',

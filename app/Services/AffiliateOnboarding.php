@@ -30,6 +30,9 @@ class AffiliateOnboarding
         DB::transaction(function () use ($application, $data, $version, $submit) {
             $locked = AffiliateApplication::whereKey($application->id)->lockForUpdate()->firstOrFail();
             abort_unless($locked->verified_at, 403);
+            if ($locked->archived_at) {
+                throw ValidationException::withMessages(['application' => 'This application is archived. Contact EP if you need assistance.']);
+            }
             if ($locked->submitted_at || $locked->decision) {
                 throw ValidationException::withMessages(['application' => 'This application has already been submitted. Refresh to see its progress.']);
             }
@@ -65,7 +68,7 @@ class AffiliateOnboarding
         abort_unless($reviewer->isAdmin(), 403);
         DB::transaction(function () use ($application, $reviewer, $approve) {
             $application = AffiliateApplication::whereKey($application->id)->lockForUpdate()->firstOrFail();
-            if (! $application->verified_at || ! $application->submitted_at || $application->decision) {
+            if ($application->archived_at || ! $application->verified_at || ! $application->submitted_at || $application->decision) {
                 throw ValidationException::withMessages(['application' => 'Only a verified application awaiting review can be decided.']);
             }
             if ($approve) {
@@ -84,6 +87,19 @@ class AffiliateOnboarding
             $application->update(['decision' => $approve ? 'approved' : 'declined', 'reviewed_at' => now(), 'reviewed_by' => $reviewer->id]);
             ActivityLog::record('affiliate.application.'.$application->decision, ['entity_type' => AffiliateApplication::class, 'entity_id' => $application->id]);
             $this->sendStatus($application);
+        });
+    }
+
+    public function archiveApplication(AffiliateApplication $application, User $reviewer): void
+    {
+        abort_unless($reviewer->isAdmin(), 403);
+        DB::transaction(function () use ($application) {
+            $locked = AffiliateApplication::whereKey($application->id)->lockForUpdate()->firstOrFail();
+            if ($locked->user_id || $locked->archived_at) {
+                throw ValidationException::withMessages(['application' => 'This application changed. Refresh to see the available actions.']);
+            }
+            $locked->update(['archived_at' => now()]);
+            ActivityLog::record('affiliate.application.archived', ['entity_type' => AffiliateApplication::class, 'entity_id' => $locked->id]);
         });
     }
 

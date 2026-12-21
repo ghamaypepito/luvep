@@ -12,6 +12,7 @@ const instructions = {
     "Awaiting signatures": "EP has approved your application. Once you and EP have signed the same agreement, EP can approve your portal access.",
     "Awaiting portal approval": "Both signatures are recorded. EP will email a private password setup link after approving your portal access.",
     "Declined": "EP has reviewed your application and declined it.",
+    "Archived": "This application is closed. Contact EP if you need help.",
     "Early access granted": "EP has granted you portal access. Your agreement is still pending.",
     "Activated": "You and EP have signed your onboarding agreement.",
 };

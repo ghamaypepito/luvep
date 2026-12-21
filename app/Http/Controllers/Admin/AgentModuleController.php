@@ -91,6 +91,7 @@ class AgentModuleController extends Controller
                 'avatar_url' => $agent->avatar_url,
                 'referral_code' => $agent->referral_code,
                 'account_state' => $state,
+                'applicant_type' => $application?->applicant_type,
                 'account_actions' => $request->user()->isAdmin() ? $onboarding->accountActions($state) : [],
                 'lifecycle_url' => $request->user()->isAdmin() ? route('admin.agents.lifecycle', $agent) : null,
                 'portal_access' => $request->user()->isAdmin() ? $application?->portalAccessStatus($agent) : null,
