@@ -116,6 +116,7 @@ try {
     await manager.getByRole('listitem', { name: reps[0], exact: true }).getByRole('button', { name: 'Edit representative' }).click();
     await manager.getByLabel('Representative email', { exact: true }).fill(data.representatives[2]);
     await manager.getByRole('button', { name: 'Save representative details', exact: true }).click();
+    await admin.getByRole('dialog').getByRole('button', { name: 'Change email', exact: true }).click();
     await expect(manager.getByText(data.representatives[2], { exact: true })).toBeVisible();
     await expect(manager.getByText(data.representatives[0], { exact: true })).toHaveCount(0);
 
