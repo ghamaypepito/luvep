@@ -84,6 +84,28 @@ class EducationReportPeriodTest extends TestCase
         $this->assertStringContainsString('23:00:00', $this->stage($p, 'School Enrolment')['clients'][0]['date']);
     }
 
+    public function test_education_milestone_cards_and_visa_outcome_lists_match_recorded_clients(): void
+    {
+        $stages = ['New Lead', 'Pre-Screening Done', 'Goal Setting Done', 'Proposal Sent', 'Engagement Sent',
+            'School Enrolment', 'Conditional Offer', 'Unconditional Offer', 'Endorsed to Immigration',
+            'Visa Lodged', 'Approved Visa', 'Declined Visa', 'Started Course', 'Arrived in NZ'];
+        $expected = [];
+        foreach ($stages as $stage) {
+            $expected[$stage] = $this->student([
+                $this->event($stage, '2026-11-03T22:00:00Z'), $this->event($stage, '2026-11-03T23:00:00Z'),
+            ])->id;
+            $this->student([$this->event($stage, '2026-10-28T23:00:00Z')]);
+        }
+        foreach (['?preset=today', '?preset=this_week'] as $preset) {
+            $report = $this->report($preset);
+            foreach ($expected as $stage => $id) {
+                $card = $this->stage($report, $stage);
+                $this->assertSame(1, $card['count'], $stage);
+                $this->assertSame([$id], array_column($card['clients'], 'id'), $stage);
+            }
+        }
+    }
+
     public function test_corrected_intake_default_does_not_create_an_enrolment_in_either_report(): void
     {
         $intake = '2026-11-03T21:30:00Z';

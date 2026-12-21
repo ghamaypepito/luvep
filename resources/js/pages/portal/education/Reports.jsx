@@ -174,7 +174,7 @@ function EducationReportContent({ range = {}, pipeline = [], summary = {}, summa
             {hasTrustedData && (
                 <Section n="01" title="Education">
                     <DepartmentBreakdown departments={departments} range={range} activeKey={departmentKey} setActive={setActiveDepartment}
-                        contacts={personalReport?.contacts} noteActivity={summary.note_activity} />
+                        contacts={personalReport?.contacts} followUpClients={summary.follow_up_clients} />
                 </Section>
             )}
 
@@ -315,7 +315,7 @@ const EDUCATION_CARD_ORDER = [
 const VISA_OUTCOMES = ["Approved Visa", "Declined Visa"];
 const EDUCATION_CARD_LABELS = { "New Lead": "New Leads", "Endorsed to Immigration": "Endorsed for Visa Process" };
 
-function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActive, contacts, noteActivity }) {
+function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActive, contacts, followUpClients }) {
     const keys = Object.keys(DEPT_META).filter((k) => departments[k]);
     const [openStage, setOpenStage] = useState(null);
     const dept = departments[activeKey] || { total: 0, event_count: 0, stages: [] };
@@ -329,8 +329,9 @@ function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActiv
         const clients = contacts?.[key];
         return [stage, { stage, leadStatus: true, count: clients?.length, clients }];
     }));
-    const followUps = noteActivity?.counts?.follow_up?.events;
-    const stages = isEducation ? EDUCATION_CARD_ORDER.map((stage) => contactStages[stage] || getStage(stage)) : studentStages;
+    const followUpStage = { stage: "Followed-up", followUp: true, count: followUpClients?.length, clients: followUpClients };
+    const stages = isEducation ? EDUCATION_CARD_ORDER.map((stage) =>
+        stage === followUpStage.stage ? followUpStage : contactStages[stage] || getStage(stage)) : studentStages;
     const additionalStages = isEducation
         ? studentStages.filter(({ stage }) => !EDUCATION_CARD_ORDER.includes(stage) && !VISA_OUTCOMES.includes(stage))
         : [];
@@ -378,7 +379,8 @@ function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActiv
             </div>
 
             <p className="text-[11px] leading-relaxed text-gray-500">
-                {range.all ? "All shows the current register, including records with missing dates or stages." : `Student cards count distinct students who entered each stage during ${fmtDate(range.from)} – ${fmtDate(range.to)}. A student can appear in multiple stages; the tab total counts each student once. Missing dates are excluded.`}
+                {range.all ? "Student stage cards show the current register, including records with missing dates or stages." : `Student cards count distinct students who entered each stage during ${fmtDate(range.from)} – ${fmtDate(range.to)}. A student can appear in multiple stages; the tab total counts each student once. Missing dates are excluded.`}
+                {isEducation && " Followed-up counts distinct Education clients with a recorded follow-up in the selected period."}
 
             </p>
 
@@ -407,13 +409,7 @@ function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActiv
                                         </div>
                                     </div>;
                                 }
-                                if (isEducation && s.stage === "Followed-up" && followUps != null) {
-                                    return <a key={s.stage} className={cardClass} href="#education-note-activity">
-                                        <span className="block text-right text-3xl font-black tabular-nums">{followUps}</span>
-                                        <p className="mt-2 text-[12.5px] font-bold">Followed-up</p>
-                                    </a>;
-                                }
-                                if (isEducation && ((s.stage === "Arrived in NZ" && !stagesByName.has(s.stage)) || s.stage === "Followed-up" || s.count == null)) {
+                                if (isEducation && ((s.stage === "Arrived in NZ" && !stagesByName.has(s.stage)) || s.count == null)) {
                                     return <div key={s.stage} className={cardClass}>
                                         <span className="block text-right text-3xl text-gray-400">—</span>
                                         <p className="mt-2 text-[12.5px] font-bold">{label}</p>
@@ -424,12 +420,12 @@ function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActiv
                                 const people = s.leadStatus ? "leads" : "students";
                                 return (
                                     <button key={s.stage} type="button" onClick={() => setOpenStage(selected ? null : s.stage)}
-                                        title={s.leadStatus ? "Click to see your recorded contact changes" : range.all ? `Click to see current ${people} at this stage` : `Click to see ${people} with a recorded entry during these dates`}
+                                        title={s.followUp ? "Click to see clients with recorded follow-ups" : s.leadStatus ? "Click to see your recorded contact changes" : range.all ? `Click to see current ${people} at this stage` : `Click to see ${people} with a recorded entry during these dates`}
                                         aria-pressed={selected}
-                                        aria-label={`${label}: ${s.count} ${s.leadStatus ? "leads with recorded contact changes" : range.all ? `current ${people}` : `${people} with recorded entries`}`}
+                                        aria-label={`${label}: ${s.count} ${s.followUp ? "clients with recorded follow-ups" : s.leadStatus ? "leads with recorded contact changes" : range.all ? `current ${people}` : `${people} with recorded entries`}`}
                                         className={`text-left rounded-2xl border shadow-sm p-4 bg-white transition-all ${selected ? `ring-2 ${meta.ring} ring-offset-1 border-transparent` : "border-gray-100 hover:border-gray-300 hover:shadow-md"}`}>
                                         <div className="flex items-center justify-between">
-                                            {range.all && !s.leadStatus && <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${meta.chip}`}>Current</span>}
+                                            {range.all && !s.leadStatus && !s.followUp && <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${meta.chip}`}>Current</span>}
                                             <span className="ml-auto text-3xl font-black tabular-nums leading-none text-gray-900">{s.count}</span>
                                         </div>
                                         <p className="text-[12.5px] font-bold mt-2 text-gray-900">{label}</p>
