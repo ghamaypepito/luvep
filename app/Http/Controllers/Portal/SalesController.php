@@ -626,6 +626,7 @@ class SalesController extends Controller
                 'english_100' => 'With English · 100,000',
                 'offshore' => 'Standard · Offshore',
                 'offshore_zero' => 'Standard · Offshore — Zero fees',
+                'offshore_arp' => 'Standard Offshore ARP',
                 'onshore' => 'Onshore Engagement',
                 default => 'Consultancy Agreement',
             };
@@ -657,7 +658,7 @@ class SalesController extends Controller
     {
         $type = $this->variantToFeeType($checklistKey, $variant);
 
-        return in_array($type, ['consultancy_offshore', 'consultancy_offshore_zero', ...\App\Services\ConsultancyReviewService::ENGLISH_NZD_TYPES], true)
+        return in_array($type, ['consultancy_offshore', 'consultancy_offshore_zero', \App\Services\ArpOffshoreDocuments::AGREEMENT, ...\App\Services\ConsultancyReviewService::ENGLISH_NZD_TYPES], true)
             ? 'NZ$'
             : 'Php';
     }
@@ -1114,6 +1115,8 @@ class SalesController extends Controller
                 'proposals' => $proposals,
                 'agreements' => $agreements,
                 'picker' => $picker,
+                'arpBank' => \App\Services\ArpOffshoreDocuments::BANK,
+                'arpContactReady' => \App\Services\ArpOffshoreDocuments::contact() !== null,
                 // Program catalogue for the Proposal picker in the New modal.
                 'programs' => $programCatalog->map(fn ($p) => [
                     'id' => $p->id,

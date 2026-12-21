@@ -385,7 +385,8 @@ class AgreementGenerator
     public function consultancyOffshore(Lead $lead, array $overrides = []): LeadDocument
     {
         $zero = ! empty($overrides['zero_fees']);
-        $payload = $this->buildOffshorePayload($lead, $overrides);
+        $arp = isset($overrides['arp_contact']);
+        $payload = $arp ? $this->buildArpAgreementPayload($lead, $overrides) : $this->buildOffshorePayload($lead, $overrides);
 
         $pdf = Pdf::loadView('agreements.consultancy-offshore', $payload)
             ->setPaper('a4')
@@ -393,7 +394,8 @@ class AgreementGenerator
         $binary = $pdf->output();
 
         $safeName = $this->safeBaseName($payload['client_name'] ?: 'Client');
-        $filename = $zero ? "CA-{$safeName}-offshore-zero.pdf" : "CA-{$safeName}-offshore.pdf";
+        $variant = $arp ? 'offshore_arp' : ($zero ? 'offshore_zero' : 'offshore');
+        $filename = "CA-{$safeName}-".str_replace('_', '-', $variant).'.pdf';
         $path = "lead-documents/{$lead->id}/".Str::random(12)."-{$filename}";
 
         Storage::disk(self::DISK)->put($path, $binary);
@@ -408,9 +410,60 @@ class AgreementGenerator
             'size' => strlen($binary),
             'status' => LeadDocument::STATUS_SUBMITTED,
             'source' => LeadDocument::SOURCE_GENERATED,
-            'source_variant' => $zero ? 'consultancy:offshore_zero:single' : 'consultancy:offshore:single',
+            'source_variant' => "consultancy:{$variant}:single",
             'uploaded_by' => Auth::id(),
         ]);
+    }
+
+    public function buildArpAgreementPayload(Lead $lead, array $overrides): array
+    {
+        $contact = $overrides['arp_contact'] ?? ArpOffshoreDocuments::contact();
+        return array_replace($this->buildOffshorePayload($lead, $overrides), [
+            'arp' => true,
+            'arp_bank' => ArpOffshoreDocuments::bank($overrides),
+            'package_fee' => $overrides['school_enrolment_fee'] ?? null,
+            'signer_name' => $contact['representative_name'] ?? 'Representative to be confirmed',
+            'signer_mobile' => $contact['representative_phone'] ?? '',
+            'signer_email' => $contact['representative_email'] ?? '',
+            'signer_signature' => null,
+            'arp_contact_missing' => ! $contact,
+        ]);
+    }
+
+    public function buildArpProposalPayload(Lead $lead, array $ids, array $reasons, array $overrides): array
+    {
+        $programs = \App\Models\Program::with('school')->whereIn('id', $ids)->get()->keyBy('id');
+
+        return [
+            'lead' => $lead,
+            'programs' => collect($ids)->map(fn ($id) => $programs->get($id))->filter(),
+            'reasons' => $reasons,
+            'arp' => true,
+            'arp_bank' => ArpOffshoreDocuments::bank($overrides),
+            'arp_contact' => $overrides['arp_contact'] ?? ArpOffshoreDocuments::contact(),
+        ];
+    }
+
+    public function arpProposal(Lead $lead, array $overrides): LeadDocument
+    {
+        $payload = $this->buildArpProposalPayload($lead, $lead->proposed_program_ids ?? [], $lead->proposed_program_reasons ?? [], $overrides);
+        $binary = Pdf::loadView('agreements.proposal-draft', $payload + ['issued' => true])->setPaper('a4')->output();
+        $name = $this->safeBaseName(trim("{$lead->first_name} {$lead->last_name}"));
+        $filename = "Proposal-{$name}-offshore-arp.pdf";
+        $path = "lead-documents/{$lead->id}/".Str::random(12)."-{$filename}";
+        Storage::disk(self::DISK)->put($path, $binary);
+
+        try {
+            return $lead->documents()->create([
+                'checklist_key' => 'agree.proposal', 'original_name' => $filename, 'file_path' => $path,
+                'mime' => 'application/pdf', 'size' => strlen($binary), 'status' => LeadDocument::STATUS_SUBMITTED,
+                'source' => LeadDocument::SOURCE_GENERATED, 'source_variant' => ArpOffshoreDocuments::PROPOSAL,
+                'uploaded_by' => Auth::id(),
+            ]);
+        } catch (\Throwable $exception) {
+            Storage::disk(self::DISK)->delete($path);
+            throw $exception;
+        }
     }
 
     /**

@@ -1,10 +1,15 @@
 import { useState } from "react";
-import { Head, Link, router } from "@inertiajs/react";
+import { Head, Link, router, useForm } from "@inertiajs/react";
 import { confirmDialog } from "../../../components/ui/ConfirmDialog";
 
 export default function Application({ application }) {
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
+    const contact = useForm({
+        representative_name: application.representative_name || "",
+        representative_email: application.representative_email || "",
+        representative_phone: application.representative_phone || "",
+    });
     const decide = async approved => {
         const url = approved ? application.approve_url : application.decline_url;
         if (!url || busy) return;
@@ -26,6 +31,22 @@ export default function Application({ application }) {
                     .filter(([,value]) => value).map(([label,value]) => <div key={label}><dt className="text-xs text-[#53655a]">{label}</dt><dd className="mt-1 break-words text-sm font-semibold">{value}</dd></div>)}
             </dl>
         </section>
+        {application.representative_url && <form className="rounded-2xl border border-[#e1e7dc] bg-white p-6" onSubmit={event => {
+            event.preventDefault();
+            contact.post(application.representative_url, { preserveScroll: true });
+        }}>
+            <h2 className="text-lg font-semibold">Company representative</h2>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {Object.entries({ representative_name: "Representative name", representative_email: "Representative email", representative_phone: "Representative phone" }).map(([key, label]) =>
+                    <label key={key} className="grid gap-1 text-sm">
+                        {label}
+                        <input className="rounded-lg border px-3 py-2" type={key === "representative_email" ? "email" : key === "representative_phone" ? "tel" : "text"}
+                            required={key === "representative_name"} value={contact.data[key]} onChange={event => contact.setData(key, event.target.value)} />
+                        {contact.errors[key] && <span role="alert" className="text-red-700">{contact.errors[key]}</span>}
+                    </label>)}
+            </div>
+            <button className="affiliate-button mt-4" disabled={contact.processing}>Save representative</button>
+        </form>}
         {application.approve_url && <section className="rounded-2xl border border-[#dbe7ca] bg-[#f2f7e8] p-6">
             <h2 className="text-lg font-semibold">Review application</h2>
             <p className="mt-2 text-sm">Approval creates an inactive partner account. Prepare the agreement on the partner profile. Both parties must sign before the account opens.</p>
