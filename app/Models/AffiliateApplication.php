@@ -23,6 +23,12 @@ class AffiliateApplication extends Model
             && ($this->verified_at || ($this->registered_by && $this->verification_deferred_at));
     }
 
+    public function canDelete(): bool
+    {
+        return ! $this->user_id && ! $this->agreement_id && ! $this->activated_at
+            && ! $this->portal_access_requested_at && $this->decision !== 'approved';
+    }
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
