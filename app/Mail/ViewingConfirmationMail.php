@@ -6,7 +6,6 @@ use App\Models\Booking;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
-use Illuminate\Mail\Mailables\Address;
 use Illuminate\Mail\Mailables\Content;
 use Illuminate\Mail\Mailables\Envelope;
 use Illuminate\Queue\SerializesModels;
@@ -25,13 +24,12 @@ class ViewingConfirmationMail extends Mailable implements ShouldQueue
 
     public function envelope(): Envelope
     {
-        $support = config('mail.from.address');
-        $supportName = config('mail.from.name');
+        $sender = AccommodationMailIdentity::address();
         $property = $this->booking->property?->name;
 
         return new Envelope(
-            from: $support ? new Address($support, $supportName ?: null) : null,
-            replyTo: $support ? [new Address($support, $supportName ?: null)] : [],
+            from: $sender,
+            replyTo: [$sender],
             subject: 'Viewing request received'.($property ? ' — '.$property : ''),
         );
     }

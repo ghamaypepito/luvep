@@ -52,7 +52,6 @@ class ExaltEmailController extends Controller
             $message['email'], $message['subject'], $message['body'], $attachments, rawHtml: true,
             accommodation: [
                 'recipient_name' => $message['recipient_name'],
-                'reply_to_email' => 'exaltinfo@luvep.com',
                 'onboarding' => $message['onboarding'],
             ],
         );
