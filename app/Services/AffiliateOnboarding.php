@@ -68,7 +68,7 @@ class AffiliateOnboarding
         abort_unless($reviewer->isAdmin(), 403);
         DB::transaction(function () use ($application, $reviewer, $approve) {
             $application = AffiliateApplication::whereKey($application->id)->lockForUpdate()->firstOrFail();
-            if ($application->archived_at || ! $application->verified_at || ! $application->submitted_at || $application->decision) {
+            if (! $application->canReview()) {
                 throw ValidationException::withMessages(['application' => 'Only a verified application awaiting review can be decided.']);
             }
             if ($approve) {
@@ -86,7 +86,9 @@ class AffiliateOnboarding
             }
             $application->update(['decision' => $approve ? 'approved' : 'declined', 'reviewed_at' => now(), 'reviewed_by' => $reviewer->id]);
             ActivityLog::record('affiliate.application.'.$application->decision, ['entity_type' => AffiliateApplication::class, 'entity_id' => $application->id]);
-            $this->sendStatus($application);
+            if ($application->verified_at) {
+                $this->sendStatus($application);
+            }
         });
     }
 

@@ -11,6 +11,7 @@ import PdfViewerModal from "@/components/PdfViewerModal";
 import Pagination from "@/components/ui/Pagination";
 import AccountActions from "@/components/affiliate/AccountActions";
 import ReferralLinkCard from "@/components/affiliate/ReferralLinkCard";
+import CompanyManagement from "@/components/affiliate/CompanyManagement";
 
 export default function AgentShow({
     agent = {},
@@ -25,6 +26,7 @@ export default function AgentShow({
     previewBase = "",
     commission = null,
     statusCounts = [],
+    companyManagement = null,
 }) {
     const [modalOpen, setModalOpen] = useState(false);
     const [signOpen, setSignOpen] = useState(false);
@@ -54,6 +56,7 @@ export default function AgentShow({
 
     return (
         <div className="space-y-6 max-w-[1400px] mx-auto pb-12">
+            {companyManagement && <CompanyManagement data={companyManagement} />}
             <Head title={`${agent.name} — Affiliate Partner`} />
 
             <Link href="/admin/agents" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-800">

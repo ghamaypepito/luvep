@@ -33,7 +33,10 @@ export default function Applications({ applications, search = "", archived = fal
         <header className="flex flex-wrap items-end justify-between gap-4">
             <div><h1 className="text-3xl font-semibold">Affiliate applications</h1>
                 <p className="mt-2 text-sm text-[#53655a]">Find new registrations here. Verify and submit the application before review. Approved applicants appear in Affiliate Overview.</p></div>
-            <a href="/affiliate/apply" target="_blank" rel="noreferrer" className="affiliate-button">Open application form</a>
+            <div className="flex flex-wrap gap-2">
+                <a href="/affiliate/apply" target="_blank" rel="noreferrer" className="affiliate-button">Open application form</a>
+                <Link href="/admin/agents/applications/register" className="affiliate-button affiliate-button-primary">Register partner</Link>
+            </div>
         </header>
         <nav aria-label="Application status" className="flex flex-wrap gap-2">
             <Link className={`affiliate-button ${!archived ? "affiliate-button-primary" : ""}`} aria-current={!archived ? "page" : undefined}
