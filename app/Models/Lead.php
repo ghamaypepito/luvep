@@ -53,7 +53,7 @@ class Lead extends Model
     ];
 
     /** Default stage a newly-converted education student starts on. */
-    public const EDUCATION_STAGE_DEFAULT = 'School Enrolment';
+    public const EDUCATION_STAGE_DEFAULT = 'New Lead';
 
     /**
      * Subset of EDUCATION_STAGES that hand the lead off to the Immigration
@@ -253,7 +253,7 @@ class Lead extends Model
         return $status === 'approved' || $status === null;
     }
 
-    public function pushStageHistory(string $department, ?string $stage, ?string $assignee = null, bool $pathwayIntake = false): void
+    public function pushStageHistory(string $department, ?string $stage, ?string $assignee = null, bool $pathwayIntake = false, bool $selectedAtIntake = false): void
     {
         $history = $this->stage_history ?? [];
         $user = auth()->user();
@@ -265,7 +265,7 @@ class Lead extends Model
             'at' => now()->toIso8601String(),
             'by_id' => $user?->id,
             'by_name' => $user?->name,
-        ] + ($pathwayIntake ? ['pathway_intake' => true] : []);
+        ] + ($pathwayIntake ? ['pathway_intake' => true] : []) + ($selectedAtIntake ? ['selected_at_intake' => true] : []);
 
         $this->stage_history = $history;
     }
