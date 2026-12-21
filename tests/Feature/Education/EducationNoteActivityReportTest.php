@@ -3,6 +3,7 @@
 namespace Tests\Feature\Education;
 
 use App\Models\EducationNoteActivity;
+use App\Models\EducationReportActivity;
 use App\Models\Lead;
 use App\Models\LeadNote;
 use App\Models\User;
@@ -10,6 +11,7 @@ use App\Services\Reports\EducationNoteActivityReport;
 use Carbon\Carbon;
 use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class EducationNoteActivityReportTest extends TestCase
@@ -93,6 +95,41 @@ class EducationNoteActivityReportTest extends TestCase
         $this->assertSame(0, $this->report()['total']);
         $this->postNote($lead, [], '/admin'); // Older Education clients use the shared endpoint.
         $this->assertSame(1, $this->report()['total']);
+    }
+
+    public function test_department_follow_up_counts_distinct_linked_clients_during_the_selected_nz_period(): void
+    {
+        $emma = User::factory()->create(['role' => 'education']);
+        $viewer = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($emma);
+        $both = $this->client();
+        $manualOnly = $this->client();
+        $lastWeek = $this->client();
+        $plainUpdate = $this->client();
+        $this->postNote($both, ['education_report_activity' => 'follow_up']);
+        $this->postNote($both, ['education_report_activity' => 'follow_up']);
+        $this->postNote($plainUpdate, ['body' => 'Followed up in unclassified text']);
+        foreach ([
+            [$both->id, '2026-11-09'], [$manualOnly->id, '2026-11-10'], [$lastWeek->id, '2026-11-08'],
+            [null, '2026-11-12'], [$plainUpdate->id, '2026-11-13'],
+        ] as [$id, $date]) {
+            EducationReportActivity::create([
+                'lead_id' => $id, 'client_name' => $id ? null : 'Private unlinked client', 'details' => 'Private details',
+                'user_id' => $emma->id, 'kind' => 'follow_up', 'occurred_on' => $date, 'submission_key' => (string) Str::uuid(),
+            ]);
+        }
+
+        $this->actingAs($viewer);
+        $weekly = $this->get('/portal/education/reports?preset=this_week')->assertOk();
+        $rows = $weekly->inertiaProps('summary.follow_up_clients');
+        $this->assertSame([$both->id, $manualOnly->id], array_column($rows, 'id'));
+        $this->assertArrayNotHasKey('details', $rows[0]);
+        $this->assertArrayNotHasKey('author', $rows[0]);
+        $this->assertSame(0, $weekly->inertiaProps('summary.note_activity.total'));
+        $this->assertSame([$both->id], array_column($this->get('/portal/education/reports?preset=today')
+            ->inertiaProps('summary.follow_up_clients'), 'id'));
+        $this->assertSame([$lastWeek->id], array_column($this->get('/portal/education/reports?preset=last_week')
+            ->inertiaProps('summary.follow_up_clients'), 'id'));
     }
 
     public function test_edit_pin_and_report_refresh_do_not_create_more_posting_events_and_deletion_preserves_the_event(): void

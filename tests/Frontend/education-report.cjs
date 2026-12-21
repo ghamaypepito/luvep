@@ -69,7 +69,8 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
         } },
         summary: { note_activity: { total: 5, clients: 3, counts: {
             follow_up: { label: 'Follow-ups', events: 5, clients: 3 },
-        }, entries: { data: [], last_page: 1 } } },
+        }, entries: { data: [], last_page: 1 } },
+        follow_up_clients: [{ id: 31, name: 'Follow-up client A' }, { id: 32, name: 'Follow-up client B' }] },
         register: { ...props.register,
             'Contact Attempted': [{ id: 12, name: 'Attempted lead', date: null }],
             'Contacted for Booking': [{ id: 13, name: 'Reached lead', date: null }],
@@ -153,8 +154,10 @@ const props = { range: { preset: 'this_month', from: '2026-11-01', to: '2026-11-
     await click(additionalStages.querySelector('summary'));
     await click(additionalStages.querySelector('button'));
     assert.match(document.body.textContent, /Education student/, 'Supplemental stage drilldowns retain their clients');
-    assert.equal(cards.children[3].getAttribute('href'), '#education-note-activity');
-    assert.match(cards.children[3].textContent, /5Followed-up/);
+    assert.match(cards.children[3].textContent, /2Followed-up/);
+    await click(cards.children[3]);
+    assert.match(document.body.textContent, /Follow-up client A/);
+    assert.match(document.body.textContent, /Follow-up client B/);
     assert.match(cards.children[14].textContent, /No report data available/);
     await click(cards.children[1]);
     assert.match(document.body.textContent, /My contact/);
