@@ -144,6 +144,7 @@ class AgentModuleController extends Controller
                 'defaults' => $service->defaultFields($agent),
             ],
             'previewBase' => "/admin/agents/{$agent->id}/agreement/preview",
+            'companyManagement' => $request->user()->can('administer-accounts') ? AffiliateApplicationController::companyManagement($application, $agent) : null,
         ]);
     }
 

@@ -4,10 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\AffiliateApplication;
 use App\Models\AgentAgreement;
+use App\Models\User;
 use App\Services\AffiliateOnboarding;
 use App\Services\AgentAgreementService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class AffiliateApplicationController extends Controller
@@ -70,7 +72,17 @@ class AffiliateApplicationController extends Controller
 
     public function verify(Request $request, AffiliateApplication $application)
     {
-        AffiliateApplication::whereKey($application->id)->whereNull('archived_at')->whereNull('verified_at')->update(['verified_at' => now()]);
+        DB::transaction(function () use ($application) {
+            $partner = $application->user_id ? User::query()->lockForUpdate()->find($application->user_id) : null;
+            $locked = AffiliateApplication::query()->lockForUpdate()->findOrFail($application->id);
+            // Refuse a previously opened link if staff changed the address while it was open.
+            abort_unless($locked->uuid === $application->uuid && ! $locked->archived_at
+                && $locked->user_id === $partner?->id && (! $partner || ($partner->role === User::ROLE_AGENT && $partner->email === $locked->email)), 404);
+            if (! $locked->verified_at) {
+                $locked->update(['verified_at' => now()]);
+                $partner?->forceFill(['email_verified_at' => $locked->verified_at])->save();
+            }
+        });
 
         return redirect()->to($application->signedUrl('status', null, $this->expiry($request)));
     }

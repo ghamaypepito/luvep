@@ -36,6 +36,8 @@ class User extends Authenticatable
 
     public const ROLE_EMPLOYER = 'employer';
 
+    public const ROLE_AGENT = 'agent';
+
     /** A previously-active Lead account whose portal access was revoked. The
      *  User row is kept (history/linked records) but can no longer log in. */
     public const ROLE_REVOKED_LEAD = 'revoked_lead';
@@ -118,6 +120,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'is_active' => 'boolean',
+            'affiliate_company_representative' => 'boolean',
             'school_agreement_access' => 'boolean',
             'iaa_licence_expiry' => 'date',
             'iaa_licence_verified_at' => 'date',
@@ -483,6 +486,9 @@ class User extends Authenticatable
      */
     public function canAccessPortal(string $portal): bool
     {
+        if ($this->affiliate_company_representative) {
+            return $portal === self::ROLE_SUB_AGENT && $this->companyRepresentativePortalAvailable();
+        }
         // Super-admin-only surfaces must NOT let plain admins through —
         // resolve this gate by exact-role check before the broader
         // admin-pass below.
@@ -610,6 +616,14 @@ class User extends Authenticatable
     public function parentAgent()
     {
         return $this->belongsTo(User::class, 'parent_agent_id');
+    }
+
+    public function companyRepresentativePortalAvailable(): bool
+    {
+        return $this->role === self::ROLE_SUB_AGENT && $this->is_active && $this->email_verified_at
+            && $this->parentAgent()->where('role', self::ROLE_AGENT)->where('is_active', true)
+                ->whereHas('affiliateApplication', fn ($query) => $query->where('applicant_type', 'company')
+                    ->where('decision', 'approved')->whereNull('archived_at'))->exists();
     }
 
     /**

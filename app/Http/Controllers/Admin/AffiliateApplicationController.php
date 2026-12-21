@@ -3,9 +3,15 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\AffiliateApplication;
+use App\Models\User;
 use App\Services\AffiliateOnboarding;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 class AffiliateApplicationController extends Controller
 {
@@ -24,7 +30,7 @@ class AffiliateApplicationController extends Controller
                     fn ($query) => $query->whereNull('archived_at')->whereDoesntHave('user', $archivedPartner))
                 ->when($search !== '', fn ($query) => $query->where(fn ($match) => $match
                     ->where('email', 'like', '%'.$search.'%')->orWhere('name', 'like', '%'.$search.'%')))
-                ->orderByRaw('CASE WHEN verified_at IS NOT NULL AND submitted_at IS NOT NULL AND decision IS NULL THEN 0 ELSE 1 END')
+                ->orderByRaw('CASE WHEN (verified_at IS NOT NULL OR (registered_by IS NOT NULL AND verification_deferred_at IS NOT NULL)) AND submitted_at IS NOT NULL AND decision IS NULL THEN 0 ELSE 1 END')
                 ->latest('id')->paginate(25)->withQueryString()->through(function (AffiliateApplication $application) use ($onboarding) {
                     $partner = $application->user;
                     $state = $partner?->role === 'agent' ? $onboarding->accountState($partner, $application) : null;
@@ -43,9 +49,69 @@ class AffiliateApplicationController extends Controller
         ]);
     }
 
+    public function create()
+    {
+        return inertia('admin/agents/RegisterApplication');
+    }
+
+    public function store(Request $request, AffiliateOnboarding $onboarding)
+    {
+        $data = $request->validate([
+            'applicant_type' => 'required|in:individual,company', 'name' => 'required|string|max:255',
+            'email' => 'required|email|max:255', 'phone' => 'required|string|max:60', 'location' => 'required|string|max:255',
+            'company' => 'nullable|string|max:255', 'verification' => 'required|in:send,defer',
+        ]);
+        $data['email'] = mb_strtolower(trim($data['email']));
+        if ($data['applicant_type'] === 'company') {
+            $data['company'] = $data['name'];
+        }
+        $duplicate = fn () => ValidationException::withMessages(['email' => 'An application or account already uses this email. Review the existing record first.']);
+        if (User::withTrashed()->whereRaw('LOWER(TRIM(email)) = ?', [$data['email']])->exists()
+            || AffiliateApplication::whereRaw('LOWER(TRIM(email)) = ?', [$data['email']])->exists()) {
+            throw $duplicate();
+        }
+        try {
+            $application = DB::transaction(function () use ($data, $request) {
+                $application = new AffiliateApplication(\Illuminate\Support\Arr::except($data, 'verification')
+                    + ['uuid' => (string) Str::uuid(), 'submitted_at' => now()]);
+                $application->forceFill([
+                    'registered_by' => $request->user()->id,
+                    'verification_deferred_at' => $data['verification'] === 'defer' ? now() : null,
+                ])->save();
+                ActivityLog::record('affiliate.application.staff_registered', [
+                    'entity_type' => AffiliateApplication::class, 'entity_id' => $application->id,
+                    'properties' => ['verification' => $data['verification']],
+                ]);
+
+                return $application;
+            });
+        } catch (UniqueConstraintViolationException) {
+            throw $duplicate();
+        }
+        $verifyNow = $data['verification'] === 'send';
+        if ($verifyNow) {
+            $onboarding->sendStatus($application);
+        }
+
+        return to_route('admin.agents.applications.show', $application)->with('success', $verifyNow
+            ? 'Registration saved. Verification email requested.' : 'Registration saved. Email verification deferred.');
+    }
+
+    public function sendVerification(AffiliateApplication $application, AffiliateOnboarding $onboarding)
+    {
+        abort_if($application->archived_at || $application->verified_at || $application->decision === 'declined'
+            || $application->user()->onlyTrashed()->exists(), 422);
+        $onboarding->sendStatus($application);
+        ActivityLog::record('affiliate.application.verification_requested', [
+            'entity_type' => AffiliateApplication::class, 'entity_id' => $application->id,
+        ]);
+
+        return back()->with('success', 'Verification email requested.');
+    }
+
     public function show(AffiliateApplication $application, AffiliateOnboarding $onboarding)
     {
-        $reviewable = ! $application->archived_at && $application->verified_at && $application->submitted_at && ! $application->decision;
+        $reviewable = $application->canReview();
         $partner = $application->user()->withTrashed()->first();
         $state = $partner?->role === 'agent' ? $onboarding->accountState($partner, $application) : null;
 
@@ -56,10 +122,41 @@ class AffiliateApplicationController extends Controller
                 'agreement_version' => $application->agreement?->version,
                 'approve_url' => $reviewable ? route('admin.agents.applications.approve', $application) : null,
                 'decline_url' => $reviewable ? route('admin.agents.applications.decline', $application) : null,
+                'verification_url' => ! $application->archived_at && ! $application->verified_at && ! $partner?->trashed() && $application->decision !== 'declined'
+                    ? route('admin.agents.applications.send-verification', $application) : null,
+                'verification_deferred' => $application->verification_deferred_at !== null,
                 'representative_url' => $application->applicant_type === 'company' && ! $application->archived_at && ! $partner?->trashed()
                     ? route('admin.agents.applications.representative', $application) : null,
             ],
+            'companyManagement' => self::companyManagement($application, $partner),
         ]);
+    }
+
+    public static function companyManagement(?AffiliateApplication $application, ?User $partner): ?array
+    {
+        if ($application?->applicant_type !== 'company' || $application->archived_at || $partner?->trashed()) {
+            return null;
+        }
+        $reference = ['application' => $application->id];
+        $representatives = $partner ? User::query()->where('parent_agent_id', $partner->id)
+            ->where('role', User::ROLE_SUB_AGENT)->where('affiliate_company_representative', true)->orderBy('name')->get() : collect();
+
+        return [
+            'application' => $application->only(['name', 'email', 'phone', 'location']),
+            'update_url' => route('admin.agents.company.update', $reference),
+            'representative_url' => $partner ? route('admin.agents.company.representatives.store', $reference) : null,
+            'can_invite' => (bool) $partner?->is_active,
+            'representatives' => $representatives->map(function (User $user) use ($reference) {
+                $params = $reference + ['representative' => $user->id];
+
+                return $user->only(['id', 'name', 'email']) + [
+                    'status' => ! $user->is_active ? 'Invitation needed' : ($user->email_verified_at ? 'Access granted' : 'Invited'),
+                    'update_url' => route('admin.agents.company.representatives.update', $params),
+                    'invite_url' => route('admin.agents.company.representatives.invite', $params),
+                    'remove_url' => route('admin.agents.company.representatives.remove', $params),
+                ];
+            }),
+        ];
     }
 
     public function representative(Request $request, AffiliateApplication $application)
