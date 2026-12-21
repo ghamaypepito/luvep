@@ -69,15 +69,16 @@ export default function SystemTickets({ tickets = { data: [], links: [] }, filte
                 <a href="/admin/system-tickets/documentation" className="text-blue-700">Documentation</a>
             </nav>
             <div className="flex flex-wrap items-center gap-3">
-                <div className="flex gap-1.5 flex-wrap" role="group" aria-label="Ticket status">
+                <div className="flex gap-1 flex-wrap" role="group" aria-label="Ticket status">
                     {!archived && statusTabs.map((s) => (
                         <button key={s} aria-pressed={(filters.status || "open") === s} onClick={() => setFilter({ status: s })}
-                            className={`px-3 py-1.5 rounded-lg text-sm font-medium ${(filters.status || "open") === s ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-100"}`}>
-                            {s === "all" ? "All" : STATUS_META[s]?.label ?? titleCase(s)}
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap px-2 py-1.5 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-100">
+                            {s === "all" ? "All" : STATUS_META[s]?.label ?? titleCase(s)}{" "}
+                            <span className="tw-status-count">{counts[s] ?? 0}</span>
                         </button>
                     ))}
                 </div>
-                <form onSubmit={(e) => { e.preventDefault(); setFilter({ search }); }} className="relative flex-1 min-w-[200px] max-w-xs ml-auto">
+                <form onSubmit={(e) => { e.preventDefault(); setFilter({ search }); }} className={`relative flex-1 min-w-[156px] ml-auto ${archived ? "max-w-xs" : ""}`}>
                     <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
                     <input value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search tickets" placeholder="Search tickets…" maxLength={500} className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 text-sm outline-none focus:ring-2 focus:ring-gray-300" />
                 </form>

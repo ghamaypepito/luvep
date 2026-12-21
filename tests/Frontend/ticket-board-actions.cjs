@@ -19,10 +19,11 @@ loaded.require = name => name === '@inertiajs/react' ? inertia : module.require(
 const Component = loaded.exports.default;
 const root = createRoot(document.getElementById('root'));
 const statuses = ['open', 'in_review', 'planned', 'in_progress', 'done', 'declined'];
+const counts = { open: 3, in_review: 12, planned: 0, in_progress: 1, done: 145, declined: 2, all: 18 };
 const complete = { issue_summary: 'Issue', root_cause: 'Cause', resolution: 'Fix', verification: 'Verified', documentation_summary: 'Guide' };
 const ticket = { id: 42, ticket_ref: 'TKT-42', title: 'Synthetic board request', description: 'Synthetic details', category: 'bug', status: 'open', archived_at: null, can_edit_request: false, resolution_report: complete, assigned_to: 7, assignee: 'Owner' };
 let generation = 0;
-const render = async (record = ticket, filters = { status: 'open', tab: 'active', department: 'education' }, manage = true) => act(async () => root.render(React.createElement(Component, { key: ++generation, tickets: { data: [record], links: [] }, meta: { statuses }, filters, can_manage: manage })));
+const render = async (record = ticket, filters = { status: 'open', tab: 'active', department: 'education' }, manage = true) => act(async () => root.render(React.createElement(Component, { key: ++generation, tickets: { data: [record], links: [] }, meta: { statuses }, counts, filters, can_manage: manage })));
 const button = text => [...document.querySelectorAll('button')].find(node => node.textContent.trim() === text);
 const click = async node => { assert.ok(node, 'Requested button exists'); await act(async () => node.dispatchEvent(new MouseEvent('click', { bubbles: true }))); };
 const key = async (node, value) => act(async () => node.dispatchEvent(new KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true })));
@@ -33,9 +34,9 @@ const confirm = () => document.querySelector('dialog');
 (async () => {
     // Catches incorrect tab order/default/query parameters and stale drawers after changing views.
     await render();
-    assert.deepEqual([...document.querySelectorAll('[aria-label="Ticket status"] button')].map(n => n.textContent), ['Open', 'In review', 'Planned', 'In progress', 'Done', 'Declined', 'All']);
+    assert.deepEqual([...document.querySelectorAll('[aria-label="Ticket status"] button')].map(n => n.textContent), ['Open 3', 'In review 12', 'Planned 0', 'In progress 1', 'Done 145', 'Declined 2', 'All 18']);
     await click(button('Synthetic board request')); assert.ok(document.querySelector('[role=dialog]'));
-    await click(button('In review')); assert.equal(document.querySelector('[role=dialog]'), null);
+    await click(button('In review 12')); assert.equal(document.querySelector('[role=dialog]'), null);
     assert.deepEqual(gets.at(-1)[1], { tab: 'active', status: 'in_review', department: 'education' });
     await click(button('Archive')); assert.deepEqual(gets.at(-1)[1], { tab: 'archived', status: 'all', department: 'education' });
     // Catches clipping inside the table, pointer bubbling into the drawer and inaccessible keyboard navigation.
