@@ -68,7 +68,7 @@ class AuthController extends Controller
 
         if (Auth::attempt(['email' => $credentials['email'], 'password' => $credentials['password']], $remember)) {
             // Deactivated accounts have a valid password but no access.
-            if (! Auth::user()->is_active) {
+            if (! Auth::user()->is_active || (Auth::user()->affiliate_company_representative && ! Auth::user()->companyRepresentativePortalAvailable())) {
                 Auth::logout();
 
                 return back()->withErrors(['email' => 'This account has been deactivated. Please contact an administrator.'])->onlyInput('email');
@@ -202,6 +202,21 @@ class AuthController extends Controller
         $status = Password::reset(
             $request->only('email', 'password', 'password_confirmation', 'token'),
             function ($user, $password) {
+                if ($user->affiliate_company_representative) {
+                    \Illuminate\Support\Facades\DB::transaction(function () use ($user, $password) {
+                        $recipient = \App\Models\User::query()->lockForUpdate()->findOrFail($user->id);
+                        if (! $recipient->affiliate_company_representative || ! $recipient->is_active || $recipient->email !== $user->email) {
+                            throw \Illuminate\Validation\ValidationException::withMessages(['email' => 'This invitation is no longer active. Contact your affiliate administrator.']);
+                        }
+                        $recipient->forceFill([
+                            'password' => $password, 'remember_token' => Str::random(60),
+                            'email_verified_at' => $recipient->email_verified_at ?? now(),
+                        ])->save();
+                        event(new PasswordReset($recipient));
+                    });
+
+                    return;
+                }
                 $user->forceFill([
                     'password' => Hash::make($password),
                     'remember_token' => Str::random(60),

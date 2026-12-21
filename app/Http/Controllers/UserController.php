@@ -149,6 +149,8 @@ class UserController extends Controller
     public function update(Request $request, $id)
     {
         $user = User::findOrFail($id);
+        abort_if($user->affiliate_company_representative, 422,
+            'Edit this account from the Affiliate Partner profile.');
 
         $contactRule = $request->input('role') === 'agent' ? 'required' : 'nullable';
 
@@ -248,6 +250,7 @@ class UserController extends Controller
 
         return DB::transaction(function () use ($id, $request, $action, $expected) {
             $user = User::withTrashed()->lockForUpdate()->findOrFail($id);
+            abort_if($user->affiliate_company_representative, 422, 'Manage this representative from the Affiliate Partner profile.');
             if ($user->is($request->user())) {
                 return back()->withErrors(['user' => 'You cannot change the state of your own account.']);
             }

@@ -14,7 +14,14 @@ class AffiliateApplication extends Model
     protected $attributes = ['applicant_type' => 'individual'];
 
     protected $casts = ['consented_at' => 'datetime', 'verified_at' => 'datetime', 'submitted_at' => 'datetime', 'draft_version' => 'integer', 'reviewed_at' => 'datetime', 'activated_at' => 'datetime',
-        'agreement_signed_at' => 'datetime', 'portal_access_requested_at' => 'datetime', 'portal_access_sent_at' => 'datetime', 'archived_at' => 'datetime'];
+        'agreement_signed_at' => 'datetime', 'portal_access_requested_at' => 'datetime', 'portal_access_sent_at' => 'datetime', 'archived_at' => 'datetime',
+        'verification_deferred_at' => 'datetime'];
+
+    public function canReview(): bool
+    {
+        return ! $this->archived_at && $this->submitted_at && ! $this->decision
+            && ($this->verified_at || ($this->registered_by && $this->verification_deferred_at));
+    }
 
     public function user(): BelongsTo
     {
@@ -59,6 +66,7 @@ class AffiliateApplication extends Model
             $this->agreement_signed_at !== null => 'Awaiting portal approval',
             $this->decision === 'approved' => 'Awaiting signatures',
             $this->decision === 'declined' => 'Declined',
+            $this->registered_by && $this->verification_deferred_at && ! $this->verified_at => 'Verification deferred · awaiting review',
             $this->verified_at !== null && $this->submitted_at === null => 'Draft',
             $this->verified_at !== null => 'Awaiting review',
             default => 'Awaiting email verification',

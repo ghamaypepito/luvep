@@ -688,12 +688,23 @@ Route::middleware(['auth'])->group(function () {
             ->name('admin.agents.agreements');
         Route::controller(\App\Http\Controllers\Admin\AffiliateApplicationController::class)->prefix('/admin/agents/applications')->name('admin.agents.applications.')->group(function () {
             Route::get('/', 'index')->name('index');
+            Route::get('/register', 'create')->name('register');
+            Route::post('/register', 'store')->name('store');
             Route::get('/{application}', 'show')->name('show');
+            Route::post('/{application}/send-verification', 'sendVerification')->middleware('throttle:10,1')->name('send-verification');
             Route::post('/{application}/approve', 'approve')->name('approve');
             Route::post('/{application}/decline', 'decline')->name('decline');
             Route::post('/{application}/archive', 'archive')->name('archive');
             Route::post('/{application}/representative', 'representative')->name('representative');
         });
+        Route::controller(\App\Http\Controllers\Admin\AffiliateCompanyController::class)
+            ->middleware('can:administer-accounts')->prefix('/admin/agents/applications/{application}/company')->name('admin.agents.company.')->group(function () {
+                Route::patch('/', 'update')->name('update');
+                Route::post('/representatives', 'storeRepresentative')->name('representatives.store');
+                Route::patch('/representatives/{representative}', 'updateRepresentative')->whereNumber('representative')->name('representatives.update');
+                Route::post('/representatives/{representative}/invite', 'inviteRepresentative')->whereNumber('representative')->middleware('throttle:10,1')->name('representatives.invite');
+                Route::delete('/representatives/{representative}', 'removeRepresentative')->whereNumber('representative')->name('representatives.remove');
+            });
         Route::post('/admin/agents/{agent}/lifecycle', [\App\Http\Controllers\Admin\AgentModuleController::class, 'lifecycle'])
             ->withTrashed()->name('admin.agents.lifecycle');
         Route::post('/admin/agents/{agent}/agreement/send', [\App\Http\Controllers\Admin\AgentModuleController::class, 'sendAgreement'])
