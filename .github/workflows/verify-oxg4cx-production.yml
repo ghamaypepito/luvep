@@ -1,0 +1,31 @@
+name: Reconcile Education status totals in production
+on:
+  push:
+    branches: [codex/verify-oxg4cx-education-totals]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Wait for production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 50787222626 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Compare status counts with recorded history
+        env:
+          QA_HOST: ${{ secrets.VPS_HOST }}
+          QA_USER: ${{ secrets.VPS_USER }}
+          QA_RELEASE: c047ae77b50af9c15d2718f206f39ad6ddf88933
+        run: |
+          for attempt in 1 2 3; do
+            ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$QA_USER@$QA_HOST" \
+              "cd /var/www/epathways-production && QA_RELEASE=$QA_RELEASE php" < .github/staging-tests/oxg4cx-production.php && exit 0
+          done
+          exit 1
