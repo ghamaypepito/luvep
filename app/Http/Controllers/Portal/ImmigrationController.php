@@ -17,6 +17,7 @@ use App\Services\Reports\ImmigrationLeadFollowUps;
 use App\Services\Reports\ImmigrationVisaStatistics;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Immigration\VisaProgressService;
+use App\Services\PaymentProofService;
 use App\Services\Reports\ReportWeek;
 use App\Support\CaseRecordAccess;
 use App\Support\SmcIntakeDocuments;
@@ -28,6 +29,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Inertia\Inertia;
 
 class ImmigrationController extends Controller
 {
@@ -1255,7 +1257,10 @@ class ImmigrationController extends Controller
 
             // Proof-of-payment uploads clients submitted from the engagement
             // page — staff verify (approve/reject) them here.
-            $proofs = LeadDocument::with(['lead:id,first_name,last_name,lead_id', 'lead.faceImage', 'reviewer:id,name', 'proofReview.invoice.invoicePayments', 'proofReview.payment'])
+            $proofService = app(PaymentProofService::class);
+            $staff = auth()->user();
+            $proofs = LeadDocument::with(['lead:id,first_name,last_name,lead_id', 'lead.faceImage', 'reviewer:id,name',
+                'proofReview.invoice.invoicePayments', 'proofReview.invoice.receivable.payments', 'proofReview.payment', 'proofReview.ledgerPayment'])
                 ->where('source_variant', 'proof_of_payment')
                 ->orderByDesc('created_at')
                 ->orderByDesc('id')->get()
@@ -1269,13 +1274,14 @@ class ImmigrationController extends Controller
                     'size' => $d->size,
                     'status' => $d->status,
                     'note' => $d->note,
-                    'proof_review' => app(\App\Services\PaymentProofService::class)->metadata($d),
+                    'proof_review' => $proofService->metadata($d),
                     'reviewed_by' => $d->reviewer?->name,
                     'reviewed_at' => $d->reviewed_at?->toIso8601String(),
                     'uploaded_at' => optional($d->created_at)?->toIso8601String(),
                     'view_url' => route('admin.documents.download', $d->id).'?inline=1',
                     'download_url' => route('admin.documents.download', $d->id),
                     'status_url' => "/admin/leads/{$d->lead_id}/documents/{$d->id}/status",
+                    'delete_url' => $proofService->canDeleteProof($staff, $d) ? route('clients.payment-proofs.destroy', ['lead' => $d->lead_id, 'document' => $d->id], false) : null,
                 ])
                 ->values();
 
@@ -1284,6 +1290,7 @@ class ImmigrationController extends Controller
                 'generated' => $generated,
                 'suggestions' => $suggestions,
                 'proofs' => $proofs,
+                'paymentSummary' => Inertia::optional(fn () => $proofService->casePaymentSummary()),
                 'drafts' => $drafts,
                 'financeWorkspace' => $page === 'portal/finance/Invoice',
                 'canDeleteInvoiceDrafts' => $page === 'portal/finance/Invoice'

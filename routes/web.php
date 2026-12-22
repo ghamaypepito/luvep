@@ -573,6 +573,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/creative-requests/{creative}/attachments/{index}', [\App\Http\Controllers\CreativeRequestController::class, 'attachment'])->whereNumber(['creative', 'index']);
 
     Route::get('/clients/{lead}/payment-proofs/{document}/review-options', [\App\Http\Controllers\PaymentProofController::class, 'options'])->whereNumber(['lead', 'document']);
+    Route::delete('/clients/{lead}/payment-proofs/{document}', [\App\Http\Controllers\PaymentProofController::class, 'destroy'])
+        ->whereNumber(['lead', 'document'])->name('clients.payment-proofs.destroy');
 
     // Shared client handoff: role and record access are enforced by the controller.
     Route::get('/clients/{lead}/pathways', [\App\Http\Controllers\ClientPathwayController::class, 'index'])->whereNumber('lead');

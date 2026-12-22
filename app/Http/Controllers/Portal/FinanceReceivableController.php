@@ -341,6 +341,8 @@ class FinanceReceivableController extends Controller
                 ->whereRaw('LOWER(TRIM(reference)) = ?', [mb_strtolower(trim($payment->reference))])->exists();
         abort_if($matchedCaseReceipt || preg_match('/\(CFP-\d+\)$/D', (string) $payment->reference),
             422, 'Manage this payment from its original case receipt.');
+        abort_if(\App\Models\PaymentProofReview::where('ledger_payment_id', $payment->id)->exists(),
+            422, 'This receipt has confirmed payment evidence and is retained for reconciliation.');
         $payment->delete();
 
         $receivable->refresh();
