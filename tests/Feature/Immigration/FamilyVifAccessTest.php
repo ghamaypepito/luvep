@@ -34,8 +34,8 @@ class FamilyVifAccessTest extends TestCase
         $ids = $family->skip(1)->pluck('id')->all();
 
         if ($size === 2) {
-            $this->actingAs($staff)->post($grant.'/generate-credentials', ['family_case_ids' => $ids])
-                ->assertRedirect()->assertSessionHasNoErrors();
+            $this->actingAs($staff)->postJson($grant.'/generate-credentials', ['family_case_ids' => $ids])
+                ->assertOk()->assertJsonStructure(['credentials' => ['email', 'password']]);
             $client = $primary->portalUser()->sole();
         } else {
             $primary->update(['portal_invitation_status' => 'accepted']);
@@ -182,10 +182,10 @@ class FamilyVifAccessTest extends TestCase
 
         Password::createToken($old);
         DB::table('sessions')->insert(['id' => 'old-family-session', 'user_id' => $old->id, 'payload' => '', 'last_activity' => now()->timestamp]);
-        $this->post($endpoint.'/generate-credentials', $data)->assertRedirect()->assertSessionHasNoErrors();
+        $issued = $this->postJson($endpoint.'/generate-credentials', $data)->assertOk();
         $new = $target->portalUser()->sole();
         $this->assertSame($target->email, $new->email);
-        $this->assertTrue(Hash::check(session('generated_credentials.password'), $new->password));
+        $this->assertTrue(Hash::check($issued->json('credentials.password'), $new->password));
         $this->assertSame($new->id, $member->fresh()->family_assessment_user_id);
         $this->assertSame('revoked', $former->fresh()->portal_invitation_status);
         $this->assertSame($old->id, $former->portalUser()->sole()->id);

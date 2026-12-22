@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { Head, Link, router, usePage } from "@inertiajs/react";
 import { toast } from "sonner";
 import axios from "axios";
+import PortalLoginDetailsDialog from "@/components/PortalLoginDetailsDialog";
 import {
     Search, UserCheck, UserX, Mail, Clock, Copy, Check, ExternalLink,
     KeyRound, ShieldOff, X, Eye, EyeOff, RefreshCw, AlertTriangle,
@@ -31,15 +32,10 @@ export default function PortalInvitations({ invitations = [], canReviewFamilyAcc
     const flashLink = flash?.invitation_link;
     const flashLeadId = flash?.invitation_link_lead_id;
 
-    // Flash from generateCredentials() / resetPassword() — surfaced ONCE
-    // via modal; the plain password is never recoverable after this render.
+    // Keep generated passwords in this modal’s local state only.
     const [credsModal, setCredsModal] = useState(null);
     const [familyApproval, setFamilyApproval] = useState(null);
-    useEffect(() => {
-        if (flash?.generated_credentials) {
-            setCredsModal(flash.generated_credentials);
-        }
-    }, [flash?.generated_credentials]);
+    const [loginDetails, setLoginDetails] = useState(null);
 
     const filtered = useMemo(() => {
         const q = query.trim().toLowerCase();
@@ -70,6 +66,19 @@ export default function PortalInvitations({ invitations = [], canReviewFamilyAcc
 
     const post = (url, leadId, data = {}) => {
         setSavingId(leadId);
+        if (url.endsWith("/generate-credentials") || url.endsWith("/reset-password")) {
+            axios.post(url, data, { headers: { Accept: "application/json" } }).then(({ data: result }) => {
+                setFamilyApproval(null);
+                setLoginDetails(null);
+                setCredsModal(result.credentials);
+                toast.success(result.message);
+                router.reload({ only: ["invitations"] });
+            }).catch(error => {
+                const response = error.response?.data;
+                toast.error(response?.errors?.error?.[0] || response?.message || "Could not issue credentials.");
+            }).finally(() => setSavingId(null));
+            return;
+        }
         router.post(url, data, {
             onSuccess: () => setFamilyApproval(null),
             preserveScroll: true,
@@ -79,6 +88,28 @@ export default function PortalInvitations({ invitations = [], canReviewFamilyAcc
             onError: (errors) => toast.error(errors?.error || "That action couldn't be completed. Please try again."),
             onFinish: () => setSavingId(null),
         });
+    };
+
+    const openLoginDetails = async (inv) => {
+        setSavingId(inv.id);
+        try {
+            const { data } = await axios.get(`/admin/leads/${inv.id}/portal-invitation/login-details`);
+            setLoginDetails({ inv, account: data });
+        } catch {
+            toast.error("Could not load login details.");
+        } finally {
+            setSavingId(null);
+        }
+    };
+
+    const reset = (inv) => {
+        const reactivates = inv.status === "revoked";
+        const msg = reactivates
+            ? `Reactivate ${inv.name}'s account with a new passphrase?`
+            : `Reset the password for ${inv.name}? The old password will stop working immediately.`;
+        if (window.confirm(msg)) {
+            post(`/admin/leads/${inv.id}/portal-invitation/reset-password`, inv.id, { confirm_reset: true });
+        }
     };
 
     const copyLink = (url, leadId) => {
@@ -217,6 +248,9 @@ export default function PortalInvitations({ invitations = [], canReviewFamilyAcc
                     onClose={() => setFamilyApproval(null)} onSave={(data) => post(familyApproval.url, familyApproval.inv.id, data)} />
             )}
 
+            {loginDetails && <PortalLoginDetailsDialog accounts={[loginDetails.account]} loginUrl={loginDetails.account.login_url}
+                onClose={() => setLoginDetails(null)} onReset={loginDetails.account.active && savingId === null ? () => reset(loginDetails.inv) : null} />}
+
             {credsModal && (
                 <CredentialsModal
                     credentials={credsModal}
@@ -291,7 +325,7 @@ export default function PortalInvitations({ invitations = [], canReviewFamilyAcc
                                         </td>
                                         <td className="px-6 py-4 text-right">
                                             <div className="inline-flex justify-end">
-                                                <RowMenu items={rowActions(inv, post, canReviewFamilyAccess, setFamilyApproval)} />
+                                                <RowMenu label={`Actions for ${inv.name}`} items={rowActions(inv, post, canReviewFamilyAccess, setFamilyApproval, openLoginDetails, reset)} />
                                             </div>
                                         </td>
                                     </tr>
@@ -309,7 +343,7 @@ export default function PortalInvitations({ invitations = [], canReviewFamilyAcc
 // Builds the kebab-menu items for one invitation row. Same behaviour as the
 // old inline buttons (confirm dialogs included) — just collapsed into the
 // 3-dots menu. `post` is the page's inertia POST helper.
-function rowActions(inv, post, canReviewFamilyAccess, openFamilyApproval) {
+function rowActions(inv, post, canReviewFamilyAccess, openFamilyApproval, openLoginDetails, reset) {
     const url = (path) => `/admin/leads/${inv.id}/portal-invitation/${path}`;
     const items = [];
     const canReview = canReviewFamilyAccess && inv.type === "case" && !inv.shared_assessment_access;
@@ -336,18 +370,17 @@ function rowActions(inv, post, canReviewFamilyAccess, openFamilyApproval) {
         items.push({ key: "family", label: "Review family access", icon: KeyRound, onClick: () => openReview(false) });
     }
 
-    if (inv.has_account && !inv.shared_assessment_access && !(canReview && inv.status === "revoked")) {
+    if (canReviewFamilyAccess && inv.has_account && !inv.shared_assessment_access) {
+        items.push({ key: "details", label: "View login details", icon: Eye, onClick: () => openLoginDetails(inv) });
+    }
+
+    if (canReviewFamilyAccess && inv.has_account && !inv.shared_assessment_access && !(canReview && inv.status === "revoked")) {
         const reactivates = inv.status === "revoked";
         items.push({
             key: "reset",
             label: reactivates ? "Reset password & reactivate" : "Reset password",
             icon: RefreshCw,
-            onClick: () => {
-                const msg = reactivates
-                    ? `Reactivate ${inv.name}'s account with a new password? They'll be able to log in again, and the new password is shown ONCE.`
-                    : `Reset password for ${inv.name}? A new password will be generated and shown ONCE. Their old password will stop working immediately.`;
-                if (confirm(msg)) post(url("reset-password"), inv.id);
-            },
+            onClick: () => reset(inv),
         });
     }
 
@@ -449,7 +482,7 @@ function FamilyApproval({ inv, reviewUrl, generate, saving, onClose, onSave }) {
     );
 }
 
-function RowMenu({ items = [] }) {
+function RowMenu({ items = [], label }) {
     const [open, setOpen] = useState(false);
     const [coords, setCoords] = useState({ top: 0, left: 0, openUp: false });
     const triggerRef = useRef(null);
@@ -508,6 +541,7 @@ function RowMenu({ items = [] }) {
                 type="button"
                 onClick={() => setOpen(!open)}
                 title="More actions"
+                aria-label={label || "Actions"}
                 className={`inline-flex items-center justify-center w-8 h-8 rounded-md transition-colors ${open ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:text-gray-900 hover:bg-gray-100'}`}
             >
                 <MoreHorizontal size={16} />
@@ -584,12 +618,12 @@ export function CredentialsModal({ credentials, onClose }) {
     };
 
     const copyBoth = () => {
-        const txt = `EP Portal\nLogin URL: ${window.location.origin}/login\nEmail: ${credentials.email}\nPassword: ${credentials.password}`;
+        const txt = `EP Portal\nLogin URL: ${credentials.login_url || `${window.location.origin}/login`}\nEmail: ${credentials.email}\nPassword: ${credentials.password}`;
         copy("both", txt);
     };
 
     return (
-        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[60] flex items-end sm:items-center justify-center p-0 sm:p-6">
+        <div role="dialog" aria-modal="true" aria-label="Account credentials" className="fixed inset-0 bg-black/70 backdrop-blur-sm z-[60] flex items-end sm:items-center justify-center p-0 sm:p-6">
             <div className="bg-white sm:rounded-2xl rounded-t-2xl w-full max-w-lg shadow-2xl">
                 {/* Header */}
                 <div className="p-6 border-b border-gray-100 flex items-start justify-between">
@@ -600,7 +634,7 @@ export function CredentialsModal({ credentials, onClose }) {
                         <div>
                             <h3 className="text-lg font-bold text-gray-900">Account credentials</h3>
                             <p className="text-xs text-gray-500 mt-1">
-                                Login created for <strong>{credentials.name}</strong> ({credentials.lead_id}).
+                                Login details for <strong>{credentials.name}</strong> ({credentials.lead_id}).
                             </p>
                         </div>
                     </div>
@@ -645,6 +679,7 @@ export function CredentialsModal({ credentials, onClose }) {
                         <input
                             readOnly
                             type={showPassword ? "text" : "password"}
+                            aria-label="Generated passphrase"
                             value={credentials.password}
                             onClick={(e) => e.target.select()}
                             className="flex-1 text-sm bg-gray-50 border border-gray-200 rounded-lg px-3.5 py-3 font-mono font-semibold tracking-wider text-gray-900 cursor-pointer"
