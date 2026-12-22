@@ -13,7 +13,7 @@ use App\Models\StudentIntake;
 use App\Models\User;
 use App\Models\VisitorIntake;
 use App\Models\WorkIntake;
-use App\Services\Immigration\AssessmentCaseLink;
+use App\Services\Immigration\CaseSubmittedAssessments;
 use App\Services\Immigration\CaseChecklistService;
 use App\Services\Immigration\RecentVisaDocuments;
 use App\Services\Immigration\VisaProgressService;
@@ -61,13 +61,25 @@ class CaseProfileController extends Controller
 
         [$intakeType, $intake] = $this->resolveIntake($lead);
 
-        // The VIF is only offered on visas whose checklist actually connects a
-        // "Visa Information Form" item — so a visa type that doesn't ask for one
-        // never shows a stray generator. (The generator itself can build for any
-        // intake type; this gates WHERE it appears.)
+        $submitted = app(CaseSubmittedAssessments::class)->forCase($lead, $checklist);
         $checklistItems = $checklist->withStatuses($lead);
-        $hasVifItem = collect($checklistItems)
-            ->contains(fn ($i) => preg_match('/visa information form/i', (string) ($i['label'] ?? '')));
+        $matchingVif = null;
+        if ($submitted['matching']) {
+            foreach ($checklistItems as &$item) {
+                if (! preg_match('/visa information form/i', (string) $item['label'])) {
+                    continue;
+                }
+                $matchingVif = $submitted['matching'] + ['checklist_key' => $item['key']];
+                if ($item['document_id'] === null) {
+                    $item['status'] = LeadDocument::STATUS_SUBMITTED;
+                    $item['uploaded_at'] = $matchingVif['submitted_at'];
+                }
+                break;
+            }
+            unset($item);
+        }
+        $otherVifs = array_values(array_filter($submitted['forms'], fn ($form) => ! $matchingVif
+            || $form['type'] !== $matchingVif['type'] || $form['id'] !== $matchingVif['id']));
 
         // Deterministic assessment completeness (never AI-guessed). The AI note
         // about WHAT is missing is fetched on demand via assessmentAiNote().
@@ -96,9 +108,9 @@ class CaseProfileController extends Controller
             // Engagement generation from the case profile header (signers, the
             // doc catalogue, and whether the pack was already emailed).
             'engagement' => $this->engagementMeta($lead),
-            // The Visa Information Form (official assessment PDF) — surfaced only
-            // when the case's visa checklist connects a VIF item.
-            'vif' => $hasVifItem ? $this->resolveSubmittedVif($lead) : null,
+            'vif' => $matchingVif,
+            'submittedAssessmentVifs' => $otherVifs,
+            'submittedAssessmentNeedsReview' => $submitted['review'],
             // Build 11.D Phase 4 — checklist resolution delegated to
             // CaseChecklistService. `items` is the flat list (kept for
             // backward-compat with the existing table view); `grouped`
@@ -109,7 +121,7 @@ class CaseProfileController extends Controller
                 $checklist->sourceFor($lead),
                 ['items' => $checklistItems],
             ),
-            'checklistGrouped' => $checklist->groupedByCategory($lead),
+            'checklistGrouped' => $checklist->groupedByCategory($lead, $checklistItems),
             'unstructuredDocuments' => $checklist->unstructuredDocuments($lead),
             'checklistProgress' => $checklist->progress($lead),
             'communications' => $this->loadCommunications($lead),
@@ -1751,15 +1763,6 @@ class CaseProfileController extends Controller
         }
     }
 
-    /**
-     * The case's Visa Information Form (official assessment PDF), available in
-     * Documents when the case took a work/student/visitor assessment. Points at
-     * the existing on-demand VIF exports (always reflects the latest intake),
-     * so nothing is stored/duplicated.
-     *
-     * @param  array<string, mixed>|null  $intake
-     * @return array<string, mixed>|null
-     */
     /** On-demand OpenRouter note on what's still missing from the assessment. */
     public function assessmentAiNote(Lead $lead)
     {
@@ -1782,75 +1785,6 @@ class CaseProfileController extends Controller
         $note = app(\App\Services\CerebrasService::class)->assessmentGapNote($labels, $stats['pct']);
 
         return response()->json(['note' => $note]);
-    }
-
-    private function resolveSubmittedVif(Lead $lead): ?array
-    {
-        $visa = app(CaseChecklistService::class)->resolveVisaType($lead);
-        $partnerResidence = AssessmentFormSchema::isNzPartnerResidence($visa, $lead->inz_visa_type);
-
-        // Prefer the assessment explicitly attached to this case.
-        $linked = $lead->assessment_id ? Assessment::with('intakeable')->find($lead->assessment_id) : null;
-        if ($linked && ($vif = $this->submittedVif($linked, $lead)) && (! $partnerResidence || $vif['type'] === 'family')) {
-            return Lead::withTrashed()->where('assessment_id', $linked->id)->whereKeyNot($lead->id)->exists()
-                ? null : $vif;
-        }
-
-        // Older public submissions may have no FK. Reuse Immigration's case
-        // resolution so a shared email or ambiguous identity cannot attach a VIF.
-        $email = mb_strtolower(trim((string) $lead->email));
-        if ($email === '') {
-            return null;
-        }
-        $candidates = Assessment::with('intakeable')
-            ->whereRaw('LOWER(TRIM(applicant_email)) = ?', [$email])
-            ->whereNotNull('intakeable_type')
-            ->where('status', '!=', 'draft')
-            ->latest('id')
-            ->get();
-
-        $category = strtolower((string) $visa?->category);
-        $expectedType = $partnerResidence || $category === 'partnership' ? 'family' : $category;
-        $caseLinks = null;
-        foreach ($candidates as $assessment) {
-            $vif = $this->submittedVif($assessment, $lead);
-            if ($vif && ($expectedType === '' || $vif['type'] === $expectedType)) {
-                $caseLinks ??= new AssessmentCaseLink;
-                if ($caseLinks->resolve($assessment->intakeable, $assessment)['case_id'] === $lead->id) {
-                    return $vif;
-                }
-            }
-        }
-
-        return null;
-    }
-
-    private function submittedVif(Assessment $assessment, Lead $lead): ?array
-    {
-        $intake = $assessment->intakeable;
-        if (! $intake || strcasecmp((string) $assessment->status, 'draft') === 0
-            || strcasecmp((string) $intake->status, 'draft') === 0
-            || AssessmentCaseLink::hasApplicantConflict($intake, $lead)) {
-            return null;
-        }
-
-        return $this->resolveVif(AssessmentFormSchema::typeForClass($intake::class), ['id' => $intake->id]);
-    }
-
-    private function resolveVif(?string $type, ?array $intake): ?array
-    {
-        if (! $type || ! in_array($type, ['resident', 'work', 'student', 'visitor', 'family'], true) || empty($intake['id'])) {
-            return null; // sales-converted cases with no intake have no VIF
-        }
-        $id = $intake['id'];
-
-        return [
-            'type' => $type,
-            'id' => $id,
-            'preview_url' => "/portal/immigration/intakes/{$type}/{$id}/preview",
-            'pdf_url' => "/portal/immigration/intakes/{$type}/{$id}/pdf",
-            'word_url' => "/portal/immigration/intakes/{$type}/{$id}/word",
-        ];
     }
 
     /**
