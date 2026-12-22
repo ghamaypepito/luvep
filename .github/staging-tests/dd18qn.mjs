@@ -8,13 +8,14 @@ const portal = '/portal/accommodation';
 const run = process.env.QA_RUN;
 assert.match(run, /^\d+-\d+$/);
 const source = readFileSync('.github/staging-tests/dd18qn.php');
-const fixture = (action) => {
+const fixture = (action, runId = run) => {
+    assert.match(runId, /^\d+-\d+$/);
     for (let attempt = 1; ; attempt++) {
         try {
             return JSON.parse(execFileSync('ssh', [
                 '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ConnectTimeout=15',
                 process.env.QA_USER + '@' + process.env.QA_HOST,
-                'cd /var/www/epathways-staging && QA_RUN=' + run + ' QA_ACTION=' + action + ' php',
+                'cd /var/www/epathways-staging && QA_RUN=' + runId + ' QA_ACTION=' + action + ' php',
             ], { input: source, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] }));
         } catch (error) {
             if (error.status !== 255 || attempt === 3) throw new Error('Staging fixture step failed: ' + action);
@@ -24,6 +25,7 @@ const fixture = (action) => {
 
 let browser, seed;
 try {
+    fixture('cleanup', '50934687240-2');
     seed = fixture('setup');
     mkdirSync('proof', { recursive: true });
     browser = await chromium.launch();

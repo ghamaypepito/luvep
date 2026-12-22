@@ -38,7 +38,7 @@ if ($action === 'cleanup') {
     if ($tenant = Tenant::where('email', $tenantEmail)->first()) {
         foreach (AccommodationMoveOut::where('tenant_id', $tenant->id)->get() as $term) {
             $formId = $term->renewal_form_id;
-            $term->update(['renewal_form_id' => null]);
+            $term->forceFill(['renewal_form_id' => null])->saveQuietly();
             $term->events()->delete();
             if ($formId) {
                 $form = PreTenancyForm::find($formId);
