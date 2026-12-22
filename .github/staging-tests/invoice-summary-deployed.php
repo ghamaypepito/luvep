@@ -102,7 +102,15 @@ DB::transaction(function () use ($email, $password, $caseName, $caseEmail, $dire
         ob_start();
         imagepng($asset);
         $png = ob_get_clean();
-        Storage::disk('local')->put($path, $png);
+        $disk = Storage::disk('local');
+        if (! $disk->put($path, $png)) {
+            throw new RuntimeException('Unable to create staging proof fixture.');
+        }
+        // The SSH runner seeds the file. PHP-FPM serves and deletes it.
+        $file = $disk->path($path);
+        if (! chmod(dirname(dirname($file)), 02775) || ! chmod(dirname($file), 02775) || ! chmod($file, 0664)) {
+            throw new RuntimeException('Unable to set permissions on the staging fixture.');
+        }
         LeadDocument::withoutEvents(fn () => LeadDocument::create([
             'lead_id' => $lead->id, 'original_name' => $name.'.png', 'file_path' => $path, 'mime' => 'image/png',
             'size' => strlen($png), 'source' => 'upload', 'source_variant' => 'proof_of_payment', 'status' => 'Submitted',

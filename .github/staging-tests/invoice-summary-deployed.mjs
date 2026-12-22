@@ -50,6 +50,11 @@ try {
     await expect(menu.getByRole('link', { name: 'Download' })).toBeVisible();
     await expect(menu.getByRole('button', { name: 'Delete' })).toBeVisible();
     await take(menu, '01-staging-proof-actions');
+    const href = new URL(await menu.getByRole('link', { name: 'Download' }).getAttribute('href'), host);
+    assert.equal(href.origin, host, 'Proof download must stay on staging');
+    const response = await page.request.get(href.toString(), { maxRedirects: 0 });
+    assert.equal(response.status(), 200, 'Staging proof download response');
+    assert.match(response.headers()['content-disposition'] ?? '', /attachment.*prior-receipt\.png/i);
     const download = page.waitForEvent('download');
     await menu.getByRole('link', { name: 'Download' }).click();
     expect((await download).suggestedFilename()).toBe(prior);
@@ -72,14 +77,14 @@ try {
 
     const checkSummary = async (paid, balance, filename) => {
         await summary.click();
+        await page.getByRole('searchbox', { name: 'Search payment summary' }).fill(data.caseName);
         const row = page.getByRole('row').filter({ hasText: data.caseName });
         await expect(row).toContainText('NZD 1,200.00');
         await expect(row).toContainText('NZD ' + paid);
         await expect(row).toContainText('NZD ' + balance);
         await expect(row).toContainText('PARTIALLY PAID');
         const table = page.getByRole('table').filter({ has: row });
-        await row.evaluate(element => element.setAttribute('data-qa-screen-row', ''));
-        await table.screenshot({ path: 'proof/' + filename + '.png', style: 'tbody tr:not([data-qa-screen-row]) { display: none !important; }' });
+        await take(table, filename);
     };
     await checkSummary('400.00', '800.00', '03-staging-balance-before');
 
