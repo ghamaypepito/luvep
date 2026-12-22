@@ -1723,6 +1723,9 @@ class LeadController extends Controller
                     'activities' => ImmigrationLeadFollowUps::ACTIVITIES,
                     'today' => now(ReportPeriod::TIMEZONE)->toDateString(),
                 ]] : []),
+            'crmEmailUrl' => $portalBase === '/portal/sales'
+                && app(\App\Services\SalesCrmEmailAccess::class)->available(request()->user(), $lead)
+                ? route('portal.sales.crm-email.show', $lead) : null,
             ...(($portalBase === '/portal/education' || ($portalBase === '/admin' && auth()->user()?->role === 'education'))
                 ? ['ageReferenceDate' => now()->toDateString()] : []),
             'writeBase' => $writeBase,

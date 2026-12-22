@@ -654,6 +654,8 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware('portal:super_admin')->group(function () {
         Route::get('/admin/marketing-connectors', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'index']);
         Route::post('/admin/marketing-connectors', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'update']);
+        Route::post('/admin/marketing-connectors/unified-crm', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'saveUnifiedCrm']);
+        Route::post('/admin/marketing-connectors/unified-crm/verify', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'verifyUnifiedCrm'])->middleware('throttle:8,1');
         Route::post('/admin/marketing-connectors/test', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'test'])->middleware('throttle:5,1');
         Route::get('/admin/ai-connectors', [\App\Http\Controllers\Admin\ClaudeConnectorController::class, 'index']);
         Route::post('/admin/ai-connectors', [\App\Http\Controllers\Admin\ClaudeConnectorController::class, 'update']);
@@ -781,6 +783,98 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/portal/marketing/dashboard', \App\Http\Controllers\Portal\MarketingDashboardController::class)
             ->middleware(['module:marketing_portal', \App\Http\Middleware\EnsureSocialTeamAccess::class])
             ->name('portal.marketing.dashboard');
+        Route::get('/portal/unified-crm/{workspace?}/{screen?}/{record?}/{tab?}', function (\Illuminate\Http\Request $request) {
+            abort_unless(\App\Support\UnifiedCrmAccess::enabled(), 404);
+            abort_unless(\App\Support\CaseRecordAccess::canManage($request), 403);
+
+            if ($request->header('X-Inertia')) {
+                return \Inertia\Inertia::location($request->getRequestUri());
+            }
+
+            return view('unified-crm', [
+                'adminHome' => $request->user()->isSuperAdmin() ? route('admin.super-dashboard') : url('/admin/dashboard'),
+            ]);
+        })->where([
+            'workspace' => 'triage|intake|education|immigration|english|accommodation',
+            'screen' => 'inbox|contacts|view|follow-ups|account',
+            'record' => '[a-zA-Z0-9_-]+',
+            'tab' => '[a-z-]+',
+        ])->name('portal.unified-crm');
+        Route::get('/portal/unified-crm/gmail/connect', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'connectGmail'])
+            ->middleware('throttle:6,1');
+        Route::get('/portal/unified-crm/gmail/callback', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'gmailCallback'])
+            ->middleware('throttle:10,1');
+        Route::post('/portal/unified-crm/gmail/disconnect', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'disconnectGmail'])
+            ->middleware('throttle:6,1');
+        Route::post('/portal/unified-crm/email-account/link', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'linkHighLevelAccount'])
+            ->middleware('throttle:6,1');
+        Route::get('/portal/unified-crm/email-account/connection', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'checkEmailConnection'])
+            ->middleware('throttle:10,1');
+        Route::post('/portal/unified-crm/email-account', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'saveEmailAccount']);
+        Route::post('/portal/unified-crm/contact-layout', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'saveContactLayout']);
+        Route::post('/portal/unified-crm/leads/{lead}/program-notes/{program}', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'saveProgramNote'])->whereNumber('program');
+        Route::post('/portal/unified-crm/contact-summaries', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'summaries']);
+        Route::get('/portal/unified-crm/data', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'show']);
+        Route::get('/portal/unified-crm/tasks/today', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'todayTasks']);
+        Route::post('/portal/unified-crm/tasks/{task}/complete', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'completeTodayTask'])->whereNumber('task');
+        Route::post('/portal/unified-crm/data', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'save']);
+        Route::post('/portal/unified-crm/unassigned-leads', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'addUnassignedLead'])
+            ->middleware('throttle:15,1');
+        Route::get('/portal/unified-crm/education-programs', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'educationPrograms'])
+            ->middleware('throttle:60,1');
+        Route::post('/portal/unified-crm/contacts/{lead}/education-pathway', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'updateEducationPathway'])
+            ->whereNumber('lead')->middleware('throttle:20,1');
+        Route::post('/portal/unified-crm/contacts/{lead}/payments/{record}', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'recordPayment'])
+            ->whereNumber('lead')->where('record', 'finance-[0-9]+')->middleware('throttle:20,1');
+        Route::get('/portal/unified-crm/contacts/{lead}/payments', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'payments'])
+            ->whereNumber('lead');
+        Route::get('/portal/unified-crm/contacts/{lead}/payments/{record}/preview', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'invoicePreview'])
+            ->whereNumber('lead')->where('record', '(finance|document)-[0-9]+')->middleware('throttle:60,1')->name('unified-crm.invoice-preview');
+        Route::get('/portal/unified-crm/contacts/{lead}/proposals/{record}/preview', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'proposalPreview'])
+            ->whereNumber('lead')->where('record', 'current|review|approval-[0-9]+|proposal-[0-9]+|agreement-[0-9]+|signed-document-[0-9]+|signed-agreement-[0-9]+')
+            ->middleware('throttle:60,1')->name('unified-crm.proposal-preview');
+        Route::post('/portal/unified-crm/contacts/{lead}/proposals/services', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'agreementServices'])
+            ->whereNumber('lead')->middleware('throttle:30,1');
+        Route::post('/portal/unified-crm/contacts/{lead}/proposals/{kind}/review', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'reviewSubmission'])
+            ->whereNumber('lead')->whereIn('kind', ['proposal', 'agreement'])->middleware('throttle:20,1');
+        Route::post('/portal/unified-crm/contacts/{lead}/proposals', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'submitForVerification'])
+            ->whereNumber('lead')->middleware('throttle:15,1');
+        Route::get('/portal/unified-crm/contacts/{lead}/proposals', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'proposals'])
+            ->whereNumber('lead');
+        Route::get('/portal/unified-crm/contacts/{lead}/files', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'contactFiles'])
+            ->whereNumber('lead');
+        Route::post('/portal/unified-crm/contacts/{lead}/files', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'uploadContactFiles'])
+            ->whereNumber('lead')->middleware('throttle:20,1');
+        Route::post('/portal/unified-crm/contacts/{lead}/documents', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'reviewDocument'])
+            ->whereNumber('lead')->middleware('throttle:60,1');
+        Route::post('/portal/unified-crm/contacts/{lead}/files/{document}', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'manageContactFile'])
+            ->whereNumber(['lead', 'document'])->middleware('throttle:30,1');
+        Route::get('/portal/unified-crm/contacts/{lead}/personal-information', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'personal'])
+            ->whereNumber('lead');
+        Route::post('/portal/unified-crm/contacts/{lead}/personal-information', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'updatePersonal'])
+            ->whereNumber('lead');
+        Route::get('/portal/unified-crm/contacts/{lead}/assessment', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'assessment'])
+            ->whereNumber('lead');
+        Route::post('/portal/unified-crm/contacts/{lead}/assessment', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'updateAssessment'])
+            ->whereNumber('lead');
+        Route::get('/portal/unified-crm/contacts/{lead}/employment-finances', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'employmentFinances'])
+            ->whereNumber('lead');
+        Route::post('/portal/unified-crm/contacts/{lead}/employment-finances', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'updateEmploymentFinances'])
+            ->whereNumber('lead');
+        Route::get('/portal/unified-crm/contacts/{lead}/education-details', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'educationDetails'])
+            ->whereNumber('lead');
+        Route::post('/portal/unified-crm/contacts/{lead}/education-details', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'updateEducationDetails'])
+            ->whereNumber('lead');
+        Route::get('/portal/unified-crm/contacts/{lead}/emails', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'emailHistory'])->whereNumber('lead');
+        Route::post('/portal/unified-crm/contacts/{lead}/emails', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'sendEmail'])
+            ->whereNumber('lead')->middleware('throttle:10,1');
+        Route::get('/portal/unified-crm/reply-access', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'replyAccess'])
+            ->middleware('throttle:20,1');
+        Route::post('/portal/unified-crm/messages/{key}/reply', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'reply'])
+            ->where('key', '[a-f0-9]{64}')->middleware('throttle:20,1');
+        Route::get('/portal/unified-crm/messages/{key}', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'messages'])
+            ->where('key', '[a-f0-9]{64}');
+
 
         Route::redirect('/admin', '/admin/dashboard');
         Route::get('/admin/dashboard', function () {
@@ -831,6 +925,8 @@ Route::middleware(['auth'])->group(function () {
             Route::delete('/admin/users/{id}', [UserController::class, 'destroy']);
             Route::post('/admin/users/{id}/restore', [UserController::class, 'restore']);
             Route::post('/admin/users/{id}/toggle-active', [UserController::class, 'toggleActive']);
+            Route::post('/admin/users/{id}/highlevel-delete', [UserController::class, 'deleteHighLevelStaff'])->middleware('throttle:5,1');
+            Route::post('/admin/users/{id}/highlevel-sync', [UserController::class, 'retryHighLevel'])->middleware('throttle:10,1');
         });
 
         Route::get('/admin/activity-logs', [ActivityLogController::class, 'index'])->name('admin.activity-logs');
@@ -1583,6 +1679,12 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications');
 
             // Portal-scoped lead detail URL (sales user lands at /portal/sales/leads/{id})
+            Route::get('/leads/{lead}/crm-email', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'salesEmail'])
+                ->whereNumber('lead')->name('crm-email.show');
+            Route::get('/leads/{lead}/crm-email/history', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'emailHistory'])
+                ->whereNumber('lead')->middleware('throttle:20,1,sales-crm-email-read')->name('crm-email.history');
+            Route::post('/leads/{lead}/crm-email/history', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'sendEmail'])
+                ->whereNumber('lead')->middleware('throttle:10,1,sales-crm-email-send')->name('crm-email.send');
             Route::get('/leads/{id}', [LeadController::class, 'show'])->name('leads.show');
         });
 

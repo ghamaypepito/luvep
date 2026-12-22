@@ -1175,6 +1175,11 @@ class Lead extends Model
         return $this->hasMany(LeadEducationExp::class);
     }
 
+    public function educationPathwayProgram(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Program::class, 'education_pathway_program_id');
+    }
+
     public function studyPlans(): HasMany
     {
         return $this->hasMany(LeadStudyPlan::class);

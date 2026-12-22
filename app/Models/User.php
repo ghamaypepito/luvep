@@ -122,6 +122,7 @@ class User extends Authenticatable
             'is_active' => 'boolean',
             'affiliate_company_representative' => 'boolean',
             'school_agreement_access' => 'boolean',
+            'highlevel_access' => 'boolean',
             'iaa_licence_expiry' => 'date',
             'iaa_licence_verified_at' => 'date',
             'signature_updated_at' => 'datetime',
