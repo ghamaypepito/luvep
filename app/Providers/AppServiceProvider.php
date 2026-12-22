@@ -50,6 +50,12 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        if (\App\Support\UnifiedCrmAccess::enabled() || $this->app->environment('testing')) {
+            foreach ([\App\Models\LeadDocument::class, \App\Models\Agreement::class] as $model) {
+                $model::updated(fn ($record) => app(\App\Services\UnifiedCrmLeadActivity::class)->recordSignature($record));
+            }
+        }
+
         // Flip a MessageLog from 'queued' to 'sent' once the email actually
         // reaches the mail server (fires on the queue worker).
         Event::listen(MessageSent::class, \App\Listeners\MarkMessageLogSent::class);

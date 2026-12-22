@@ -68,6 +68,21 @@ class IssuedEducationAgreementTest extends TestCase
         $this->assertStringContainsString('Client signature confirmation', end($signed)->getText());
         $this->assertStringContainsString($hash, end($signed)->getText());
         $this->post($base.'/sign', $request)->assertStatus(409);
+        $records = app(\App\Services\UnifiedCrmProposals::class);
+        $row = collect($records->agreements($lead))->firstWhere('documentId', $doc->id);
+        $this->assertTrue($row['hasSignedPdf']);
+        $this->assertSame('signed', $row['status']);
+        $this->assertSame(Storage::disk('local')->get($doc->file_path),
+            file_get_contents($records->preview($lead, 'signed-document-'.$doc->id)->getFile()->getPathname()));
+        $events = collect(app(\App\Services\UnifiedCrmLeadActivity::class)->history([$lead->id], true)[$lead->id]);
+        $event = $events->where('title', 'Agreement signed')->sole();
+        $this->assertSame('Synthetic Applicant', $event['actor']);
+        $this->assertSame($doc->client_signed_at->toJSON(), $event['signedAt']);
+        $this->assertSame($doc->original_name, $event['recordName']);
+        $this->assertSame('/portal/unified-crm/contacts/'.$lead->id.'/proposals/signed-document-'.$doc->id.'/preview', $event['signedPdfUrl']);
+        Storage::disk('local')->delete($doc->file_path);
+        $history = app(\App\Services\UnifiedCrmLeadActivity::class)->history([$lead->id], true);
+        $this->assertArrayNotHasKey('signedPdfUrl', collect($history[$lead->id])->where('title', 'Agreement signed')->sole());
     }
 
     public function test_education_staff_can_propose_a_discount_but_only_an_authorized_admin_issues_the_agreement(): void

@@ -1,3 +1,4 @@
+import UnifiedCrmIntro from './UnifiedCrmIntro';
 import { UserViewButton } from '../admin/UserViewControls';
 import ProfileMenu from '../hr/ProfileMenu';
 import PreviewBanner from '../hr/PreviewBanner';
@@ -62,6 +63,7 @@ export default function DashboardLayout({
 }) {
     const { hr } = usePage().props;
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    const [showUnifiedCrm, setShowUnifiedCrm] = useState(false);
     const { url, props } = usePage();
     const user = props.auth?.user;
     const isMediaDrive = url.split(/[?#]/)[0].endsWith('/media-drive') && user?.role !== 'lead';
@@ -393,6 +395,15 @@ export default function DashboardLayout({
                         </Link>
                     );
                 })}
+                {props.unifiedCrmPreview && (
+                    <button type="button" aria-haspopup="dialog" onClick={() => {
+                        setSidebarOpen(false);
+                        setShowUnifiedCrm(true);
+                    }} className="group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[13px] font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900">
+                        <LayoutGrid size={20} className="text-gray-500" aria-hidden="true"/>
+                        <span>Unified CRM</span>
+                    </button>
+                )}
             </div>
 
             <div className="px-3 py-3 mt-auto border-t border-gray-50 flex flex-col gap-0.5">
@@ -442,6 +453,7 @@ export default function DashboardLayout({
 
     return (
         <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${isMediaDrive ? "media-drive-workspace" : ""}`}>
+            {showUnifiedCrm && <UnifiedCrmIntro onClose={() => setShowUnifiedCrm(false)}/>}
             {/* Mobile Sidebar Overlay */}
             {sidebarOpen && (
                 <div

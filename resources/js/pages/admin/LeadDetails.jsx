@@ -585,7 +585,7 @@ function EducationStudentTracking({ lead, plan }) {
     </section>;
 }
 
-export default function LeadDetails({ lead: backendLead, proposal = null, activity = [], showRecentActivity = false, canAddRecentNote = false, recentCommunications = [], stageTimeline = [], checklistFiles = {}, documentThreads = [], programOptions = [], documentOrphans = [], statuses = [], stageLists = {}, notes = [], tags = [], allTags = [], tasks = [], staffOptions = [], eventRegistration = null, currentUser = null, portalBase = '/admin', writeBase = '/admin', overview = null, ageReferenceDate = null, studentEnrolmentProfile = null, isEducationStudentProfile = false }) {
+export default function LeadDetails({ lead: backendLead, proposal = null, activity = [], showRecentActivity = false, canAddRecentNote = false, recentCommunications = [], stageTimeline = [], checklistFiles = {}, documentThreads = [], programOptions = [], documentOrphans = [], statuses = [], stageLists = {}, notes = [], tags = [], allTags = [], tasks = [], staffOptions = [], eventRegistration = null, currentUser = null, portalBase = '/admin', writeBase = '/admin', overview = null, ageReferenceDate = null, studentEnrolmentProfile = null, isEducationStudentProfile = false, crmEmailUrl = null }) {
     // Derive the "Back to Leads" URL from the current path so sales users
     // return to /portal/sales/leads, education users to /portal/education/leads,
     // and admins to /admin/leads — never a 403.
@@ -1173,10 +1173,11 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
             </>}
 
             {/* ── Communications tab — message history sent to this lead ── */}
-            {activeTab === 'communications' && (
+            {activeTab === 'communications' && <>
+                {crmEmailUrl && <a href={crmEmailUrl} className="mb-3 inline-flex rounded-lg border border-gray-200 px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">Open CRM email</a>}
                 <CommunicationsPanel leadId={backendLead.id} leadEmail={backendLead.email}
                     allowCc={portalBase === '/portal/education' || (portalBase === '/admin' && currentUser?.role === 'education')} />
-            )}
+            </>}
 
             {/* Compose message slide-over (email / SMS / both) */}
             <ComposeMessagePanel

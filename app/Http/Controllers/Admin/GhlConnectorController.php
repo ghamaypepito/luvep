@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Setting;
 use App\Services\Ghl\GhlConnection;
+use App\Services\Ghl\UnifiedCrmConnection;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
@@ -14,9 +15,59 @@ class GhlConnectorController extends Controller
 {
     public function index(Request $request, GhlConnection $ghl)
     {
-        $data = ['connection' => $ghl->state()];
+        $data = ['connection' => $ghl->state(), 'unifiedCrm' => \App\Support\UnifiedCrmAccess::enabled()
+            ? $this->unifiedCrmState(app(UnifiedCrmConnection::class)) : null];
 
         return $request->wantsJson() ? response()->json($data) : inertia('admin/GhlConnectors', $data);
+    }
+
+    private function unifiedCrmState(UnifiedCrmConnection $connection): array
+    {
+        return [
+            'messagesConfigured' => $connection->token() !== '',
+            'staffConfigured' => $connection->staffToken() !== '',
+            'companyId' => $connection->companyId(),
+            'sender' => $connection->sender(),
+            'recipient' => $connection->recipient(),
+        ];
+    }
+
+    public function saveUnifiedCrm(Request $request, UnifiedCrmConnection $connection)
+    {
+        abort_unless(\App\Support\UnifiedCrmAccess::enabled() && $request->user()?->isSuperAdmin(), 404);
+        $values = $request->validate([
+            'messages_token' => ['nullable', 'string', 'min:20', 'max:4096', 'regex:/^\S+$/'],
+            'staff_token' => ['nullable', 'string', 'min:20', 'max:4096', 'regex:/^\S+$/'],
+            'company_id' => 'nullable|alpha_num|max:80',
+            'sender' => 'nullable|email:rfc|max:255',
+            'recipient' => 'nullable|email:rfc|max:255',
+        ]);
+        DB::transaction(function () use ($values) {
+            foreach ($values as $key => $value) {
+                if (in_array($key, ['messages_token', 'staff_token'], true)) {
+                    if ($value) {
+                        Setting::set('unified_crm_ghl.'.$key, Crypt::encryptString($value));
+                    }
+                } else {
+                    Setting::set('unified_crm_ghl.'.$key, $value ?? '');
+                }
+            }
+        });
+
+        return response()->json($this->unifiedCrmState($connection))->header('Cache-Control', 'no-store');
+    }
+
+    public function verifyUnifiedCrm(Request $request, UnifiedCrmConnection $connection)
+    {
+        abort_unless(\App\Support\UnifiedCrmAccess::enabled() && $request->user()?->isSuperAdmin(), 404);
+        $input = $request->validate(['kind' => 'required|in:messages,staff']);
+        try {
+            $status = $connection->verify($input['kind']);
+        } catch (\Illuminate\Http\Client\ConnectionException $exception) {
+            $status = 503;
+        }
+
+        return response()->json(['upstreamStatus' => $status], $status === 200 ? 200 : 422);
     }
 
     public function update(Request $request, GhlConnection $ghl)

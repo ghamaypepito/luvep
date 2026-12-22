@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\ActivityLog;
 use App\Models\User;
 use App\Services\AffiliateOnboarding;
+use App\Services\Ghl\UnifiedCrmStaff;
 use App\Support\UploadValidation;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
@@ -30,6 +31,8 @@ class UserController extends Controller
 
     public function index()
     {
+        $staffSync = \App\Support\UnifiedCrmAccess::enabled() && auth()->user()?->isSuperAdmin();
+        $highLevelFields = $staffSync ? ['highlevel_access', 'highlevel_sync_status', 'highlevel_user_id'] : [];
         // Organization tab is staff only — external Lead Portal accounts
         // ('lead' / 'revoked_lead') belong on the Leads tab, not in the
         // staff directory.
@@ -40,7 +43,7 @@ class UserController extends Controller
                 'parent_agent_id',
                 // IAA licence — admin-managed (Build 12 fast-follow); the edit
                 // modal pre-fills from these.
-                'iaa_licence_number', 'iaa_licence_type', 'iaa_licence_expiry', 'iaa_licence_verified_at'])
+                'iaa_licence_number', 'iaa_licence_type', 'iaa_licence_expiry', 'iaa_licence_verified_at', ...$highLevelFields])
             ->each(function (User $user) {
                 $user->account_state = app(AffiliateOnboarding::class)->accountState($user, $user->affiliateApplication);
                 $user->unsetRelation('affiliateApplication');
@@ -50,7 +53,7 @@ class UserController extends Controller
         $deletedUsers = User::onlyTrashed()
             ->whereNotIn('role', ['lead', 'revoked_lead'])
             ->orderByDesc('deleted_at')
-            ->get(['id', 'name', 'email', 'role', 'avatar_path', 'created_at', 'deleted_at']);
+            ->get(['id', 'name', 'email', 'role', 'avatar_path', 'created_at', 'deleted_at', ...$highLevelFields]);
 
         // Cross-link rolls for the User Management tabs. Each list is a
         // thin name + email + stage projection that the frontend renders
@@ -84,6 +87,8 @@ class UserController extends Controller
             'deletedUsers' => $deletedUsers,
             'agents' => $agents,
             'roles' => $this->roleValues(),
+            'highLevelStaffSync' => $staffSync,
+            'highLevelAttention' => session('highlevel_attention'),
             'leads' => $leads,
             'students' => $students,
             'cases' => $cases,
@@ -97,6 +102,7 @@ class UserController extends Controller
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
+            'highlevel_access' => 'sometimes|boolean',
             'email' => 'required|email|max:255|unique:users,email',
             'phone' => [$contactRule, 'string', 'max:60'],
             'location' => [$contactRule, 'string', 'max:255'],
@@ -132,7 +138,11 @@ class UserController extends Controller
         }
 
         // The 'password' => 'hashed' cast on the model hashes this on save.
-        $user = User::create(collect($validated)->except('avatar')->all());
+        $user = User::create(collect($validated)->except(['avatar', 'highlevel_access'])->all());
+        if (\App\Support\UnifiedCrmAccess::enabled() && $request->user()?->isSuperAdmin() && ! array_key_exists('highlevel_access', $validated)) {
+            $validated['highlevel_access'] = true;
+        }
+        $this->updateHighLevelAccess($request, $user, $validated);
 
         if ($request->hasFile('avatar')) {
             $this->saveAvatar($user, $request->file('avatar'));
@@ -156,6 +166,7 @@ class UserController extends Controller
 
         $validated = $request->validate([
             'name' => 'required|string|max:255',
+            'highlevel_access' => 'sometimes|boolean',
             'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
             'phone' => [$contactRule, 'string', 'max:60'],
             'location' => [$contactRule, 'string', 'max:255'],
@@ -214,6 +225,7 @@ class UserController extends Controller
         }
         $changed = array_keys($user->getDirty());
         $user->save();
+        $this->updateHighLevelAccess($request, $user, $validated);
 
         if ($request->hasFile('avatar')) {
             $this->saveAvatar($user, $request->file('avatar'));
@@ -225,6 +237,49 @@ class UserController extends Controller
         ]);
 
         return back()->with('success', 'User updated successfully.');
+    }
+
+    private function updateHighLevelAccess(Request $request, User $user, array $input): void
+    {
+        if (\App\Support\UnifiedCrmAccess::enabled() && $request->user()?->isSuperAdmin() && array_key_exists('highlevel_access', $input)) {
+            $eligible = ! in_array($user->role, ['agent', 'sub_agent', 'lead', 'revoked_lead'], true);
+            $user->forceFill(['highlevel_access' => $eligible && (bool) $input['highlevel_access']])->saveQuietly();
+        }
+        app(UnifiedCrmStaff::class)->sync($user);
+    }
+
+    public function deleteHighLevelStaff(Request $request, $id, UnifiedCrmStaff $staff)
+    {
+        abort_unless(\App\Support\UnifiedCrmAccess::enabled() && $request->user()?->isSuperAdmin(), 403);
+        $user = User::findOrFail($id);
+        abort_if($user->is($request->user()), 403);
+        $input = $request->validate([
+            'confirm' => 'required|accepted',
+            'remoteId' => 'required|string|max:100',
+            'email' => 'required|email',
+        ]);
+
+        try {
+            $accepted = $staff->confirmDeletion($user, $input['remoteId'], $input['email']);
+        } catch (\Throwable) {
+            $accepted = false;
+        }
+        ActivityLog::record($accepted ? 'user.highlevel_deletion_requested' : 'user.highlevel_deletion_unconfirmed', [
+            'description' => 'HighLevel removal for '.$user->email,
+            'properties' => ['target_id' => $user->id, 'highlevel_user_id' => $user->highlevel_user_id],
+        ]);
+
+        return $accepted ? back()->with('success', 'HighLevel deletion requested. Checking access.')
+            : back()->withErrors(['user' => 'HighLevel deletion was not confirmed. Recheck access before trying again.']);
+    }
+
+    public function retryHighLevel(Request $request, $id)
+    {
+        abort_unless(\App\Support\UnifiedCrmAccess::enabled() && $request->user()?->isSuperAdmin(), 403);
+        $user = User::withTrashed()->findOrFail($id);
+        app(UnifiedCrmStaff::class)->sync($user);
+
+        return back();
     }
 
     public function destroy(Request $request, $id)
@@ -251,6 +306,9 @@ class UserController extends Controller
         return DB::transaction(function () use ($id, $request, $action, $expected) {
             $user = User::withTrashed()->lockForUpdate()->findOrFail($id);
             abort_if($user->affiliate_company_representative, 422, 'Manage this representative from the Affiliate Partner profile.');
+            if (in_array($action, ['activate', 'restore'], true) && $user->highlevel_sync_status === 'deletion_pending') {
+                return back()->withErrors(['user' => 'Check HighLevel removal before reactivating this staff member.']);
+            }
             if ($user->is($request->user())) {
                 return back()->withErrors(['user' => 'You cannot change the state of your own account.']);
             }
@@ -262,6 +320,14 @@ class UserController extends Controller
                 'description' => ucfirst($verb)." user {$user->name} ({$user->email})",
                 'properties' => ['target_id' => $user->id, 'target_name' => $user->name, 'target_email' => $user->email, 'target_role' => $user->role] + $transition,
             ]);
+
+            DB::afterCommit(function () use ($user, $request) {
+                app(UnifiedCrmStaff::class)->sync($user);
+                if (\App\Support\UnifiedCrmAccess::enabled() && ! $request->user()?->isSuperAdmin()
+                    && ! $user->is_active && $user->highlevel_sync_status === 'removal_required') {
+                    session()->flash('highlevel_attention', 'Luvep disabled. HighLevel access remains active. A super admin must review deletion.');
+                }
+            });
 
             return back()->with('success', 'User '.$verb.'.');
         });
