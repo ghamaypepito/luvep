@@ -306,7 +306,12 @@ export default function Invoice({
     );
 }
 
-// Client proof-of-payment uploads, with verify (approve) / reject actions.
+const paymentSummaryStatuses = {
+    paid: { label: "PAID", tone: "bg-emerald-50 text-emerald-800" },
+    partially_paid: { label: "PARTIALLY PAID", tone: "bg-amber-50 text-amber-800" },
+    payment_unverified: { label: "Payment unverified", tone: "bg-gray-100 text-gray-700" },
+};
+
 function PaymentSummary({ rows, loading, retry }) {
     const [search, setSearch] = useState("");
     const query = search.trim().toLowerCase();
@@ -315,7 +320,7 @@ function PaymentSummary({ rows, loading, retry }) {
 
     return <section className="space-y-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
         <h2 className="text-sm font-bold text-gray-900">Payment summary</h2>
-        <p className="text-xs text-gray-600">Issued invoices with payments recorded against them. Payment Date shows the latest recorded payment in each currency.</p>
+        <p className="text-xs text-gray-600">Payment Date shows the latest recorded payment in each currency. Payment unverified means an approved invoice has no confirmed payment on record.</p>
         {loading && <p role="status" className="text-sm text-gray-600">Loading payment summary…</p>}
         {!loading && !rows && <div className="flex items-center gap-3 text-sm"><p role="alert">Could not load the payment summary.</p>
             <button type="button" className="font-semibold underline" onClick={retry}>Try again</button></div>}
@@ -326,16 +331,19 @@ function PaymentSummary({ rows, loading, retry }) {
                 <table className="w-full min-w-[660px] text-left text-xs">
                     <thead className="bg-slate-800 text-white"><tr>{["Case", "Total Due", "Amount Paid", "Payment Date", "Balance", "Status"].map((name) =>
                         <th scope="col" key={name} className="px-4 py-3">{name}</th>)}</tr></thead>
-                    <tbody className="divide-y divide-gray-100">{filtered.map((row) => <tr key={`${row.case_id}:${row.currency}`}>
-                        <th scope="row" className="px-4 py-3"><Link href={`/portal/immigration/cases/${row.case_id}/profile`} className="font-semibold hover:underline">{row.case_name}</Link>
-                            {row.case_ref && <div className="mt-0.5 text-gray-500">{row.case_ref}</div>}</th>
-                        <td className="px-4 py-3 tabular-nums">{amount(row.total_due, row.currency)}</td>
-                        <td className="px-4 py-3 tabular-nums">{amount(row.amount_paid, row.currency)}</td>
-                        <td className="px-4 py-3">{row.payment_date || "—"}</td>
-                        <td className="px-4 py-3 tabular-nums">{amount(row.balance, row.currency)}</td>
-                        <td className="px-4 py-3"><span className={`whitespace-nowrap rounded-full px-2 py-1 font-semibold ${row.status === "paid" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>{row.status === "paid" ? "PAID" : "PARTIALLY PAID"}</span></td>
-                    </tr>)}
-                        {filtered.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-500">No matching paid or partially paid cases.</td></tr>}
+                    <tbody className="divide-y divide-gray-100">{filtered.map((row) => {
+                        const { label, tone } = paymentSummaryStatuses[row.status];
+                        return <tr key={`${row.case_id}:${row.currency}`}>
+                            <th scope="row" className="px-4 py-3"><Link href={`/portal/immigration/cases/${row.case_id}/profile`} className="font-semibold hover:underline">{row.case_name}</Link>
+                                {row.case_ref && <div className="mt-0.5 text-gray-500">{row.case_ref}</div>}</th>
+                            <td className="px-4 py-3 tabular-nums">{amount(row.total_due, row.currency)}</td>
+                            <td className="px-4 py-3 tabular-nums">{amount(row.amount_paid, row.currency)}</td>
+                            <td className="px-4 py-3">{row.payment_date || "—"}</td>
+                            <td className="px-4 py-3 tabular-nums">{row.status !== "payment_unverified" && amount(row.balance, row.currency)}</td>
+                            <td className="px-4 py-3"><span className={`whitespace-nowrap rounded-full px-2 py-1 font-semibold ${tone}`}>{label}</span></td>
+                        </tr>;
+                    })}
+                        {filtered.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-500">No matching cases.</td></tr>}
                     </tbody>
                 </table>
             </div>

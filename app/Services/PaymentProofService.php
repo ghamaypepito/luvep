@@ -264,9 +264,12 @@ class PaymentProofService
         return $invoices->groupBy(fn ($invoice) => $invoice->lead_id.':'.$this->currency($invoice))->map(function (Collection $documents) {
             $summaries = $documents->map(fn ($invoice) => $this->invoiceSummary($invoice));
             $latest = $documents->first();
-            if (! $summaries->contains(fn ($summary) => $summary['legacy_paid'] || $summary['confirmed'] > 0)) {
+            $hasUnverifiedPayment = $summaries->contains('legacy_paid', true);
+            if (! $hasUnverifiedPayment && ! $summaries->contains(fn ($summary) => $summary['confirmed'] > 0)) {
                 return null;
             }
+
+            $status = $summaries->every(fn ($summary) => $summary['paid']) ? 'paid' : 'partially_paid';
 
             return [
                 'case_id' => $latest->lead_id, 'case_ref' => $latest->lead?->lead_id,
@@ -275,8 +278,9 @@ class PaymentProofService
                 'total_due' => $summaries->containsStrict('total', null) ? null : round($summaries->sum('total'), 2),
                 'amount_paid' => $summaries->containsStrict('confirmed', null) ? null : round($summaries->sum('confirmed'), 2),
                 'payment_date' => $summaries->pluck('last_payment_date')->filter()->max(),
-                'balance' => $summaries->containsStrict('remaining', null) ? null : round($summaries->sum('remaining'), 2),
-                'status' => $summaries->every(fn ($summary) => $summary['paid']) ? 'paid' : 'partially_paid',
+                'balance' => $hasUnverifiedPayment || $summaries->containsStrict('remaining', null)
+                    ? null : round($summaries->sum('remaining'), 2),
+                'status' => $hasUnverifiedPayment ? 'payment_unverified' : $status,
             ];
         })->filter()->sortByDesc('payment_date')->values();
     }
