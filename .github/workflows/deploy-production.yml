@@ -2,6 +2,11 @@ name: Deploy to Production
 
 on:
   workflow_dispatch:
+    inputs:
+      use_x64:
+        description: Use the x64 runner pool if the ARM runner cannot reach production
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -16,9 +21,23 @@ concurrency:
 jobs:
   deploy:
     if: github.repository == 'ghamaypepito/luvep' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ inputs.use_x64 && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
 
     steps:
+      - name: Check production SSH availability before building
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          install -d -m 700 ~/.ssh
+          # Request just one key type. Never load a deploy key on an unreachable runner.
+          for attempt in 1 2; do
+            if ssh-keyscan -H -T 12 -t ed25519 "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null; then
+              exit 0
+            fi
+          done
+          echo "::error::No production SSH host key received. Check VPS connectivity or dispatch on the other runner pool."
+          exit 1
+
       - name: Checkout code
         uses: actions/checkout@v4
 
@@ -59,7 +78,6 @@ jobs:
         run: |
           # Authenticate once instead of opening several parallel keyscan connections.
           # Reuse the verified connection for both rsync and the release commands.
-          install -d -m 700 ~/.ssh
           cat > ~/.ssh/config <<EOF
           Host luvep-production
             HostName $VPS_HOST
@@ -75,7 +93,7 @@ jobs:
             StrictHostKeyChecking yes
           EOF
           chmod 600 ~/.ssh/config
-          ssh -o StrictHostKeyChecking=accept-new luvep-production 'test -d /var/www/epathways-production'
+          ssh luvep-production 'test -d /var/www/epathways-production'
           ssh -O check luvep-production
 
       - name: Rsync code to VPS
