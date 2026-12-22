@@ -150,22 +150,37 @@ class SystemTicketController extends Controller
         $search = trim((string) $request->query('search', ''));
 
         $base = SystemTicket::query()
-            ->withMax(['events as request_edited_at' => fn ($q) => $q->where('kind', 'request_updated')], 'created_at')
-            ->with(['submitter:id,name,role', 'resolver:id,name', 'assignee:id,name'])
             ->when($archived, fn ($q) => $q->whereNotNull('archived_at'), fn ($q) => $q->whereNull('archived_at'))
-            ->when(! $archived, fn ($q) => $status === 'all'
-                ? $q->where('status', '!=', 'done')
-                : $q->where('status', $status))
             ->when($dept, fn ($q) => $q->where('department', $dept))
             ->when($search !== '', fn ($q) => $q->where(fn ($w) => $w
                 ->where('title', 'like', "%{$search}%")
                 ->orWhere('description', 'like', "%{$search}%")
                 ->orWhere('ticket_ref', 'like', "%{$search}%")));
 
-        $tickets = (clone $base)
+        if ($archived) {
+            $counts = ['open' => SystemTicket::whereNull('archived_at')->where('status', 'open')->count()];
+        } else {
+            // Count all matching pages before narrowing the list to the selected tab.
+            $counts = (clone $base)->toBase()
+                ->selectRaw('status, COUNT(*) AS total')
+                ->groupBy('status')
+                ->pluck('total', 'status')
+                ->map(fn ($total) => (int) $total)
+                ->all() + array_fill_keys(SystemTicket::STATUSES, 0);
+            $counts['all'] = array_sum($counts) - $counts['done'];
+            if ($status === 'all') {
+                $base->where('status', '!=', 'done');
+            } else {
+                $base->where('status', $status);
+            }
+        }
+
+        $tickets = $base
+            ->withMax(['events as request_edited_at' => fn ($q) => $q->where('kind', 'request_updated')], 'created_at')
+            ->with(['submitter:id,name,role', 'resolver:id,name', 'assignee:id,name'])
             ->orderByRaw("CASE WHEN status IN ('done','declined') THEN 1 ELSE 0 END")
             ->orderByDesc('created_at')
-            ->paginate(20)
+            ->paginate(20, total: $counts[$status] ?? null)
             ->withQueryString()
             ->through(fn (SystemTicket $t) => $this->serialize($t));
 
@@ -180,7 +195,7 @@ class SystemTicketController extends Controller
                 'priorities' => SystemTicket::PRIORITIES,
                 'statuses' => SystemTicket::STATUSES,
             ],
-            'counts' => ['open' => SystemTicket::whereNull('archived_at')->where('status', 'open')->count()],
+            'counts' => $counts,
         ]);
     }
 
