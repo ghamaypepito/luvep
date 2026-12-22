@@ -12,12 +12,12 @@ function Record({ record, group = [] }) {
     </div>;
 }
 
-function Candidate({ candidate }) {
+function Candidate({ candidate, search }) {
     const { first, second, reasons, firstGroup, secondGroup } = candidate;
     const [confirming, setConfirming] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    const review = (decision) => router.post(path, { first: first.key, second: second.key, decision, ...(decision === 'merged' ? { confirm: true } : {}) }, {
+    const review = (decision) => router.post(path, { first: first.key, second: second.key, decision, search: search || undefined, ...(decision === 'merged' ? { confirm: true } : {}) }, {
         preserveScroll: true,
         onStart: () => { setBusy(true); setError(''); },
         onError: (errors) => setError(errors.decision || 'The review could not be saved.'),
@@ -40,14 +40,23 @@ function Candidate({ candidate }) {
     </article>;
 }
 
-export default function DuplicateReview({ candidates, groups, recentReviews }) {
+export default function DuplicateReview({ candidates, groups, recentReviews, search }) {
+    const [query, setQuery] = useState(search);
     return <main className="mx-auto max-w-5xl space-y-5 p-4">
         <Head title="Review possible duplicates" />
         <Link href="/portal/accommodation/onboarding?stage=registration" className="text-sm font-semibold text-[#1F5A8B] underline">Registration / Leads</Link>
         <h1 className="text-2xl font-bold">Review possible duplicates</h1>
         <p className="text-sm text-gray-600">Check that each pair belongs to the same person before approving a merge. A matching name, email, or phone may belong to different people.</p>
+        <form className="flex flex-wrap gap-2" onSubmit={(event) => {
+            event.preventDefault();
+            router.get(path, query.trim() ? { search: query.trim() } : {});
+        }}>
+            <input type="search" aria-label="Search duplicate matches" placeholder="Search name, email or phone" maxLength={150}
+                value={query} onChange={(event) => setQuery(event.target.value)} className="min-w-56 rounded-lg border px-3 py-2 text-sm" />
+            <button type="submit" className="rounded-lg border bg-white px-4 py-2 text-sm font-semibold">Search</button>
+        </form>
         <section className="space-y-3" aria-label="Possible matches">
-            {candidates.data.map((candidate) => <Candidate key={candidate.first.key + '/' + candidate.second.key} candidate={candidate} />)}
+            {candidates.data.map((candidate) => <Candidate key={candidate.first.key + '/' + candidate.second.key} candidate={candidate} search={search} />)}
             {!candidates.data.length && <p className="rounded-xl border bg-white p-4 text-sm">No possible matches on this page.</p>}
             <nav aria-label="Duplicate review pages" className="flex gap-4 text-sm font-semibold text-[#1F5A8B] underline">
                 {candidates.prev_page_url && <Link href={candidates.prev_page_url}>Previous</Link>}

@@ -40,9 +40,9 @@ class IntakeReviewController extends Controller
     public function duplicates(Request $request, DuplicateIntakeReview $review)
     {
         $this->authorizeStaff($request);
-        $data = $request->validate(['page' => 'nullable|integer|min:1|max:10000']);
+        $data = $request->validate(['page' => 'nullable|integer|min:1|max:10000', 'search' => 'nullable|string|max:150']);
 
-        return inertia('portal/accommodation/DuplicateReview', $review->reviewPage((int) ($data['page'] ?? 1)));
+        return inertia('portal/accommodation/DuplicateReview', $review->reviewPage((int) ($data['page'] ?? 1), trim($data['search'] ?? '')));
     }
 
     public function reviewDuplicate(Request $request, DuplicateIntakeReview $review)
@@ -53,6 +53,7 @@ class IntakeReviewController extends Controller
             'first' => ['required', $key], 'second' => ['required', 'different:first', $key],
             'decision' => 'required|in:merged,dismissed',
             'confirm' => 'exclude_unless:decision,merged|required|accepted',
+            'search' => 'nullable|string|max:150',
         ]);
         $pair = [$data['first'], $data['second']];
         sort($pair, SORT_STRING);
@@ -70,6 +71,6 @@ class IntakeReviewController extends Controller
             throw ValidationException::withMessages(['decision' => 'A staff member already reviewed this pair. Refresh the review list.']);
         }
 
-        return to_route('portal.accommodation.duplicate-review')->with('success', 'Review saved.');
+        return to_route('portal.accommodation.duplicate-review', array_intersect_key($data, ['search' => true]))->with('success', 'Review saved.');
     }
 }
