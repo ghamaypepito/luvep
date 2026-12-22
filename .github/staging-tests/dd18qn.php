@@ -43,7 +43,7 @@ if ($action === 'cleanup') {
             if ($formId) {
                 $form = PreTenancyForm::find($formId);
                 foreach ($form?->data['documents'] ?? [] as $document) {
-                    if (! empty($document['path']) && str_starts_with($document['path'], 'pre-tenancy/')) {
+                    if (! empty($document['path']) && str_starts_with($document['path'], "pre-tenancy-general/{$formId}/")) {
                         Illuminate\Support\Facades\Storage::disk('local')->delete($document['path']);
                     }
                 }
@@ -59,6 +59,17 @@ if ($action === 'cleanup') {
     if ($staff) {
         $staff->forceFill(['is_active' => false, 'password' => Str::random(64), 'remember_token' => null])->saveQuietly();
         $staff->deleteQuietly();
+    }
+    echo '{}';
+    exit;
+}
+
+if ($action === 'verify') {
+    $tenant = Tenant::where('email', $tenantEmail)->sole();
+    $record = AccommodationMoveOut::where('tenant_id', $tenant->id)->sole();
+    $form = PreTenancyForm::findOrFail($record->renewal_form_id);
+    if ($form->renewal_move_out_id !== $record->id || EoiSubmission::where('email', $tenantEmail)->count() !== 1) {
+        exit(1);
     }
     echo '{}';
     exit;
