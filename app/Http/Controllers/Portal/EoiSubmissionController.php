@@ -38,6 +38,7 @@ class EoiSubmissionController extends Controller
             'stage' => 'nullable|string|max:60',
             'assigned_to' => 'nullable|string|max:24',
             'view' => 'nullable|in:active,archived',
+            'lead_type' => 'nullable|in:hot,cold',
         ]);
         $archived = ($filters['view'] ?? null) === 'archived';
         $query = $this->filteredQuery($request);
@@ -76,6 +77,7 @@ class EoiSubmissionController extends Controller
             || $request->query('property_id')
             || $request->query('form_type') === 'hot'
             || $request->query('lead_temperature') === 'hot'
+            || ($filters['lead_type'] ?? null) === 'hot'
             || (OnboardingPipeline::isValidStatus($status) && $status !== 'new')) {
             return null;
         }
@@ -112,6 +114,7 @@ class EoiSubmissionController extends Controller
                 'property_label' => null, 'assigned_to' => null,
                 'stage_label' => AccommodationOnboardingStages::STAGES['registration'][0],
                 'record_type' => 'home_enquiry',
+                'lead_type' => 'cold',
                 'view_url' => route('portal.accommodation.leads.home-enquiry', $enquiry, false),
             ] : null;
         })->filter()->values());
@@ -127,6 +130,7 @@ class EoiSubmissionController extends Controller
             'property_label' => $submission->property?->address ?: ($submission->property?->name ?: $submission->property_interested),
             'assigned_to' => $submission->assignedTo?->only(['id', 'name']),
             'stage_label' => AccommodationOnboardingStages::label($submission),
+            'lead_type' => $submission->lead_temperature ?: $submission->form_type,
         ];
     }
 
@@ -427,6 +431,8 @@ class EoiSubmissionController extends Controller
             ->when(OnboardingPipeline::isValidStatus((string) $status), fn ($q) => $q->where('status', $status))
             ->when(in_array($formType, ['hot', 'cold'], true), fn ($q) => $q->where('form_type', $formType))
             ->when(in_array($temperature, ['hot', 'cold'], true), fn ($q) => $q->where('lead_temperature', $temperature))
+            ->when(in_array($request->query('lead_type'), ['hot', 'cold'], true), fn ($q) =>
+                $q->whereRaw("COALESCE(NULLIF(lead_temperature, ''), form_type) = ?", [$request->query('lead_type')]))
             ->when($propertyId, fn ($q) => $q->where('property_id', $propertyId))
             ->when($assigned === 'me', fn ($q) => $q->where('assigned_to_user_id', $request->user()?->id))
             ->when($assigned === 'unassigned', fn ($q) => $q->whereNull('assigned_to_user_id'))

@@ -764,12 +764,38 @@ function Section8({ data, setData, localErrors, serverErrors }) {
 // ---------------------------------------------------------------------------
 // Main component
 // ---------------------------------------------------------------------------
+function RenewalRequestForm() {
+    const { data, setData, post, processing, errors } = useForm({ name: '', email: '', phone: '', property: '' });
+    const fields = [
+        ['name', 'Full name', 'text', 150],
+        ['email', 'Email address', 'email', 254],
+        ['phone', 'Phone number', 'tel', 40],
+        ['property', 'Current rental address and room', 'text', 255],
+    ];
+
+    return <form className="space-y-4 rounded-2xl border bg-white p-6" onSubmit={(event) => {
+        event.preventDefault();
+        post('/accommodation/renewal-request');
+    }}>
+        <h2 className="text-lg font-bold">Request a tenancy renewal</h2>
+        <p className="text-sm text-gray-600">The Accommodation team will check your request and contact you about the renewal form.</p>
+        {fields.map(([name, label, type, limit]) => <div key={name}>
+            <label className="mb-1 block text-sm font-semibold" htmlFor={`renewal-${name}`}>{label}</label>
+            <input id={`renewal-${name}`} type={type} required maxLength={limit} value={data[name]}
+                onChange={(event) => setData(name, event.target.value)} className="w-full rounded-lg border border-gray-300 p-2" />
+            <FieldError msg={errors[name]} />
+        </div>)}
+        <button type="submit" disabled={processing} className="rounded-lg bg-[#1F5A8B] px-4 py-2 font-semibold text-white">Request renewal</button>
+    </form>;
+}
+
 export default function ExpressionOfInterest({ variant = "cold", propertyPrefill = null, listingId = null }) {
     const isHot = variant === "hot";
     const { flash } = usePage().props;
 
     const [currentStep, setCurrentStep] = useState(0); // 0-indexed
     const [localErrors, setLocalErrors] = useState({});
+    const [intent, setIntent] = useState('apply');
 
     const { data, setData, post, processing, errors: serverErrors, reset } = useForm({
         // Section 1 — Personal
@@ -937,7 +963,14 @@ export default function ExpressionOfInterest({ variant = "cold", propertyPrefill
                 <h1 className="text-2xl md:text-3xl font-bold text-gray-900 mb-3">
                     Exalt Property Management LTD – Expression of Interest ({isHot ? "HOT" : "COLD"})
                 </h1>
-                {isHot ? (
+                {isHot && <fieldset className="mb-4 flex flex-wrap gap-x-6 gap-y-2 text-sm">
+                    <legend className="mb-2 font-semibold">What would you like to do?</legend>
+                    <label className="flex items-center gap-2"><input type="radio" name="accommodation_intent" checked={intent === 'apply'}
+                        onChange={() => setIntent('apply')} /> Apply for a room</label>
+                    <label className="flex items-center gap-2"><input type="radio" name="accommodation_intent" checked={intent === 'renew'}
+                        onChange={() => setIntent('renew')} /> Renew my current tenancy</label>
+                </fieldset>}
+                {isHot && intent === 'renew' ? null : isHot ? (
                     <div className="text-gray-500 text-sm leading-relaxed space-y-2">
                         <p>Thank you for your interest in renting with Exalt Property Management.</p>
                         <p>
@@ -971,7 +1004,7 @@ export default function ExpressionOfInterest({ variant = "cold", propertyPrefill
 
             {/* Wizard card */}
             <div className="mx-auto w-full max-w-3xl px-4 pb-24">
-                <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+                {isHot && intent === 'renew' ? <RenewalRequestForm /> : <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
 
                     {/* Progress header */}
                     <div className="px-6 md:px-10 pt-8 pb-6 border-b border-gray-100">
@@ -1057,7 +1090,7 @@ export default function ExpressionOfInterest({ variant = "cold", propertyPrefill
                             )}
                         </div>
                     </form>
-                </div>
+                </div>}
             </div>
 
             <Footer />

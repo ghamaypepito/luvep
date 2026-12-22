@@ -44,7 +44,7 @@ const change = (control, value) => act(async () => {
 });
 (async () => {
     const props = {
-        submissions: { data: [{id: 42, full_legal_name: 'Sample Applicant', property_label: '97 Sample Avenue',
+        submissions: { data: [{id: 42, full_legal_name: 'Sample Applicant', property_label: '97 Sample Avenue', lead_type: 'hot',
             assigned_to: {id: 1, name: 'Alaine'}, stage_label: list[3], created_at: '2026-11-26T11:30:00Z'}] },
         options: { stages: list.map((label, id) => ({ label, id: String(id) })),
             team: [{id: 1, name: 'Alaine'}, {id: 2, name: 'Janille'}] },
@@ -53,7 +53,12 @@ const change = (control, value) => act(async () => {
     await act(async () => root.render(React.createElement(Onboarding, props)));
     assert.equal(document.querySelectorAll('table').length, 1);
     assert.deepEqual([...document.querySelectorAll('th')].map((cell) => cell.textContent),
-        ['Applicant', 'Property', 'Assigned to', 'Stage', 'Submitted', 'Actions']);
+        ['Applicant', 'Lead type', 'Property', 'Assigned to', 'Stage', 'Submitted', 'Actions']);
+    const leadType = document.querySelector('select[aria-label="Lead type"]');
+    assert.deepEqual([...leadType.options].map((option) => option.textContent), ['All lead types', 'Hot Lead', 'Cold Lead']);
+    await change(leadType, 'cold');
+    assert.deepEqual(gets.at(-1)[1], { lead_type: 'cold' });
+    assert.match(document.querySelector('tbody tr').textContent, /Hot Lead/);
     const stage = document.querySelector('select[aria-label=Stage]');
     assert.deepEqual([...stage.options].map((option) => option.textContent),
         ['All stages (21)', ...list.map((label, index) => `${label} (${index === 3 ? 17 : 0})`)]);
@@ -67,7 +72,7 @@ const change = (control, value) => act(async () => {
     assert.deepEqual(posts[0].slice(0, 2), ['/portal/accommodation/applications/42/assign', {user_id: '2'}]);
     assert.equal(document.querySelector('tbody a').getAttribute('href'), '/portal/accommodation/applications/42');
     await act(async () => root.render(React.createElement(Onboarding, { ...props, submissions: {
-        data: [...props.submissions.data, { id: 42, full_legal_name: 'Example Cold Lead', record_type: 'home_enquiry',
+        data: [...props.submissions.data, { id: 42, full_legal_name: 'Example Cold Lead', record_type: 'home_enquiry', lead_type: 'cold',
             stage_label: list[0], created_at: '2026-11-26T11:30:00Z', view_url: '/portal/accommodation/leads/home-enquiries/42' }],
     } })));
     const cold = document.querySelectorAll('tbody tr')[1];

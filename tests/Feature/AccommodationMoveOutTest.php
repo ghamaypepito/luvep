@@ -306,6 +306,36 @@ class AccommodationMoveOutTest extends TestCase
         Event::assertDispatchedTimes(MessageSent::class, 3);
     }
 
+    public function test_public_renewal_request_goes_to_staff_without_creating_a_lead_or_tenant(): void
+    {
+        $this->withoutVite();
+        $tenant = $this->tenant();
+        $public = '/accommodation/expression-of-interest-hot';
+        $queue = '/portal/accommodation/renewals/requests';
+        $details = ['name' => 'Jamie Example', 'email' => $tenant->email, 'phone' => '0212345678', 'property' => '29 Vazey Way'];
+        $this->from($public)->post('/accommodation/renewal-request', $details)
+            ->assertRedirect($public)->assertSessionHas('success', 'Your renewal request was received. The Accommodation team will follow up.');
+        $this->get($queue)->assertRedirect();
+        $this->assertDatabaseCount('accommodation_tenants', 1);
+        $this->assertDatabaseCount('accommodation_eoi_submissions', 0);
+        $this->assertDatabaseCount('accommodation_move_outs', 0);
+        $this->assertDatabaseCount('accommodation_renewal_requests', 1);
+        $staff = User::factory()->create(['role' => 'accommodation']);
+        $this->actingAs($staff)->get($queue)->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('requests.data', 1)->where('requests.data.0.email', $tenant->email));
+        $record = $this->start($tenant);
+        Event::fake([MessageSent::class]);
+        $this->action($record, 'renew', ['notes' => 'Verified public request against the tenant record.'])->assertSessionHasNoErrors();
+        $message = Event::dispatched(MessageSent::class)->last()[0]->message;
+        $this->assertSame($tenant->email, $message->getTo()[0]->getAddress());
+        $this->assertStringContainsString('/apply/tenancy-renewal/', $message->getTextBody());
+        $this->from($queue)->post($queue.'/1/review')->assertRedirect($queue);
+        $this->get($queue)->assertInertia(fn (AssertableInertia $page) => $page->has('requests.data', 0));
+        $this->assertDatabaseHas('accommodation_renewal_requests', ['reviewed_by' => $staff->id]);
+        $this->assertDatabaseCount('accommodation_tenants', 1);
+        $this->assertDatabaseCount('accommodation_eoi_submissions', 0);
+    }
+
     public function test_profile_and_pipeline_share_stages_and_switch_preserves_history_without_sending_email(): void
     {
         $this->withoutVite();
