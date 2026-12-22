@@ -172,7 +172,7 @@ class MultiplePaymentProofTest extends TestCase
         $receivable->payments()->create(['amount' => 200, 'paid_on' => '2026-11-03', 'reference' => 'FINANCE-200']);
         $usd = $this->invoice(100, 'USD');
         $this->receivable($usd)->payments()->create(['amount' => 100, 'paid_on' => '2026-11-04', 'reference' => 'FINANCE-USD']);
-        $legacy = $this->invoice(500, 'NZD', Lead::create(['first_name' => 'Legacy', 'is_immigration_case' => true]));
+        $legacy = $this->invoice(500, 'NZD', Lead::create(['first_name' => 'Legacy', 'last_name' => 'Case', 'is_immigration_case' => true]));
         $legacy->update(['status' => 'Approved']);
         $summary = app(PaymentProofService::class)->casePaymentSummary();
         $this->assertCount(3, $summary);
