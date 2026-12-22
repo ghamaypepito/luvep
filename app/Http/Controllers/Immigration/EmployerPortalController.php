@@ -14,7 +14,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -66,6 +65,7 @@ class EmployerPortalController extends Controller
                 ->select('id', 'legal_name', 'contact_email', 'portal_requested_at')
                 ->with('portalAccount:id,immigration_employer_id,email,is_active')
                 ->orderByDesc('portal_requested_at')->paginate(25),
+            'canManageLoginDetails' => $request->user()->can('administer-accounts'),
             'credentials' => $encrypted ? json_decode(Crypt::decryptString($encrypted), true, flags: JSON_THROW_ON_ERROR) : null,
         ])->toResponse($request)->header('Cache-Control', 'private, no-store');
     }
@@ -73,7 +73,7 @@ class EmployerPortalController extends Controller
     public function generate(Request $request, int $employer)
     {
         $this->staff($request);
-        $password = Str::random(24);
+        $password = app(\App\Services\PortalPassphrase::class)->generate();
         try {
             $account = $this->createAccount($employer, $password);
         } catch (UniqueConstraintViolationException) {
@@ -98,6 +98,30 @@ class EmployerPortalController extends Controller
                 'lead_id' => 'Employer #'.$employer,
             ], JSON_THROW_ON_ERROR)),
         ]);
+    }
+
+    public function resetInvitationPassword(Request $request, int $employer)
+    {
+        $this->staff($request);
+        $request->validate(['confirm_reset' => ['required', 'accepted']]);
+
+        $credentials = DB::transaction(function () use ($employer) {
+            $record = ImmigrationEmployer::lockForUpdate()->findOrFail($employer);
+            $account = $record->portalAccount()->lockForUpdate()->firstOrFail();
+            abort_unless($account->is_active && $account->role === User::ROLE_EMPLOYER, 422, 'The employer account is inactive.');
+            $password = app(\App\Services\PortalPassphrase::class)->generate();
+            $account->forceFill(['password' => $password, 'remember_token' => null])->save();
+            app(\App\Services\Immigration\FamilyAssessmentAccess::class)->removeDatabaseSessions($account);
+            ActivityLog::record('immigration_employer.portal_password_reset', [
+                'entity_type' => ImmigrationEmployer::class, 'entity_id' => $record->id,
+                'properties' => ['account_id' => $account->id],
+            ]);
+
+            return ['email' => $account->email, 'password' => $password, 'name' => $account->name,
+                'login_url' => route('login'), 'lead_id' => 'Employer #'.$record->id];
+        });
+
+        return response()->json(['credentials' => $credentials])->header('Cache-Control', 'private, no-store');
     }
 
     private function createAccount(int $employer, string $password): User

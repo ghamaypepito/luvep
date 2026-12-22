@@ -85,7 +85,7 @@ class HandleInertiaRequests extends Middleware
                 // Admin Portal Invitations — single-shot credential surfacing.
                 'invitation_link' => $request->session()->get('invitation_link'),
                 'invitation_link_lead_id' => $request->session()->get('invitation_link_lead_id'),
-                'generated_credentials' => $request->session()->get('generated_credentials'),
+
                 // Lead CSV import summary — surfaces +N new / N updated / N skipped chip.
                 'import_summary' => $request->session()->get('import_summary'),
                 // Assessment draft save — distinct from `success` so the page

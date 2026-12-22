@@ -8,11 +8,11 @@ use App\Mail\AffiliatePortalCredentials;
 use App\Models\ActivityLog;
 use App\Models\AffiliateApplication;
 use App\Models\User;
+use App\Services\PortalPassphrase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\Mailer\Exception\TransportExceptionInterface;
 
@@ -61,6 +61,7 @@ class AffiliatePortalInvitationController extends Controller
                             ->map(fn (User $recipient) => [
                                 'name' => $recipient->name, 'email' => $recipient->email,
                                 'requires_confirmation' => $this->requiresResetConfirmation($recipient),
+                                'active' => $recipient->is_active,
                                 'url' => route('admin.portal-invitations.affiliates.credentials', [
                                     'agent' => $partner, 'representative' => $recipient->is($partner) ? null : $recipient->id,
                                 ]),
@@ -179,7 +180,7 @@ class AffiliatePortalInvitationController extends Controller
                 throw ValidationException::withMessages(['confirm_reset' => 'Confirm before issuing credentials for an existing login.']);
             }
 
-            $password = Str::password(20);
+            $password = app(PortalPassphrase::class)->generate();
             $recipient->forceFill([
                 'is_active' => true,
                 'password' => $password,

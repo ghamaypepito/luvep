@@ -1008,14 +1008,18 @@ Route::middleware(['auth'])->group(function () {
             ->middleware('can:administer-accounts')->whereNumber('id')->name('admin.portal-invitation.family-review');
         Route::post('/admin/leads/{id}/portal-invitation/family-cases', [LeadPortalInvitationController::class, 'grantFamilyCases'])
             ->middleware('can:administer-accounts')->whereNumber('id')->name('admin.portal-invitation.family-cases');
+        Route::get('/admin/leads/{id}/portal-invitation/login-details', [LeadPortalInvitationController::class, 'loginDetails'])
+            ->middleware('can:administer-accounts')->whereNumber('id')->name('admin.portal-invitation.login-details');
         Route::post('/admin/leads/{id}/portal-invitation/reset-password', [LeadPortalInvitationController::class, 'resetPassword'])
-            ->name('admin.portal-invitation.reset-password');
+            ->middleware(['can:administer-accounts', 'throttle:10,1'])->whereNumber('id')->name('admin.portal-invitation.reset-password');
     });
 
     $employerPortal = \App\Http\Controllers\Immigration\EmployerPortalController::class;
     Route::middleware('module:employer_portal_invitation')->group(function () use ($employerPortal) {
         Route::get('/admin/portal-invitations/employers', [$employerPortal, 'invitations'])->name('admin.employer-portal-invitations');
         Route::post('/admin/portal-invitations/employers/{employer}/generate', [$employerPortal, 'generate'])->whereNumber('employer');
+        Route::post('/admin/portal-invitations/employers/{employer}/reset-password', [$employerPortal, 'resetInvitationPassword'])
+            ->middleware(['can:administer-accounts', 'throttle:10,1'])->whereNumber('employer');
     });
     Route::get('/portal/employer/dashboard', [$employerPortal, 'dashboard'])->name('employer-portal.dashboard');
     Route::get('/portal/employer/track/{employer}', [$employerPortal, 'track'])->whereNumber('employer')->name('employer-portal.track');

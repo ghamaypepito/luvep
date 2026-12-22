@@ -4,6 +4,7 @@ import axios from "axios";
 import { toast } from "sonner";
 import Pagination from "@/components/ui/Pagination";
 import RowMenu from "@/components/immigration/RowMenu";
+import PortalLoginDetailsDialog from "@/components/PortalLoginDetailsDialog";
 
 const actionStyle = "rounded-lg border px-3 py-2 text-sm font-medium hover:bg-gray-50 disabled:opacity-50";
 const dateLabel = date => date ? new Date(date).toLocaleString("en-NZ") : "—";
@@ -12,6 +13,7 @@ export default function AffiliatePortalInvitations({ invitations }) {
     const [busy, setBusy] = useState(false);
     const [earlyAccess, setEarlyAccess] = useState(null);
     const [credentialRecipients, setCredentialRecipients] = useState(null);
+    const [loginDetails, setLoginDetails] = useState(null);
     const send = url => router.post(url, {}, {
         preserveScroll: true,
         onStart: () => setBusy(true),
@@ -65,6 +67,8 @@ export default function AffiliatePortalInvitations({ invitations }) {
                     <td className="px-5 py-4">{invitation.status !== "Unavailable" && <RowMenu label={`Actions for ${invitation.name}`} items={[
                         invitation.approve_url && { key: "approve", label: "Approve and send email", disabled: busy, onClick: () => send(invitation.approve_url) },
                         invitation.early_access_url && { key: "early", label: "Grant Early Access", disabled: busy, onClick: () => setEarlyAccess(invitation) },
+                        invitation.sign_in_url && invitation.credential_recipients.some(recipient => recipient.active)
+                            && { key: "details", label: "View login details", onClick: () => setLoginDetails(invitation) },
                         invitation.credential_recipients.length > 0 && { key: "credentials", label: "Generate credentials", disabled: busy, onClick: () => setCredentialRecipients(invitation.credential_recipients) },
                         invitation.resend_url && { key: "resend", label: "Resend setup email", disabled: busy, onClick: () => send(invitation.resend_url) },
                         invitation.sign_in_url && { key: "copy", label: "Copy sign-in instructions", onClick: () => copy(invitation) },
@@ -76,6 +80,8 @@ export default function AffiliatePortalInvitations({ invitations }) {
         </div>
         <Pagination links={invitations.links} />
         {earlyAccess && <EarlyAccessDialog invitation={earlyAccess} onClose={() => setEarlyAccess(null)} />}
+        {loginDetails && <PortalLoginDetailsDialog accounts={loginDetails.credential_recipients.filter(recipient => recipient.active)}
+            loginUrl={loginDetails.sign_in_url} onClose={() => setLoginDetails(null)} />}
         {credentialRecipients && <CredentialDialog recipients={credentialRecipients} onClose={() => setCredentialRecipients(null)} />}
     </div>;
 }
