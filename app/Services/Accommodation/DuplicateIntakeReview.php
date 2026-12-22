@@ -78,7 +78,12 @@ class DuplicateIntakeReview
         return $row ? $this->record($kind, $row) : null;
     }
 
-    public function reviewPage(int $page): array
+    private function recordMatches(array $record, string $search): bool
+    {
+        return $search === '' || mb_stripos(implode(' ', [$record['name'], $record['email'], $record['phone']]), $search) !== false;
+    }
+
+    public function reviewPage(int $page, string $search): array
     {
         $records = [];
         $buckets = [];
@@ -140,7 +145,8 @@ class DuplicateIntakeReview
             }
             foreach ($possible as $other => $reasons) {
                 if (isset($reviewed[$key.'/'.$other]) || $root($key) === $root($other)
-                    || ($linkedApplications[$key] ?? null) === $other || ($linkedApplications[$other] ?? null) === $key) {
+                    || ($linkedApplications[$key] ?? null) === $other || ($linkedApplications[$other] ?? null) === $key
+                    || (! $this->recordMatches($record, $search) && ! $this->recordMatches($records[$other], $search))) {
                     continue;
                 }
                 if ($skip > 0) {
@@ -160,8 +166,13 @@ class DuplicateIntakeReview
         }
 
         return [
-            'candidates' => new Paginator($candidates, 20, $page, ['path' => route('portal.accommodation.duplicate-review', absolute: false)]),
-            'groups' => array_values(array_map('array_values', array_filter($groups, fn ($group) => count($group) > 1))),
+            'search' => $search,
+            'candidates' => new Paginator($candidates, 20, $page, [
+                'path' => route('portal.accommodation.duplicate-review', absolute: false),
+                'query' => $search !== '' ? ['search' => $search] : [],
+            ]),
+            'groups' => array_values(array_map('array_values', array_filter($groups,
+                fn ($group) => count($group) > 1 && collect($group)->contains(fn ($record) => $this->recordMatches($record, $search))))),
             'recentReviews' => $reviews->take(20)->map(fn ($review) => [
                 'id' => $review->id, 'first' => $records[$review->first_record] ?? null,
                 'second' => $records[$review->second_record] ?? null, 'decision' => $review->decision,
