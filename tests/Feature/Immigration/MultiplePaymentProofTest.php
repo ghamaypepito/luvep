@@ -194,7 +194,7 @@ class MultiplePaymentProofTest extends TestCase
     public function test_imported_receipt_uses_the_verified_document_reference_and_case(): void
     {
         $invoice = $this->invoice(1200);
-        $invoice->update(['invoice_number' => 'INV-90042', 'notes' => null]);
+        $invoice->update(['invoice_number' => 'INV-90042', 'notes' => null, 'status' => 'Approved']);
         $import = FinanceReceivable::create([
             'invoice_no' => 'INVOICE-90042', 'lead_id' => $this->lead->id, 'client_name' => 'Synthetic Payment',
             'amount' => 1200, 'currency' => 'NZD', 'issue_date' => '2026-11-01', 'due_date' => '2026-11-15', 'status' => 'sent',
@@ -214,6 +214,7 @@ class MultiplePaymentProofTest extends TestCase
         $this->assertDatabaseHas('payment_proof_reviews', ['document_id' => $proof->id, 'ledger_payment_id' => $payment->id]);
         $this->assertDatabaseCount('case_finance_payments', 0);
         $this->assertNull($import->fresh()->invoice_document_id);
+        $this->assertSame('partially_paid', app(PaymentProofService::class)->casePaymentSummary()->sole()['status']);
     }
 
     public function test_proof_delete_only_removes_the_selected_unconfirmed_file(): void
