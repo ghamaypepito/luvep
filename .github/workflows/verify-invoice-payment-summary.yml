@@ -1,49 +1,38 @@
-name: Verify Immigration invoice payment summary
+name: Verify PR 366 on deployed staging
 on:
   push:
     branches: [codex/verify-immigration-invoice-payment-summary]
 permissions:
   contents: read
+  actions: read
 jobs:
-  focused:
+  staging:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+      QA_HOST: ${{ secrets.VPS_HOST }}
+      QA_USER: ${{ secrets.VPS_USER }}
     steps:
+      - name: Wait for the PR 366 staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 50950305113 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
       - uses: actions/checkout@v4
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: '8.3'
-          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
-          coverage: none
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - run: composer install --no-interaction --prefer-dist
-      - run: npm ci && npm run build
       - run: |
-          cp .env.example .env
-          php artisan key:generate
-          php artisan test --filter 'MultiplePaymentProofTest|InvoiceReceivable|FinanceReceivable|InstallmentPlan'
-          node --test tests/js/payment-proof-review.test.mjs
-      - run: npx playwright install --with-deps chromium
-      - name: Verify the invoice workspace in Chromium with synthetic records
-        env:
-          APP_ENV: testing
-          APP_URL: http://127.0.0.1:8010
-          DB_CONNECTION: sqlite
-          MAIL_MAILER: array
-          CACHE_STORE: array
-          SESSION_DRIVER: file
-          QUEUE_CONNECTION: sync
-        run: |
-          touch database/qa-invoice-summary.sqlite
-          export DB_DATABASE="$PWD/database/qa-invoice-summary.sqlite"
-          php artisan migrate --force
-          php artisan serve --host=127.0.0.1 --port=8010 > /tmp/qa-invoice-server.log 2>&1 &
-          for attempt in {1..20}; do curl -fs -o /dev/null http://127.0.0.1:8010/login && break; sleep 1; done
-          node .github/staging-tests/invoice-summary.mjs
+          npm --prefix /tmp/qa-invoice install --no-save --package-lock=false @playwright/test@1.63.0
+          /tmp/qa-invoice/node_modules/.bin/playwright install --with-deps chromium
+          ln -s /tmp/qa-invoice/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - run: node .github/staging-tests/invoice-summary-deployed.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Invoice-payment-summary-browser-screenshots
+          name: PR-366-deployed-staging-screenshots
           path: proof/*.png
           retention-days: 14
