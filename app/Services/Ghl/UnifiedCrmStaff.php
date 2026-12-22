@@ -24,8 +24,7 @@ class UnifiedCrmStaff
             Cache::lock('unified-crm-staff:'.$user->id, 75)->block(3, function () use ($user) {
                 $user->refresh();
                 $deleting = $user->highlevel_sync_status === 'deletion_pending';
-                $desired = $user->highlevel_access && $user->is_active && ! $user->trashed()
-                    && ! in_array($user->role, ['agent', 'sub_agent', 'lead', 'revoked_lead'], true);
+                $desired = $user->highlevel_access && \App\Support\UnifiedCrmAccess::staff($user);
                 if ($deleting && $desired) {
                     return;
                 }

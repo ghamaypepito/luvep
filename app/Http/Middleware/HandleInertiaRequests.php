@@ -50,6 +50,8 @@ class HandleInertiaRequests extends Middleware
 
         return [
             ...parent::share($request), 'userView' => \App\Services\UserView::props($request),
+            'staffEmailSettings' => \App\Support\UnifiedCrmAccess::enabled() && \App\Support\UnifiedCrmAccess::staff($request->user())
+                && ! $request->user()->isAdmin() && ! $request->attributes->has('user_view_actor'),
             'unifiedCrmPreview' => \App\Support\UnifiedCrmAccess::enabled() && ($request->user()?->isAdmin() ?? false),
             'media_drive' => ['max_upload_mb' => \App\Services\MediaDrive\Limits::maxUploadMb()],
             'hr' => fn () => config('hr.enabled') && $request->user() ? app(\App\Services\Hr\HrContext::class)->props($request) : null,

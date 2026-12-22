@@ -51,6 +51,20 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         if (\App\Support\UnifiedCrmAccess::enabled() || $this->app->environment('testing')) {
+            \App\Models\User::saved(function ($user) {
+                if ($user->highlevel_sender_email || ! ($user->wasRecentlyCreated || $user->wasChanged(['role', 'is_active', 'deleted_at']))
+                    || ! \App\Services\Ghl\UnifiedCrmConnection::personalOnly()) {
+                    return;
+                }
+                // Staff created without an explicit active flag use the database default.
+                if ($user->is_active === null) {
+                    $user->refresh();
+                }
+                if (\App\Support\UnifiedCrmAccess::staff($user)) {
+                    app(\App\Services\Ghl\UnifiedCrmConnection::class)->assignStaffSender($user);
+                }
+            });
+
             foreach ([\App\Models\LeadDocument::class, \App\Models\Agreement::class] as $model) {
                 $model::updated(fn ($record) => app(\App\Services\UnifiedCrmLeadActivity::class)->recordSignature($record));
             }

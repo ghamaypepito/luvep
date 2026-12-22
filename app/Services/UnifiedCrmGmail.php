@@ -27,10 +27,34 @@ class UnifiedCrmGmail
 
     private const SENDS = 'unified_crm_email_sends';
 
+    private function credential(string $key): string
+    {
+        if (config('services.crm_gmail.client_id')) {
+            return (string) config('services.crm_gmail.'.$key);
+        }
+        $encrypted = \App\Models\Setting::get('unified_crm_gmail.'.$key);
+        try {
+            return $encrypted ? Crypt::decryptString($encrypted) : '';
+        } catch (\Illuminate\Contracts\Encryption\DecryptException) {
+            return '';
+        }
+    }
+
+    public function clientId(): string
+    {
+        return $this->credential('client_id');
+    }
+
+    public function redirectUri(): string
+    {
+        return app()->environment('production') ? 'https://luvep.com/portal/unified-crm/gmail/callback'
+            : config('services.crm_gmail.redirect_uri');
+    }
+
     public function configured(): bool
     {
-        return \App\Support\UnifiedCrmAccess::enabled() && config('services.crm_gmail.client_id')
-            && config('services.crm_gmail.client_secret');
+        return \App\Support\UnifiedCrmAccess::enabled() && $this->clientId()
+            && $this->credential('client_secret');
     }
 
     public function account(User $user): ?object
@@ -41,8 +65,8 @@ class UnifiedCrmGmail
     private function googleToken(array $parameters): array
     {
         return Http::asForm()->timeout(10)->post('https://oauth2.googleapis.com/token', [
-            'client_id' => config('services.crm_gmail.client_id'),
-            'client_secret' => config('services.crm_gmail.client_secret'),
+            'client_id' => $this->clientId(),
+            'client_secret' => $this->credential('client_secret'),
             ...$parameters,
         ])->throw()->json();
     }
@@ -67,9 +91,13 @@ class UnifiedCrmGmail
         if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
             throw new RuntimeException('Google did not confirm a mailbox address.');
         }
-        DB::table(self::ACCOUNTS)->upsert([
-            'user_id' => $user->id, 'email' => $email, 'refresh_token' => Crypt::encryptString($token['refresh_token']),
-        ], ['user_id'], ['email', 'refresh_token']);
+        // MySQL upsert also matches the unique mailbox index, which could replace another user's token.
+        if (DB::table(self::ACCOUNTS)->where('email', $email)->where('user_id', '!=', $user->id)->exists()) {
+            throw new RuntimeException('This Gmail account is already connected.');
+        }
+        DB::table(self::ACCOUNTS)->updateOrInsert(['user_id' => $user->id], [
+            'email' => $email, 'refresh_token' => Crypt::encryptString($token['refresh_token']),
+        ]);
     }
 
     public function disconnect(User $user): void

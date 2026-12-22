@@ -194,8 +194,8 @@ class UnifiedCrmPreviewController extends Controller
             'name' => $user->name,
             'userId' => $user->id,
             'sender' => $connection->sender($user),
-            'staffSender' => $connection->sender($user) !== $connection->sender(),
-            'emailConfigured' => $connection->token() !== '' && $connection->sender() !== '',
+            'staffSender' => $connection->sender($user) !== '' && $connection->sender($user) !== $connection->sender(),
+            'emailConfigured' => $connection->token() !== '' && $connection->sender($user) !== '',
             'staffLinked' => (bool) $connection->linkedStaffId($user),
             'staffEmail' => $user->email,
             'signature' => $preferences['signature'] ?? '',
@@ -207,9 +207,21 @@ class UnifiedCrmPreviewController extends Controller
         ];
     }
 
+    private function guardGmail(Request $request): void
+    {
+        abort_unless(\App\Support\UnifiedCrmAccess::enabled(), 404);
+        abort_unless(\App\Support\UnifiedCrmAccess::staff($request->user()) && ! $request->attributes->has('user_view_actor'), 403);
+    }
+
+    public function staffEmail(Request $request)
+    {
+        $this->guardGmail($request);
+        return response()->view('staff-email', $this->emailAccount($request))->header('Cache-Control', 'no-store');
+    }
+
     public function connectGmail(Request $request, UnifiedCrmGmail $gmail): RedirectResponse
     {
-        $this->guard($request);
+        $this->guardGmail($request);
         abort_unless($gmail->configured(), 503, 'Gmail OAuth is not configured for this site.');
         $state = Str::random(64);
         $verifier = Str::random(64);
@@ -218,8 +230,8 @@ class UnifiedCrmPreviewController extends Controller
         ]);
 
         return redirect()->away('https://accounts.google.com/o/oauth2/v2/auth?'.http_build_query([
-            'client_id' => config('services.crm_gmail.client_id'),
-            'redirect_uri' => config('services.crm_gmail.redirect_uri'),
+            'client_id' => $gmail->clientId(),
+            'redirect_uri' => $gmail->redirectUri(),
             'response_type' => 'code', 'scope' => UnifiedCrmGmail::SEND_SCOPE.' '.UnifiedCrmGmail::READ_SCOPE,
             'state' => $state, 'access_type' => 'offline', 'prompt' => 'consent select_account',
             'code_challenge_method' => 'S256',
@@ -229,17 +241,17 @@ class UnifiedCrmPreviewController extends Controller
 
     public function gmailCallback(Request $request, UnifiedCrmGmail $gmail): RedirectResponse
     {
-        $this->guard($request);
+        $this->guardGmail($request);
         $pending = $request->session()->pull('crm_gmail_oauth');
         abort_unless($gmail->configured() && $pending && $pending['user'] === $request->user()->id
             && $pending['expires'] >= now()->timestamp && is_string($request->query('state'))
             && hash_equals($pending['state'], $request->query('state')), 403, 'Gmail authorization expired or could not be verified.');
-        $target = route('portal.unified-crm', ['page' => 'account']);
+        $target = ! $request->user()->isAdmin() ? url('/portal/staff-email').'?page=account' : route('portal.unified-crm', ['page' => 'account']);
         if (! is_string($request->query('code')) || $request->query('code') === '' || $request->query('error')) {
             return redirect()->to($target.'&gmail=cancelled');
         }
         try {
-            $gmail->connect($request->user(), $request->query('code'), config('services.crm_gmail.redirect_uri'), $pending['verifier']);
+            $gmail->connect($request->user(), $request->query('code'), $gmail->redirectUri(), $pending['verifier']);
         } catch (Throwable) {
             return redirect()->to($target.'&gmail=failed');
         }
@@ -247,10 +259,13 @@ class UnifiedCrmPreviewController extends Controller
         return redirect()->to($target.'&gmail=connected');
     }
 
-    public function disconnectGmail(Request $request, UnifiedCrmGmail $gmail): JsonResponse
+    public function disconnectGmail(Request $request, UnifiedCrmGmail $gmail): JsonResponse|RedirectResponse
     {
-        $this->guard($request);
+        $this->guardGmail($request);
         $gmail->disconnect($request->user());
+        if (! $request->expectsJson()) {
+            return redirect('/portal/staff-email?gmail=disconnected');
+        }
 
         return response()->json($this->emailAccount($request))->header('Cache-Control', 'no-store');
     }

@@ -52,7 +52,7 @@ function SalesEmail({ contact, account, historyUrl, leadUrl }) {
     }
 
     return <main className="sales-crm-email">
-        <a href={leadUrl}>← Back to lead</a>
+        <div className="sales-crm-email-actions"><a href={leadUrl}>← Back to lead</a><a href="/portal/staff-email">Email settings</a></div>
         <header>
             <div><p>Sales · CRM email</p><h1>{contact.name}</h1><p>{contact.details.email}</p></div>
             <button type="button" className="primary" disabled={loading || !(history.canSend || history.canSendGmail)} onClick={() => open('new')}>Compose email</button>

@@ -242,7 +242,7 @@ class UserController extends Controller
     private function updateHighLevelAccess(Request $request, User $user, array $input): void
     {
         if (\App\Support\UnifiedCrmAccess::enabled() && $request->user()?->isSuperAdmin() && array_key_exists('highlevel_access', $input)) {
-            $eligible = ! in_array($user->role, ['agent', 'sub_agent', 'lead', 'revoked_lead'], true);
+            $eligible = ! $user->affiliate_company_representative && in_array($user->role, config('hr.internal_roles'), true);
             $user->forceFill(['highlevel_access' => $eligible && (bool) $input['highlevel_access']])->saveQuietly();
         }
         app(UnifiedCrmStaff::class)->sync($user);

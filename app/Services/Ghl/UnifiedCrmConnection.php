@@ -32,7 +32,17 @@ class UnifiedCrmConnection
         $workspace = $this->setting('sender', 'crm_email_from');
         $staff = $user?->highlevel_sender_email;
 
+        if ($user && $this->personalOnly()) {
+            return \App\Support\UnifiedCrmAccess::staff($user) && $staff && $this->isStaffSender($staff, $workspace)
+                ? $staff : '';
+        }
+
         return $staff && $this->isStaffSender($staff, $workspace) ? $staff : $workspace;
+    }
+
+    public static function personalOnly(): bool
+    {
+        return \App\Support\UnifiedCrmAccess::enabled() && (bool) Setting::get('unified_crm_ghl.personal_only', false);
     }
 
     public function assignStaffSender(User $user): void
@@ -44,9 +54,12 @@ class UnifiedCrmConnection
         $workspace = $this->sender();
         $domain = strtolower(substr(strrchr($workspace, '@') ?: '', 1));
         $localPart = strtolower(strstr($user->email, '@', true) ?: '');
-        $localPart = substr(trim(preg_replace('/[^a-z0-9]+/', '.', $localPart), '.'), 0, 45);
+        $localPart = trim(substr(preg_replace('/[^a-z0-9]+/', '.', $localPart), 0, 45), '.');
         $candidate = ($localPart ?: 'staff-'.$user->id).'@'.$domain;
 
+        if (strcasecmp($candidate, $workspace) === 0) {
+            $candidate = 'staff-'.$user->id.'@'.$domain;
+        }
         if (! $this->isStaffSender($candidate, $workspace)) {
             return;
         }
@@ -55,7 +68,15 @@ class UnifiedCrmConnection
             $candidate = ($localPart ?: 'staff').'.staff-'.$user->id.'@'.$domain;
         }
 
-        $user->forceFill(['highlevel_sender_email' => $candidate])->saveQuietly();
+        try {
+            $user->forceFill(['highlevel_sender_email' => $candidate])->saveQuietly();
+        } catch (\Illuminate\Database\UniqueConstraintViolationException $e) {
+            // A concurrent onboarding may have claimed the same login prefix.
+            if (! User::withTrashed()->where('highlevel_sender_email', $candidate)->exists()) {
+                throw $e;
+            }
+            $user->forceFill(['highlevel_sender_email' => 'luvep-staff-'.$user->id.'@'.$domain])->saveQuietly();
+        }
     }
 
     private function isStaffSender(string $staff, string $workspace): bool

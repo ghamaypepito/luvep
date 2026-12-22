@@ -5,7 +5,7 @@ import PreviewBanner from '../hr/PreviewBanner';
 import '../../../css/hr.css';
 import { Link, usePage, router } from "@inertiajs/react";
 import { useState, useEffect } from "react";
-import { Menu, X, Settings, LogOut, ChevronDown, Eye, ArrowLeft, Sparkles, LayoutGrid, GraduationCap, Languages, Globe, Building2, Building, Wallet, UserRound, UserCheck, Users, KeyRound, FolderOpen, BookOpen } from "lucide-react";
+import { Menu, X, Mail, Settings, LogOut, ChevronDown, Eye, ArrowLeft, Sparkles, LayoutGrid, GraduationCap, Languages, Globe, Building2, Building, Wallet, UserRound, UserCheck, Users, KeyRound, FolderOpen, BookOpen } from "lucide-react";
 
 // Admin-area restricted modules that, when granted via Module Management, should
 // surface as a sidebar link for a NON-admin staffer (admins already see them in
@@ -440,6 +440,9 @@ export default function DashboardLayout({
                     </Link>
                 )}
 
+                {props.staffEmailSettings && <a href="/portal/staff-email" className="flex items-center gap-3 px-3 py-2 text-[13px] font-medium text-gray-600 hover:bg-gray-50 rounded-lg">
+                    <Mail size={18} /> Email settings
+                </a>}
                 <button
                     onClick={handleLogout}
                     className="flex items-center gap-3 px-3 py-2 text-[13px] font-medium text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors w-full text-left group"

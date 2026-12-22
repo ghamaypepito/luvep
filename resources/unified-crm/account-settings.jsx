@@ -111,7 +111,7 @@ export function AccountSettings({ account, onSave, onCheckConnection, onLinkAcco
                 </header>
                 <div className="account-connection-row">
                     <span className="account-connection-icon"><Mail/></span>
-                    <div><b>{account.staffSender ? 'Your default business email' : 'Workspace email'}</b><p>{account.sender || 'No shared sender configured'}</p></div>
+                    <div><b>{account.staffSender ? 'Your default business email' : 'Workspace email'}</b><p>{account.sender || 'No business sender configured'}</p></div>
                     <ConnectionStatus status={connectionStatus?.workspace ?? (account.emailConfigured ? 'configured' : 'not_configured')}/>
                 </div>
                 <div className="account-connection-row">

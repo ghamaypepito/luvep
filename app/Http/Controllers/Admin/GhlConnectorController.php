@@ -24,6 +24,8 @@ class GhlConnectorController extends Controller
     private function unifiedCrmState(UnifiedCrmConnection $connection): array
     {
         return [
+            'personalOnly' => $connection->personalOnly(),
+            'gmailConfigured' => app(\App\Services\UnifiedCrmGmail::class)->configured(),
             'messagesConfigured' => $connection->token() !== '',
             'staffConfigured' => $connection->staffToken() !== '',
             'companyId' => $connection->companyId(),
@@ -42,6 +44,9 @@ class GhlConnectorController extends Controller
             'sender' => 'nullable|email:rfc|max:255',
             'recipient' => 'nullable|email:rfc|max:255',
         ]);
+        if ($connection->personalOnly()) {
+            unset($values['sender']);
+        }
         DB::transaction(function () use ($values) {
             foreach ($values as $key => $value) {
                 if (in_array($key, ['messages_token', 'staff_token'], true)) {

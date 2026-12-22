@@ -561,6 +561,14 @@ Route::post('/api/sync-calendar', [App\Http\Controllers\SyncController::class, '
 // middleware nested below narrows each section ('portal:admin', 'portal:sales', …).
 Route::middleware(['auth'])->group(function () {
 
+    Route::get('/portal/staff-email', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'staffEmail']);
+    Route::get('/portal/unified-crm/gmail/connect', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'connectGmail'])
+        ->middleware('throttle:6,1');
+    Route::get('/portal/unified-crm/gmail/callback', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'gmailCallback'])
+        ->middleware('throttle:10,1');
+    Route::post('/portal/unified-crm/gmail/disconnect', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'disconnectGmail'])
+        ->middleware('throttle:6,1');
+
     Route::get('/help-center', [\App\Http\Controllers\HelpCenterController::class, 'index'])->name('help-center');
 
     Route::get('/creative-requests', [\App\Http\Controllers\CreativeRequestController::class, 'index'])->name('creative.index');
@@ -655,6 +663,8 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/admin/marketing-connectors', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'index']);
         Route::post('/admin/marketing-connectors', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'update']);
         Route::post('/admin/marketing-connectors/unified-crm', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'saveUnifiedCrm']);
+        Route::post('/admin/marketing-connectors/unified-crm/import', \App\Http\Controllers\Admin\CrmEmailSetupController::class)
+            ->middleware('throttle:8,1');
         Route::post('/admin/marketing-connectors/unified-crm/verify', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'verifyUnifiedCrm'])->middleware('throttle:8,1');
         Route::post('/admin/marketing-connectors/test', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'test'])->middleware('throttle:5,1');
         Route::get('/admin/ai-connectors', [\App\Http\Controllers\Admin\ClaudeConnectorController::class, 'index']);
@@ -800,12 +810,6 @@ Route::middleware(['auth'])->group(function () {
             'record' => '[a-zA-Z0-9_-]+',
             'tab' => '[a-z-]+',
         ])->name('portal.unified-crm');
-        Route::get('/portal/unified-crm/gmail/connect', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'connectGmail'])
-            ->middleware('throttle:6,1');
-        Route::get('/portal/unified-crm/gmail/callback', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'gmailCallback'])
-            ->middleware('throttle:10,1');
-        Route::post('/portal/unified-crm/gmail/disconnect', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'disconnectGmail'])
-            ->middleware('throttle:6,1');
         Route::post('/portal/unified-crm/email-account/link', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'linkHighLevelAccount'])
             ->middleware('throttle:6,1');
         Route::get('/portal/unified-crm/email-account/connection', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'checkEmailConnection'])

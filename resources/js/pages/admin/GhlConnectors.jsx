@@ -111,13 +111,14 @@ function UnifiedCrmSetup({ initial }) {
         ['messages_token', 'CRM messages token', 'password', saved.messagesConfigured],
         ['staff_token', 'Staff management token', 'password', saved.staffConfigured],
         ['company_id', 'HighLevel company ID', 'text'],
-        ['sender', 'Approved From address', 'email'],
+        ...(saved.personalOnly ? [] : [['sender', 'Approved From address', 'email']]),
         ['recipient', 'Test recipient (optional)', 'email'],
     ];
 
     return <section className="mt-9 border-t border-gray-200 pt-7">
         <h2 className="text-xl font-bold text-gray-900">Unified CRM connection</h2>
         <p className="mt-2 text-sm text-gray-600">Use sub-account credentials. Set a test recipient to restrict admin email. Leave blank in production to email the selected contact.</p>
+        {saved.personalOnly && <p className="mt-3 text-sm font-semibold">Individual @mail.luvep.com senders enabled · Gmail {saved.gmailConfigured ? 'configured' : 'unavailable'}</p>}
         <form className="mt-5 space-y-4" onSubmit={save}>
             {inputs.map(([key, label, type, exists]) => <label key={key} className="block text-sm font-medium">
                 {label}{exists ? ' · saved' : ''}
@@ -135,5 +136,46 @@ function UnifiedCrmSetup({ initial }) {
             </div>
             {status && <p className="text-sm text-gray-700" role="status">{status}</p>}
         </form>
+        {!saved.personalOnly && <EmailImport endpoint={endpoint + '/import'} />}
     </section>;
+}
+
+function EmailImport({ endpoint }) {
+    const [key, setKey] = useState('');
+    const [file, setFile] = useState(null);
+    const [result, setResult] = useState('');
+    const [busy, setBusy] = useState(false);
+    async function submit() {
+        setBusy(true);
+        setResult('');
+        try {
+            const { data } = await axios.post(endpoint, key ? { action: 'apply', sealed: (await file.text()).trim() } : { action: 'prepare' });
+            if (data.publicKey) {
+                setKey(data.publicKey);
+            } else {
+                setResult('HighLevel verified. Gmail configured. Individual senders confirmed for ' + data.senders + ' active staff.');
+                setKey('');
+            }
+        } catch (error) {
+            setKey('');
+            setResult(error.response?.data?.message || 'Import failed. Prepare a new key and try again.');
+        } finally {
+            setFile(null);
+            setBusy(false);
+        }
+    }
+    return <details className="mt-6 rounded-xl border border-gray-200 p-4 text-sm space-y-3">
+        <summary className="cursor-pointer font-semibold">Import encrypted email configuration</summary>
+        <p>Use a trusted LuvEP export to replace CRM credentials for HighLevel and Google OAuth. Each active staff member gets an individual @mail.luvep.com sender. No mailboxes or permissions are transferred.</p>
+        {key && <>
+            <p>One-time public key · expires in 10 minutes</p>
+            <code className="block break-all select-all">{key}</code>
+            <label className="block">Encrypted configuration<input type="file" className="block mt-2" disabled={busy} onChange={e => setFile(e.target.files[0])} /></label>
+        </>}
+        {result && <p role="status">{result}</p>}
+        {result.startsWith('HighLevel verified') ? <button className="underline" onClick={() => window.location.reload()}>Refresh settings</button> :
+            <button disabled={busy || (!!key && !file)} onClick={submit} className="rounded-lg border px-4 py-2 font-semibold disabled:opacity-50">
+                {busy ? 'Working…' : key ? 'Verify and apply configuration' : 'Prepare secure import'}
+            </button>}
+    </details>;
 }
