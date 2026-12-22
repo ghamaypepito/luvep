@@ -62,10 +62,13 @@ try {
     const preview = page.frameLocator('iframe[title="Document preview"]');
     await expect(preview.locator('body')).toContainText(/AED\s+4,321\.00/);
     const amount = preview.getByText(/AED\s+4,321\.00/).first();
+    await expect(modal.getByRole('button', { name: 'Download PDF', exact: true })).toBeEnabled();
+    await expect(modal.getByText('Rendering preview', { exact: true })).toBeHidden();
     await amount.scrollIntoViewIfNeeded();
     await modal.getByLabel('Package fee').scrollIntoViewIfNeeded();
     await page.screenshot({
         path: 'proof/arp-agreement-fees-aed.png',
+        maskColor: '#d1d5db',
         mask: ['IBAN', 'BIC/SWIFT', 'Account number', 'Routing code'].map(label => modal.getByLabel(label, { exact: true })),
     });
     const arpDownload = page.waitForEvent('download');
