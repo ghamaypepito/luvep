@@ -68,7 +68,7 @@ DB::transaction(function () use ($email, $password, $casePrefix, $cases, $run, $
         $invoice = LeadDocument::withoutEvents(fn () => LeadDocument::create([
             'lead_id' => $lead->id, 'original_name' => 'QA invoice.pdf', 'file_path' => "qa-live-pr367/{$run}/{$key}.pdf",
             'mime' => 'application/pdf', 'source' => 'generated', 'source_variant' => 'invoice', 'status' => 'Approved',
-            'invoice_number' => "QA-LIVE-PR367-{$run}-{$key}", 'invoice_total' => $key === 'missing-total' ? null : 1200,
+            'invoice_number' => "QA-L367-{$run}-{$key}", 'invoice_total' => $key === 'missing-total' ? null : 1200,
             'notes' => ['engagement_currency' => 'NZD'],
         ]));
         if (in_array($key, ['paid', 'partial', 'mixed'], true)) {
@@ -81,7 +81,7 @@ DB::transaction(function () use ($email, $password, $casePrefix, $cases, $run, $
         }
         if ($key === 'mixed') {
             $invoice->replicate()->forceFill([
-                'invoice_number' => "QA-LIVE-PR367-{$run}-mixed-older", 'invoice_total' => 300,
+                'invoice_number' => "QA-L367-{$run}-mixed-older", 'invoice_total' => 300,
             ])->saveQuietly();
         }
     }
