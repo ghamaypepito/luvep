@@ -7,10 +7,12 @@ use App\Models\ActivityLog;
 use App\Models\CaseFinancePayment;
 use App\Models\CaseFinancial;
 use App\Models\FinancePayment;
+use App\Models\FinanceReceivable;
 use App\Models\Lead;
 use App\Models\LeadDocument;
 use App\Models\PaymentProofReview;
 use App\Models\User;
+use App\Services\Finance\PortalInvoiceReceivables;
 use App\Support\DocumentFiles;
 use App\Support\LeadAccess;
 use Illuminate\Support\Collection;
@@ -44,7 +46,7 @@ class PaymentProofService
 
     public function currency(LeadDocument $invoice): string
     {
-        return strtoupper(($invoice->notes['engagement_currency'] ?? null) ?: ($invoice->receivable?->currency ?: 'NZD'));
+        return strtoupper(($invoice->notes['engagement_currency'] ?? null) ?: ($this->receiptReceivable($invoice)?->currency ?: 'NZD'));
     }
 
     public function receiptCurrency(CaseFinancePayment $payment): string
@@ -82,9 +84,8 @@ class PaymentProofService
 
     private function ledgerReceipts(LeadDocument $invoice, Collection $casePayments, string $currency): Collection
     {
-        $receivable = $invoice->loadMissing('receivable.payments')->receivable;
-        if (! $receivable || $receivable->lead_id !== $invoice->lead_id || $receivable->status === 'void'
-            || strtoupper($receivable->currency) !== $currency) {
+        $receivable = $this->receiptReceivable($invoice);
+        if (! $receivable || $receivable->status === 'void' || strtoupper($receivable->currency) !== $currency) {
             return collect();
         }
 
@@ -93,6 +94,56 @@ class PaymentProofService
                 filled($ledger->reference) && $ledger->paid_on && $case->paid_at?->eq($ledger->paid_on)
                 && $this->cents($case->amount) === $this->cents($ledger->amount)
                 && strcasecmp(trim((string) $ledger->reference), trim((string) $case->reference)) === 0));
+    }
+
+    private function receiptReceivable(LeadDocument $invoice): ?FinanceReceivable
+    {
+        if (! $invoice->relationLoaded('proofReceivable')) {
+            $this->loadProofReceivables(collect([$invoice]));
+        }
+
+        return $invoice->getRelation('proofReceivable');
+    }
+
+    private function loadProofReceivables(Collection $invoices): void
+    {
+        (new \Illuminate\Database\Eloquent\Collection($invoices->all()))->loadMissing('receivable.payments');
+        $unlinked = $invoices->filter(fn ($invoice) => ! $invoice->receivable && filled($invoice->invoice_number) && $invoice->invoice_total !== null);
+        $imports = collect();
+        if ($unlinked->isNotEmpty()) {
+            (new \Illuminate\Database\Eloquent\Collection($unlinked->all()))->loadMissing('lead:id,first_name,last_name');
+            $references = $unlinked->flatMap(function ($invoice) {
+                $ref = PortalInvoiceReceivables::reference($invoice->invoice_number);
+
+                return [$invoice->invoice_number, 'INVOICE-'.$ref, 'INV-'.$ref, $ref];
+            })->unique()->values();
+            $imports = FinanceReceivable::whereNull('invoice_document_id')
+                ->where('notes', 'like', '%[afirmo-source:INVOICE:%')
+                ->where('notes', 'like', '%Existing Luvep invoice document:%')
+                ->whereIn('invoice_no', $references)->get()
+                ->groupBy(fn (FinanceReceivable $row) => preg_match('/\bExisting Luvep invoice document:\s*(\d+)\b/i', (string) $row->notes, $match) ? (int) $match[1] : 0);
+        }
+        $used = [];
+        foreach ($invoices as $invoice) {
+            $receivable = $invoice->receivable;
+            if ($receivable && $receivable->lead_id !== $invoice->lead_id) {
+                $receivable = null;
+            } elseif (! $receivable && $unlinked->contains($invoice)) {
+                $matches = $imports->get($invoice->id, collect())->filter(fn (FinanceReceivable $row) =>
+                    PortalInvoiceReceivables::reference($row->invoice_no) === PortalInvoiceReceivables::reference($invoice->invoice_number)
+                    && $this->cents($row->amount) === $this->cents($invoice->invoice_total)
+                    && ($row->lead_id === $invoice->lead_id || ($row->lead_id === null && $invoice->lead
+                        && strcasecmp(trim($row->client_name), trim($invoice->lead->first_name.' '.$invoice->lead->last_name)) === 0)));
+                if ($matches->count() === 1) {
+                    $receivable = $matches->first();
+                }
+            }
+            $invoice->setRelation('proofReceivable', $receivable);
+            if ($receivable && ! $receivable->relationLoaded('payments')) {
+                $used[$receivable->id] = $receivable;
+            }
+        }
+        (new \Illuminate\Database\Eloquent\Collection($used))->load('payments');
     }
 
     public function metadata(LeadDocument $proof): ?array
@@ -119,6 +170,8 @@ class PaymentProofService
             ->when($pack === null, fn ($query) => $query->whereNull('notes->engagement_pack_id'), fn ($query) => $query->where('notes->engagement_pack_id', $pack))
             ->whereDoesntHave('receivable', fn ($query) => $query->where('status', 'void'))
             ->with(['invoicePayments', 'receivable.payments'])->latest('id')->get();
+        $this->loadProofReceivables($invoices);
+        $invoices = $invoices->reject(fn ($invoice) => $this->receiptReceivable($invoice)?->status === 'void');
         $casePayments = CaseFinancePayment::where('lead_id', $proof->lead_id)->where('amount', '>', 0)->orderByDesc('paid_at')->get();
         $invoiceIds = $invoices->modelKeys();
         $caseOptions = $casePayments->filter(fn ($payment) => ! $payment->invoice_document_id || in_array($payment->invoice_document_id, $invoiceIds, true))
@@ -128,7 +181,7 @@ class PaymentProofService
             ]);
         $ledgerOptions = $invoices->flatMap(function (LeadDocument $invoice) use ($casePayments) {
             $recordedCurrency = $invoice->notes['engagement_currency'] ?? null;
-            $currency = strtoupper($recordedCurrency ?: ($invoice->receivable?->currency ?? 'NZD'));
+            $currency = strtoupper($recordedCurrency ?: ($this->receiptReceivable($invoice)?->currency ?? 'NZD'));
             $comparable = $casePayments->filter(fn ($payment) => (! $payment->invoice_document_id || $payment->invoice_document_id === $invoice->id)
                 && $this->receiptCurrency($payment) === $currency);
 
@@ -205,6 +258,8 @@ class PaymentProofService
             ->whereDoesntHave('receivable', fn ($query) => $query->where('status', 'void'))
             ->whereHas('lead', fn ($query) => $query->immigrationCase())
             ->with(['lead:id,first_name,last_name,lead_id', 'invoicePayments', 'receivable.payments'])->get();
+        $this->loadProofReceivables($invoices);
+        $invoices = $invoices->reject(fn ($invoice) => $this->receiptReceivable($invoice)?->status === 'void');
 
         return $invoices->groupBy(fn ($invoice) => $invoice->lead_id.':'.$this->currency($invoice))->map(function (Collection $documents) {
             $summaries = $documents->map(fn ($invoice) => $this->invoiceSummary($invoice));
@@ -262,7 +317,8 @@ class PaymentProofService
                 if (! $invoice || ($invoice->notes['engagement_pack_id'] ?? null) !== $pack) {
                     throw ValidationException::withMessages(['invoice_id' => 'Choose an invoice from this client and engagement pack.']);
                 }
-                if ($invoice->receivable?->status === 'void') {
+                $receivable = $this->receiptReceivable($invoice);
+                if ($receivable?->status === 'void') {
                     throw ValidationException::withMessages(['invoice_id' => 'Choose an active invoice.']);
                 }
                 $review = PaymentProofReview::where('document_id', $proof->id)->first();
@@ -274,7 +330,7 @@ class PaymentProofService
                 }
                 if (empty($invoice->notes['engagement_currency'])) {
                     $legacyCurrency = Validator::make($input, ['invoice_currency' => ['required', Rule::in(['NZD', 'USD'])]])->validate()['invoice_currency'];
-                    if ($invoice->receivable && strtoupper($invoice->receivable->currency) !== $legacyCurrency) {
+                    if ($receivable && strtoupper($receivable->currency) !== $legacyCurrency) {
                         throw ValidationException::withMessages(['invoice_currency' => 'The selected currency does not match the linked Finance invoice.']);
                     }
                     $invoice->update(['notes' => array_merge($invoice->notes ?? [], ['engagement_currency' => $legacyCurrency])]);
@@ -285,8 +341,8 @@ class PaymentProofService
                 $wasPaid = $this->invoiceSummary($invoice)['paid'];
                 $currency = $this->currency($invoice);
                 if ($paymentData['payment_mode'] === 'existing' && filled($paymentData['ledger_payment_id'] ?? null)) {
-                    $receivable = $invoice->receivable()->where('lead_id', $lead->id)->where('status', '!=', 'void')
-                        ->where('currency', $currency)->lockForUpdate()->first();
+                    $receivable = $receivable ? FinanceReceivable::whereKey($receivable->id)->where('status', '!=', 'void')
+                        ->where('currency', $currency)->lockForUpdate()->first() : null;
                     $ledgerPayment = $receivable?->payments()->whereKey($paymentData['ledger_payment_id'])->lockForUpdate()->first();
                     if (! $ledgerPayment || ! $this->isLedgerReceipt($ledgerPayment)) {
                         throw ValidationException::withMessages(['finance_payment_id' => 'Choose a payment for this client, invoice and currency.']);
@@ -305,7 +361,7 @@ class PaymentProofService
                         throw ValidationException::withMessages(['reference' => 'Enter the transfer reference.']);
                     }
                     self::assertReferenceAvailable($lead->id, $reference);
-                    if ($invoice->receivable?->payments()->whereRaw('LOWER(TRIM(reference)) = ?', [mb_strtolower($reference)])->exists()) {
+                    if ($receivable?->payments()->whereRaw('LOWER(TRIM(reference)) = ?', [mb_strtolower($reference)])->exists()) {
                         throw ValidationException::withMessages(['reference' => 'This transfer reference is already recorded. Link the proof to the existing payment instead.']);
                     }
                     $payment = CaseFinancePayment::create(['lead_id' => $lead->id, 'invoice_document_id' => $invoice->id,
@@ -317,6 +373,7 @@ class PaymentProofService
                     'ledger_payment_id' => $ledgerPayment?->id, 'supporting' => $paymentData['payment_mode'] === 'existing']);
                 $invoice->unsetRelation('invoicePayments');
                 $invoice->unsetRelation('receivable');
+                $invoice->unsetRelation('proofReceivable');
                 $summary = $this->invoiceSummary($invoice);
                 $newlySettled = ! $wasPaid && $summary['paid'];
                 if ($newlySettled) {
