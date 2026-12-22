@@ -1,0 +1,38 @@
+name: Verify PR 366 on production with synthetic records
+on:
+  push:
+    branches: [codex/verify-immigration-invoice-payment-summary-production]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+      QA_HOST: ${{ secrets.VPS_HOST }}
+      QA_USER: ${{ secrets.VPS_USER }}
+    steps:
+      - name: Wait for the PR 366 production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 50951981562 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: |
+          npm --prefix /tmp/qa-invoice install --no-save --package-lock=false @playwright/test@1.63.0
+          /tmp/qa-invoice/node_modules/.bin/playwright install --with-deps chromium
+          ln -s /tmp/qa-invoice/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - run: node .github/staging-tests/invoice-summary-production.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: PR-366-production-screenshots
+          path: proof/*.png
+          retention-days: 14
