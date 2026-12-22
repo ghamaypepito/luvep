@@ -8,12 +8,12 @@ mkdirSync('proof', { recursive: true });
 const browser = await chromium.launch();
 try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-    await page.goto(host + '/portal/finance/invoice');
+    await page.goto(host + '/portal/immigration/cases/invoice');
     await page.locator('#email').fill(fixture.email);
     await page.locator('#password').fill(fixture.password);
     await page.getByRole('button', { name: 'Login', exact: true }).click();
     await page.waitForURL((url) => url.pathname !== '/login');
-    await page.goto(host + '/portal/finance/invoice');
+    await page.goto(host + '/portal/immigration/cases/invoice');
     await page.getByRole('button', { name: /Proof of payment/i }).click();
     const actions = page.getByRole('button', { name: 'Actions for supporting-file.png' });
     await actions.click();
@@ -22,6 +22,7 @@ try {
     await expect(menu.getByText('Delete', { exact: true })).toBeVisible();
     await menu.screenshot({ path: 'proof/01-proof-actions.png' });
     await menu.getByRole('button', { name: 'View', exact: true }).click();
+    await page.getByLabel('Invoice currency').selectOption('NZD');
     await page.getByLabel('Payment record').selectOption('existing');
     const receipt = page.getByLabel('Existing confirmed payment');
     await expect(receipt.getByRole('option', { name: /QA PAYMENT 001/ })).toHaveCount(1);
