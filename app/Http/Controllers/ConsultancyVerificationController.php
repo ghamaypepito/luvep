@@ -95,7 +95,7 @@ class ConsultancyVerificationController extends Controller
                     'label' => \App\Services\ConsultancyReviewService::ITEM_LABELS[$key]
                         ?? ($m['label'] ?? \Illuminate\Support\Str::headline($key)),
                     'amount' => $m['amount'] ?? null,
-                    'currency_symbol' => ($review['scenario'] ?? null) === 'english_engagement' && $key === 'pte_exam' ? 'US$' : (($review['currency'] ?? 'php') === 'nzd' ? 'NZ$' : 'Php'),
+                    'currency_symbol' => ($review['scenario'] ?? null) === 'english_engagement' && $key === 'pte_exam' ? 'US$' : ConsultancyReviewService::currencySymbol($review['currency'] ?? null),
                     'status' => $m['status'] ?? 'needs_check', // verified | needs_check
                     'edited' => (bool) ($m['edited'] ?? false),
                     'note' => trim((string) ($m['note'] ?? '')) ?: null,
@@ -144,7 +144,7 @@ class ConsultancyVerificationController extends Controller
                 'scenario_label' => $review['scenario_label'] ?? 'Consultancy Agreement',
                 'applicant_mode' => $review['applicant_mode'] ?? 'single',
                 'currency' => $review['currency'] ?? 'php',
-                'currency_symbol' => ($review['currency'] ?? 'php') === 'nzd' ? 'NZ$' : 'Php',
+                'currency_symbol' => ConsultancyReviewService::currencySymbol($review['currency'] ?? null),
                 'submitted_at' => $review['submitted_at'] ?? null,
                 'verified_at' => $review['verified_at'] ?? null,
                 'approved_at' => $review['approved_at'] ?? null,

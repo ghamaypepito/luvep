@@ -299,6 +299,13 @@ class AgentAgreementService
         return $this->renderAgreement($agent, $this->normaliseFields($agent, $fields, $template), $template, true);
     }
 
+    public function renderPdfPreview(User $agent, array $fields, ?string $template): string
+    {
+        $html = $this->renderAgreement($agent, $this->normaliseFields($agent, $fields, $template), $template);
+
+        return Pdf::loadHTML($html)->setPaper('a4')->output();
+    }
+
     private function renderAgreement(User $agent, array $fields, ?string $template, bool $preview = false): string
     {
         if ($template === null) {
