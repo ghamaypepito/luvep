@@ -70,7 +70,7 @@ class PaymentProofService
             ->concat($ledgerPayments->map(fn ($payment) => $payment->paid_on?->toDateString()))->filter()->max();
         $total = $invoice->invoice_total !== null ? $this->cents($invoice->invoice_total) : null;
         $legacyPaid = $invoice->status === LeadDocument::STATUS_APPROVED && $confirmed === 0;
-        $paid = $invoice->status === LeadDocument::STATUS_APPROVED || ($total !== null && $total >= 0 && $confirmed >= $total);
+        $paid = $legacyPaid || ($total !== null && $total >= 0 && $confirmed >= $total);
 
         return ['total' => $total !== null ? (float) ($total / 100) : null, 'confirmed' => $legacyPaid ? null : (float) ($confirmed / 100),
             'remaining' => $paid ? 0.0 : ($total !== null ? (float) (max(0, $total - $confirmed) / 100) : null),
