@@ -187,7 +187,33 @@ class MultiplePaymentProofTest extends TestCase
         $this->assertNull($summary->firstWhere('case_id', $legacy->lead_id)['payment_date']);
         $this->withoutVite()->get('/portal/finance/invoice', [
             'X-Inertia' => 'true', 'X-Inertia-Partial-Component' => 'portal/finance/Invoice', 'X-Inertia-Partial-Data' => 'paymentSummary',
+            'X-Inertia-Version' => app(\App\Http\Middleware\HandleInertiaRequests::class)->version(\Illuminate\Http\Request::create('/portal/finance/invoice')) ?? '',
         ])->assertOk()->assertJsonCount(3, 'props.paymentSummary');
+    }
+
+    public function test_imported_receipt_uses_the_verified_document_reference_and_case(): void
+    {
+        $invoice = $this->invoice(1200);
+        $invoice->update(['invoice_number' => 'INV-90042', 'notes' => null]);
+        $import = FinanceReceivable::create([
+            'invoice_no' => 'INVOICE-90042', 'lead_id' => $this->lead->id, 'client_name' => 'Synthetic Payment',
+            'amount' => 1200, 'currency' => 'NZD', 'issue_date' => '2026-11-01', 'due_date' => '2026-11-15', 'status' => 'sent',
+            'notes' => "[afirmo-source:INVOICE:INVOICE-90042] Existing Luvep invoice document: {$invoice->id}",
+        ]);
+        $payment = $import->payments()->create(['amount' => 400, 'paid_on' => '2026-11-02', 'reference' => 'IMPORTED']);
+        $proof = $this->proof();
+        $url = "/clients/{$this->lead->id}/payment-proofs/{$proof->id}/review-options";
+        $import->update(['notes' => "[afirmo-source:INVOICE:INVOICE-90042] Existing Luvep invoice document: ".($invoice->id + 100)]);
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'payments');
+        $import->update(['notes' => "[afirmo-source:INVOICE:INVOICE-90042] Existing Luvep invoice document: {$invoice->id}"]);
+        $this->getJson($url)->assertOk()->assertJsonPath('payments.0.id', 'ledger:'.$payment->id)
+            ->assertJsonPath('invoices.0.summary.remaining', 800);
+        $this->confirm($proof, $invoice, 'ignored', 400, [
+            'payment_mode' => 'existing', 'ledger_payment_id' => $payment->id, 'invoice_currency' => 'NZD',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('payment_proof_reviews', ['document_id' => $proof->id, 'ledger_payment_id' => $payment->id]);
+        $this->assertDatabaseCount('case_finance_payments', 0);
+        $this->assertNull($import->fresh()->invoice_document_id);
     }
 
     public function test_proof_delete_only_removes_the_selected_unconfirmed_file(): void

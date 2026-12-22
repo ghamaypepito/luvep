@@ -184,6 +184,8 @@ class FinanceReceivableController extends Controller
     public function destroy(FinanceReceivable $receivable)
     {
         abort_if($receivable->invoice_document_id, 422, 'Void the issued portal invoice to retain its Finance history.');
+        abort_if(\App\Models\PaymentProofReview::whereIn('ledger_payment_id', $receivable->payments()->select('id'))->exists(),
+            422, 'This invoice has confirmed payment evidence and is retained for reconciliation.');
 
         $receivable->payments()->delete();
         $receivable->delete();
