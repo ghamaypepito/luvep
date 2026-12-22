@@ -183,12 +183,24 @@ class MultiplePaymentProofTest extends TestCase
         $this->assertSame(600.0, $nzd['balance']);
         $this->assertSame('2026-11-03', $nzd['payment_date']);
         $this->assertSame('paid', $summary->firstWhere('currency', 'USD')['status']);
-        $this->assertNull($summary->firstWhere('case_id', $legacy->lead_id)['amount_paid']);
-        $this->assertNull($summary->firstWhere('case_id', $legacy->lead_id)['payment_date']);
+        $unverified = $summary->firstWhere('case_id', $legacy->lead_id);
+        $this->assertSame('payment_unverified', $unverified['status']);
+        $this->assertSame(500.0, $unverified['total_due']);
+        $this->assertNull($unverified['amount_paid']);
+        $this->assertNull($unverified['payment_date']);
+        $this->assertNull($unverified['balance']);
         $this->withoutVite()->get('/portal/finance/invoice', [
             'X-Inertia' => 'true', 'X-Inertia-Partial-Component' => 'portal/finance/Invoice', 'X-Inertia-Partial-Data' => 'paymentSummary',
             'X-Inertia-Version' => app(\App\Http\Middleware\HandleInertiaRequests::class)->version(\Illuminate\Http\Request::create('/portal/finance/invoice')) ?? '',
         ])->assertOk()->assertJsonCount(3, 'props.paymentSummary');
+
+        $this->invoice(300)->update(['status' => 'Approved']);
+        $mixed = app(PaymentProofService::class)->casePaymentSummary()
+            ->where('case_id', $this->lead->id)->firstWhere('currency', 'NZD');
+        $this->assertSame('payment_unverified', $mixed['status']);
+        $this->assertSame(1500.0, $mixed['total_due']);
+        $this->assertSame('2026-11-03', $mixed['payment_date']);
+        $this->assertNull($mixed['balance']);
     }
 
     public function test_imported_receipt_uses_the_verified_document_reference_and_case(): void
