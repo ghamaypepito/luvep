@@ -397,6 +397,7 @@ function AgreementModal({ agentId, templates, legacyTemplate, agreement, preview
     const [preview, setPreview] = useState({ html: "", loading: true, error: false });
     const [submitting, setSubmitting] = useState(false);
     const [submitError, setSubmitError] = useState("");
+    const [downloading, setDownloading] = useState(false);
     const [expiry, setExpiry] = useState(expiresOn || "");
 
     const setField = (key, value) => setEdits((current) => ({
@@ -425,6 +426,26 @@ function AgreementModal({ agentId, templates, legacyTemplate, agreement, preview
             controller.abort();
         };
     }, [fields, previewBase, template]);
+
+    const downloadPreview = async () => {
+        setDownloading(true);
+        setSubmitError("");
+        try {
+            const { data, headers } = await axios.post(`/admin/agents/${agentId}/agreement/download-preview`,
+                { ...fields, template_key: template || null }, { responseType: "blob" });
+            if (!headers["content-type"]?.startsWith("application/pdf")) throw new Error("Expected a PDF");
+            const url = URL.createObjectURL(data);
+            const link = document.createElement("a");
+            link.href = url;
+            link.download = `${template || "affiliate-agreement"}-preview.pdf`;
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 30_000);
+        } catch {
+            setSubmitError("Could not download the PDF. Check the agreement fields and try again.");
+        } finally {
+            setDownloading(false);
+        }
+    };
 
     const submit = (intent = "generate") => {
         setSubmitting(true);
@@ -524,6 +545,11 @@ function AgreementModal({ agentId, templates, legacyTemplate, agreement, preview
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gray-900 text-white text-[11px] font-semibold">
                                 <FileText size={11} /> {selected.label}
                             </span>
+                            <button type="button" disabled={downloading || submitting} onClick={downloadPreview}
+                                className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-xs font-semibold disabled:opacity-50">
+                                {downloading ? <Loader size={14} className="animate-spin" /> : <Download size={14} />}
+                                {downloading ? "Preparing PDF…" : "Download PDF"}
+                            </button>
                         </div>
                         <div className="flex-1 relative min-h-0">
                             {preview.html && <iframe

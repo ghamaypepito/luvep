@@ -144,6 +144,15 @@ class ConsultancyReviewService
         };
     }
 
+    public static function currencySymbol(?string $currency): string
+    {
+        return match ($currency) {
+            'aed' => 'AED',
+            'nzd' => 'NZ$',
+            default => 'Php',
+        };
+    }
+
     public static function approvalAttachments(?LeadDocument $document): array
     {
         return $document?->checklist_key === 'agree.consultancy'
