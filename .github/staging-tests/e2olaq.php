@@ -30,6 +30,7 @@ try {
             $intake->assessment()->delete();
             $intake->delete();
         }
+        VisaType::where('code', $reference)->where('name', 'QA Student Visa '.$run)->delete();
         echo '{}';
         exit;
     }
@@ -37,12 +38,15 @@ try {
     if (getenv('QA_MODE') !== 'setup' || ! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Services/Immigration/CaseSubmittedAssessments.php'))) {
         throw new RuntimeException('Wrong staging revision.');
     }
-    $output = DB::transaction(function () use ($adminEmail, $sharedEmail, $reference) {
+    $output = DB::transaction(function () use ($adminEmail, $sharedEmail, $reference, $run) {
         $password = Str::random(48);
         User::withoutEvents(fn () => User::create([
             'name' => 'VIF QA Administrator', 'email' => $adminEmail, 'password' => $password, 'role' => 'super_admin', 'is_active' => true,
         ]));
-        $visa = VisaType::where('category', 'Student')->where('name', 'like', '%Student Visa%')->firstOrFail();
+        $visa = VisaType::create([
+            'code' => $reference, 'name' => 'QA Student Visa '.$run,
+            'category' => 'Student', 'consultation_price_nzd' => 250, 'active' => true,
+        ]);
         $familyCase = fn ($name, $dob, $source, $status) => Lead::withoutEvents(fn () => Lead::create([
             'first_name' => $name, 'last_name' => 'VIF QA Family', 'dob' => $dob,
             'email' => $sharedEmail, 'source' => $source, 'status' => $status,
