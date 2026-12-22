@@ -45,9 +45,8 @@ try {
     ]) {
         step = 'verify ' + type + ' checklist and download';
         await page.goto(origin + '/portal/immigration/cases/' + id + '/profile?tab=documents');
-        const group = page.getByRole('row').filter({ hasText: /Information Form|Immigration Team/ })
-            .filter({ has: page.getByRole('button', { name: /Show\/hide every item/ }) }).first();
-        await group.getByText(/^(Information Form|Immigration Team)$/).click();
+        await page.getByRole('heading', { name: 'Document checklist', exact: true }).waitFor();
+        await page.getByRole('button', { name: type === 'free' ? /^Needs client action/ : /^Submitted\s*\d/ }).click();
         const row = page.getByRole('row').filter({ hasText: 'Student Visa Information Form' });
         await expect(row.getByText(type === 'free' ? 'Not submitted' : 'Submitted via Visa Assessment', { exact: true })).toBeVisible();
         const preview = page.getByRole('button', { name: 'Preview VIF', exact: true });
