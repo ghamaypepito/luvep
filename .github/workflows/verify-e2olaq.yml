@@ -1,0 +1,73 @@
+name: Verify TKT-E2OLAQ and count missing VIFs
+
+on:
+  push:
+    branches: [codex/verify-tkt-e2olaq-vif]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Count verified missing forms in a read-only production transaction
+        env:
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          driver=$(mktemp)
+          printf '<?php\n' > "$driver"
+          tail -n +2 app/Services/Immigration/CaseSubmittedAssessments.php >> "$driver"
+          printf '\nnamespace {\n' >> "$driver"
+          tail -n +2 .github/staging-tests/e2olaq-audit.php >> "$driver"
+          printf '\n}\n' >> "$driver"
+          # Use a bracketed namespace for the proposed resolver and the audit driver.
+          sed -i -e 's/^namespace App\\Services\\Immigration;$/namespace App\\Services\\Immigration {/' -e '/^namespace {$/i }' "$driver"
+          for attempt in 1 2 3; do
+            if ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 "$VPS_USER@$VPS_HOST" 'cd /var/www/epathways-production && php' < "$driver"; then
+              exit 0
+            else
+              status=$?
+              if [ "$status" -ne 255 ]; then exit "$status"; fi
+            fi
+          done
+          exit 1
+  staging:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Wait for staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 51005753134 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install browser test and PDF libraries
+        run: |
+          npm --prefix /tmp/vif-qa install --no-save --package-lock=false @playwright/test@1.59.1 pdf-parse@1.1.1
+          ln -s /tmp/vif-qa/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify submitted VIFs in Case Documents
+        env:
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: node .github/staging-tests/e2olaq.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: TKT-E2OLAQ-staging-screenshots
+          path: proof/*.png
+          if-no-files-found: warn
+          retention-days: 14
