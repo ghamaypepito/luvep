@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 
-const host = 'https://staging.epathways.co.nz';
+const host = 'https://luvep.com';
 const portal = '/portal/accommodation';
 const run = process.env.QA_RUN;
 assert.match(run, /^\d+-\d+$/);
@@ -15,17 +15,17 @@ const fixture = (action, runId = run) => {
             return JSON.parse(execFileSync('ssh', [
                 '-o', 'StrictHostKeyChecking=accept-new', '-o', 'ConnectTimeout=15',
                 process.env.QA_USER + '@' + process.env.QA_HOST,
-                'cd /var/www/epathways-staging && QA_RUN=' + runId + ' QA_ACTION=' + action + ' php',
+                'cd /var/www/epathways-production && QA_RUN=' + runId + ' QA_ACTION=' + action + ' php',
             ], { input: source, encoding: 'utf8', stdio: ['pipe', 'pipe', 'inherit'] }));
         } catch (error) {
-            if (error.status !== 255 || attempt === 3) throw new Error('Staging fixture step failed: ' + action);
+            if (error.status !== 255 || attempt === 3) throw new Error('Production fixture step failed: ' + action);
         }
     }
 };
 
-let browser, seed;
+let browser, seed, setupAttempted = false;
 try {
-    fixture('cleanup', '50934687240-2');
+    setupAttempted = true;
     seed = fixture('setup');
     mkdirSync('proof', { recursive: true });
     browser = await chromium.launch();
@@ -115,12 +115,13 @@ try {
     await expect(candidate).toContainText('Same email');
     await candidate.getByRole('button', { name: 'Approve merge' }).click();
     await expect(candidate.getByRole('button', { name: 'Confirm merge' })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Merged profiles', exact: true })).toHaveCount(0);
+    await expect(page.locator('section').filter({ has: page.getByRole('heading', { name: 'Merged profiles', exact: true }) })
+        .getByRole('link', { name: seed.name + ' Tenant', exact: true })).toHaveCount(0);
     await screenshot(candidate, '06-duplicate-approval');
     await candidate.getByRole('button', { name: 'Confirm merge' }).click();
     await expect(page.getByRole('heading', { name: 'Merged profiles', exact: true })).toBeVisible();
     await screenshot(page.locator('section').filter({ has: page.getByRole('heading', { name: 'Merged profiles', exact: true }) }), '07-merged-profile');
     console.log('Verified Hot and Cold filters, unmatched lead, private staff renewal link using array mail, public renewal request, and confirmed duplicate merge.');
 } finally {
-    try { await browser?.close(); } finally { if (seed) fixture('cleanup'); }
+    try { await browser?.close(); } finally { if (setupAttempted) fixture('cleanup'); }
 }

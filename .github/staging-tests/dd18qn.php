@@ -12,25 +12,26 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
 
-if (realpath(getcwd()) !== '/var/www/epathways-staging') {
+if (realpath(getcwd()) !== '/var/www/epathways-production') {
     exit(1);
 }
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
 $run = getenv('QA_RUN');
-if (DB::connection()->getDatabaseName() !== 'epathways_staging' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) {
+if (DB::connection()->getDatabaseName() !== 'epathways_production' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) {
     exit(1);
 }
-$staffEmail = "qa-dd18qn-staff-{$run}@example.test";
-$tenantEmail = "qa-dd18qn-tenant-{$run}@example.test";
-$coldEmail = "qa-dd18qn-cold-{$run}@example.test";
-$name = "QA DD18QN {$run}";
+$staffEmail = "qa-dd18qn-prod-staff-{$run}@example.test";
+$tenantEmail = "qa-dd18qn-prod-tenant-{$run}@example.test";
+$coldEmail = "qa-dd18qn-prod-cold-{$run}@example.test";
+$name = "QA DD18QN Live {$run}";
 $propertyName = "$name House";
 $action = getenv('QA_ACTION');
 if ($action === 'cleanup') {
     $staff = User::where('email', $staffEmail)->first();
     if ($staff) {
+        $staff->forceFill(['is_active' => false, 'password' => Str::random(64), 'remember_token' => null])->saveQuietly();
         DB::table('accommodation_duplicate_reviews')->where('reviewed_by', $staff->id)->delete();
         DB::table('sessions')->where('user_id', $staff->id)->delete();
     }
@@ -57,7 +58,6 @@ if ($action === 'cleanup') {
     AccommodationHomeEnquiry::where('email', $coldEmail)->delete();
     Property::where('name', $propertyName)->delete();
     if ($staff) {
-        $staff->forceFill(['is_active' => false, 'password' => Str::random(64), 'remember_token' => null])->saveQuietly();
         $staff->deleteQuietly();
     }
     echo '{}';
@@ -96,16 +96,16 @@ $password = Str::random(48);
 $ids = DB::transaction(function () use ($name, $staffEmail, $password, $propertyName, $tenantEmail, $coldEmail) {
     User::withoutEvents(fn () => User::create(['name' => 'Accommodation QA', 'role' => 'accommodation', 'email' => $staffEmail,
         'password' => $password, 'is_active' => true]));
-    $property = Property::create(['name' => $propertyName, 'address' => $propertyName, 'rent_single' => 220, 'status' => 'available']);
+    $property = Property::create(['name' => $propertyName, 'address' => $propertyName, 'rent_single' => 220, 'status' => 'available', 'is_active' => false]);
     $tenant = Tenant::create([
         'property_id' => $property->id, 'first_name' => $name, 'family_name' => 'Tenant', 'email' => $tenantEmail,
-        'phone' => '0210001234', 'contract_start' => now()->subYear(), 'contract_end' => now()->addWeeks(2),
+        'phone' => '0210001234', 'contract_start' => now()->subYear(), 'contract_end' => now()->addWeeks(8),
         'contract_type' => 'fixed_term', 'current_status' => 'active',
     ]);
     $term = AccommodationMoveOut::create([
         'tenant_id' => $tenant->id, 'tenant_label' => $tenant->display_name, 'property_id' => $property->id,
         'property_label' => $propertyName, 'agreement_ends_on' => $tenant->contract_end->toDateString(),
-        'check_in_on' => $tenant->contract_end->subMonthNoOverflow()->toDateString(), 'stage' => 'check_in',
+        'check_in_on' => $tenant->contract_end->subMonthNoOverflow()->toDateString(), 'stage' => 'check_in', 'automatic_email' => false,
     ]);
     $hot = EoiSubmission::create([
         'full_legal_name' => "$name Hot", 'id_number' => 'QA-ID', 'visa_status' => 'Work Visa',
