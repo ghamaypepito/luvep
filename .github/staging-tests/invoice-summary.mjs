@@ -21,6 +21,10 @@ try {
     await expect(menu.getByText('Download', { exact: true })).toBeVisible();
     await expect(menu.getByText('Delete', { exact: true })).toBeVisible();
     await menu.screenshot({ path: 'proof/01-proof-actions.png' });
+    const download = page.waitForEvent('download');
+    await menu.getByRole('link', { name: 'Download', exact: true }).click();
+    expect((await download).suggestedFilename()).toBe('supporting-file.png');
+    await actions.click();
     await menu.getByRole('button', { name: 'View', exact: true }).click();
     await page.getByLabel('Invoice currency').selectOption('NZD');
     await page.getByLabel('Payment record').selectOption('existing');

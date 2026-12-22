@@ -22,7 +22,7 @@ User::withoutEvents(fn () => User::create([
 $lead = Lead::create(['first_name' => 'QA Sample', 'last_name' => 'Case', 'email' => 'qa-case@example.test', 'is_immigration_case' => true]);
 $invoice = LeadDocument::create([
     'lead_id' => $lead->id, 'original_name' => 'QA invoice.pdf', 'file_path' => 'synthetic/invoice.pdf', 'mime' => 'application/pdf',
-    'source' => 'generated', 'source_variant' => 'invoice', 'status' => 'StaffShared',
+    'source' => 'generated', 'source_variant' => 'invoice', 'status' => 'Approved',
     'invoice_number' => 'INV-90042', 'invoice_total' => 1200,
 ]);
 $receivable = FinanceReceivable::create([
