@@ -1,4 +1,6 @@
 import ProofReviewModal from '@/components/payments/ProofReviewModal';
+import RowMenu from '@/components/immigration/RowMenu';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import axios from "axios";
 import { Head, router, Link } from "@inertiajs/react";
@@ -70,10 +72,18 @@ function CaseDetails({ row = {} }) {
  */
 export default function Invoice({
     cases = [], generated = [], suggestions = [], proofs = [], drafts = [], nextNumber = null,
-    financeWorkspace = false, canDeleteInvoiceDrafts = false,
+    financeWorkspace = false, canDeleteInvoiceDrafts = false, paymentSummary = null,
 }) {
     const [modalOpen, setModalOpen] = useState(false);
-    const [view, setView] = useState("invoices"); // "invoices" | "proofs"
+    const [view, setView] = useState("invoices");
+    const [summaryLoading, setSummaryLoading] = useState(false);
+    const openView = (key) => {
+        setView(key);
+        if (key === "summary" && !summaryLoading) {
+            setSummaryLoading(true);
+            router.reload({ only: ["paymentSummary"], onFinish: () => setSummaryLoading(false) });
+        }
+    };
     const pendingProofs = proofs.filter((p) => p.status !== "Approved").length;
     // When set, the New-invoice modal opens with this case pre-selected —
     // used by the "generate invoice" suggestion cards.
@@ -115,16 +125,17 @@ export default function Invoice({
                 </button>
             </div>
 
-            {/* Tabs — generated invoices, or client proof-of-payment uploads. */}
             <div className="flex items-center gap-1 border-b border-gray-200">
                 {[
                     { key: "invoices", label: "Generated invoices" },
                     { key: "proofs", label: `Proof of payment${pendingProofs ? ` (${pendingProofs})` : ""}` },
+                    { key: "summary", label: "Payment summary" },
                 ].map((t) => (
                     <button
                         key={t.key}
                         type="button"
-                        onClick={() => setView(t.key)}
+                        onClick={() => openView(t.key)}
+                        aria-pressed={view === t.key}
                         className={`px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition-colors ${
                             view === t.key ? "border-gray-900 text-gray-900" : "border-transparent text-gray-500 hover:text-gray-900"
                         }`}
@@ -135,6 +146,7 @@ export default function Invoice({
             </div>
 
             {view === "proofs" && <ProofReviewTable proofs={proofs} />}
+            {view === "summary" && <PaymentSummary rows={paymentSummary} loading={summaryLoading} retry={() => openView("summary")} />}
 
             {view === "invoices" && suggestions.length > 0 && (
                 <SuggestionStrip suggestions={suggestions} onGenerate={openNew} />
@@ -295,8 +307,48 @@ export default function Invoice({
 }
 
 // Client proof-of-payment uploads, with verify (approve) / reject actions.
+function PaymentSummary({ rows, loading, retry }) {
+    const [search, setSearch] = useState("");
+    const query = search.trim().toLowerCase();
+    const filtered = rows?.filter((row) => !query || `${row.case_name} ${row.case_ref ?? ""} ${row.currency}`.toLowerCase().includes(query));
+    const amount = (value, currency) => value == null ? "—" : `${currency} ${fmtFee(value)}`;
+
+    return <section className="space-y-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <h2 className="text-sm font-bold text-gray-900">Payment summary</h2>
+        <p className="text-xs text-gray-600">Issued invoices with payments recorded against them. Payment Date shows the latest recorded payment in each currency.</p>
+        {loading && <p role="status" className="text-sm text-gray-600">Loading payment summary…</p>}
+        {!loading && !rows && <div className="flex items-center gap-3 text-sm"><p role="alert">Could not load the payment summary.</p>
+            <button type="button" className="font-semibold underline" onClick={retry}>Try again</button></div>}
+        {rows && <>
+            <input type="search" aria-label="Search payment summary" placeholder="Search case or currency" value={search}
+                onChange={(event) => setSearch(event.target.value)} className="w-full max-w-xs rounded-lg border border-gray-200 px-3 py-2 text-sm" />
+            <div className="overflow-x-auto">
+                <table className="w-full min-w-[660px] text-left text-xs">
+                    <thead className="bg-slate-800 text-white"><tr>{["Case", "Total Due", "Amount Paid", "Payment Date", "Balance", "Status"].map((name) =>
+                        <th scope="col" key={name} className="px-4 py-3">{name}</th>)}</tr></thead>
+                    <tbody className="divide-y divide-gray-100">{filtered.map((row) => <tr key={`${row.case_id}:${row.currency}`}>
+                        <th scope="row" className="px-4 py-3"><Link href={`/portal/immigration/cases/${row.case_id}/profile`} className="font-semibold hover:underline">{row.case_name}</Link>
+                            {row.case_ref && <div className="mt-0.5 text-gray-500">{row.case_ref}</div>}</th>
+                        <td className="px-4 py-3 tabular-nums">{amount(row.total_due, row.currency)}</td>
+                        <td className="px-4 py-3 tabular-nums">{amount(row.amount_paid, row.currency)}</td>
+                        <td className="px-4 py-3">{row.payment_date || "—"}</td>
+                        <td className="px-4 py-3 tabular-nums">{amount(row.balance, row.currency)}</td>
+                        <td className="px-4 py-3"><span className={`whitespace-nowrap rounded-full px-2 py-1 font-semibold ${row.status === "paid" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>{row.status === "paid" ? "PAID" : "PARTIALLY PAID"}</span></td>
+                    </tr>)}
+                        {filtered.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-500">No matching paid or partially paid cases.</td></tr>}
+                    </tbody>
+                </table>
+            </div>
+        </>}
+    </section>;
+}
+
 function ProofReviewTable({ proofs = [] }) {
     const [previewing, setPreviewing] = useState(null);
+    const remove = async (proof) => {
+        if (!await confirmDialog({ title: "Delete payment proof?", message: proof.original_name, confirmText: "Delete proof", tone: "danger" })) return;
+        router.delete(proof.delete_url, { preserveScroll: true, onError: (errors) => toast.error(errors.document || "Could not delete the payment proof.") });
+    };
 
     const badge = (s) => s === "Approved"
         ? "bg-emerald-50 text-emerald-700 border-emerald-200"
@@ -346,9 +398,12 @@ function ProofReviewTable({ proofs = [] }) {
                                         {p.reviewed_by && <p className="mt-1 text-[10px] text-gray-500">{p.reviewed_by}{p.reviewed_at ? ` · ${fmtDate(p.reviewed_at)}` : ''}</p>}
                                     </td>
                                     <td className="px-4 py-3 pr-4">
-                                        <div className="flex items-center justify-end gap-1.5">
-                                            <button type="button" onClick={() => setPreviewing(p)} title="View & verify" className={iconBtnCls}><Eye size={13} /></button>
-                                            <a href={p.download_url} title="Download" className={iconBtnCls}><Download size={13} /></a>
+                                        <div className="flex justify-end">
+                                            <RowMenu label={`Actions for ${p.original_name}`} items={[
+                                                { key: "view", label: "View", icon: Eye, onClick: () => setPreviewing(p) },
+                                                { key: "download", label: "Download", icon: Download, href: p.download_url, native: true },
+                                                { key: "delete", label: "Delete", icon: Trash2, danger: true, disabled: !p.delete_url, onClick: () => remove(p) },
+                                            ]} />
                                         </div>
                                     </td>
                                 </tr>

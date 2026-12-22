@@ -5,6 +5,7 @@ namespace Tests\Feature\Immigration;
 use App\Models\ActivityLog;
 use App\Models\CaseFinancePayment;
 use App\Models\CaseFinancial;
+use App\Models\FinanceReceivable;
 use App\Models\Lead;
 use App\Models\LeadDocument;
 use App\Models\PaymentProofReview;
@@ -138,6 +139,107 @@ class MultiplePaymentProofTest extends TestCase
         $this->confirm($proof, $invoice, 'ignored', 400, ['payment_mode' => 'existing', 'finance_payment_id' => $payment->id])->assertRedirect();
         $this->assertSame($invoice->id, $payment->fresh()->invoice_document_id);
         $this->assertDatabaseCount('case_finance_payments', 1);
+    }
+
+    public function test_finance_receipt_can_be_selected_without_recording_the_transfer_twice(): void
+    {
+        $invoice = $this->invoice();
+        $receivable = $this->receivable($invoice);
+        $proof = $this->proof();
+        $prior = $receivable->payments()->create(['amount' => 400, 'paid_on' => '2026-11-01', 'reference' => 'FINANCE-TRANSFER']);
+        $otherInvoice = $this->invoice();
+        $other = $this->receivable($otherInvoice)->payments()->create(['amount' => 200, 'paid_on' => '2026-11-02', 'reference' => 'OTHER-INVOICE']);
+        $this->getJson("/clients/{$this->lead->id}/payment-proofs/{$proof->id}/review-options")
+            ->assertOk()->assertJsonFragment(['id' => 'ledger:'.$prior->id, 'invoice_id' => $invoice->id]);
+
+        $this->confirm($proof, $invoice, 'ignored', 400, ['payment_mode' => 'existing', 'ledger_payment_id' => $other->id])->assertUnprocessable();
+        $this->confirm($proof, $invoice, 'FINANCE-TRANSFER')->assertUnprocessable()->assertJsonValidationErrors('reference');
+        $this->confirm($proof, $invoice, 'ignored', 400, ['payment_mode' => 'existing', 'ledger_payment_id' => $prior->id])->assertRedirect();
+        $this->assertDatabaseCount('case_finance_payments', 0);
+        $this->assertDatabaseCount('finance_payments', 2);
+        $this->assertDatabaseHas('payment_proof_reviews', ['document_id' => $proof->id, 'ledger_payment_id' => $prior->id, 'supporting' => true]);
+        $this->assertSame(800.0, app(PaymentProofService::class)->invoiceSummary($invoice->fresh())['remaining']);
+        $this->deleteJson("/portal/finance/receivables/{$receivable->id}/payments/{$prior->id}")->assertUnprocessable();
+    }
+
+    public function test_case_summary_counts_each_receipt_once_and_keeps_currency_rows_separate(): void
+    {
+        $invoice = $this->invoice();
+        $this->confirm($this->proof(), $invoice, 'CASE-400')->assertRedirect();
+        $receipt = CaseFinancePayment::sole();
+        $receivable = $this->receivable($invoice);
+        $receivable->payments()->create(['amount' => 400, 'paid_on' => '2026-11-02', 'reference' => "CASE-400 (CFP-{$receipt->id})"]);
+        $receivable->payments()->create(['amount' => 200, 'paid_on' => '2026-11-03', 'reference' => 'FINANCE-200']);
+        $usd = $this->invoice(100, 'USD');
+        $this->receivable($usd)->payments()->create(['amount' => 100, 'paid_on' => '2026-11-04', 'reference' => 'FINANCE-USD']);
+        $legacy = $this->invoice(500, 'NZD', Lead::create(['first_name' => 'Legacy', 'last_name' => 'Case', 'is_immigration_case' => true]));
+        $legacy->update(['status' => 'Approved']);
+        $summary = app(PaymentProofService::class)->casePaymentSummary();
+        $this->assertCount(3, $summary);
+        $nzd = $summary->where('case_id', $this->lead->id)->firstWhere('currency', 'NZD');
+        $this->assertSame('partially_paid', $nzd['status']);
+        $this->assertSame(1200.0, $nzd['total_due']);
+        $this->assertSame(600.0, $nzd['amount_paid']);
+        $this->assertSame(600.0, $nzd['balance']);
+        $this->assertSame('2026-11-03', $nzd['payment_date']);
+        $this->assertSame('paid', $summary->firstWhere('currency', 'USD')['status']);
+        $this->assertNull($summary->firstWhere('case_id', $legacy->lead_id)['amount_paid']);
+        $this->assertNull($summary->firstWhere('case_id', $legacy->lead_id)['payment_date']);
+        $this->withoutVite()->get('/portal/finance/invoice', [
+            'X-Inertia' => 'true', 'X-Inertia-Partial-Component' => 'portal/finance/Invoice', 'X-Inertia-Partial-Data' => 'paymentSummary',
+            'X-Inertia-Version' => app(\App\Http\Middleware\HandleInertiaRequests::class)->version(\Illuminate\Http\Request::create('/portal/finance/invoice')) ?? '',
+        ])->assertOk()->assertJsonCount(3, 'props.paymentSummary');
+    }
+
+    public function test_imported_receipt_uses_the_verified_document_reference_and_case(): void
+    {
+        $invoice = $this->invoice(1200);
+        $invoice->update(['invoice_number' => 'INV-90042', 'notes' => null, 'status' => 'Approved']);
+        $import = FinanceReceivable::create([
+            'invoice_no' => 'INVOICE-90042', 'lead_id' => $this->lead->id, 'client_name' => 'Synthetic Payment',
+            'amount' => 1200, 'currency' => 'NZD', 'issue_date' => '2026-11-01', 'due_date' => '2026-11-15', 'status' => 'sent',
+            'notes' => "[afirmo-source:INVOICE:INVOICE-90042] Existing Luvep invoice document: {$invoice->id}",
+        ]);
+        $payment = $import->payments()->create(['amount' => 400, 'paid_on' => '2026-11-02', 'reference' => 'IMPORTED']);
+        $proof = $this->proof();
+        $url = "/clients/{$this->lead->id}/payment-proofs/{$proof->id}/review-options";
+        $import->update(['notes' => "[afirmo-source:INVOICE:INVOICE-90042] Existing Luvep invoice document: ".($invoice->id + 100)]);
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'payments');
+        $import->update(['notes' => "[afirmo-source:INVOICE:INVOICE-90042] Existing Luvep invoice document: {$invoice->id}"]);
+        $this->getJson($url)->assertOk()->assertJsonPath('payments.0.id', 'ledger:'.$payment->id)
+            ->assertJsonPath('invoices.0.summary.remaining', 800);
+        $this->confirm($proof, $invoice, 'ignored', 400, [
+            'payment_mode' => 'existing', 'ledger_payment_id' => $payment->id, 'invoice_currency' => 'NZD',
+        ])->assertRedirect();
+        $this->assertDatabaseHas('payment_proof_reviews', ['document_id' => $proof->id, 'ledger_payment_id' => $payment->id]);
+        $this->assertDatabaseCount('case_finance_payments', 0);
+        $this->assertNull($import->fresh()->invoice_document_id);
+        $this->assertSame('partially_paid', app(PaymentProofService::class)->casePaymentSummary()->sole()['status']);
+    }
+
+    public function test_proof_delete_only_removes_the_selected_unconfirmed_file(): void
+    {
+        $confirmed = $this->proof();
+        $this->confirm($confirmed, $this->invoice(), 'KEEP-EVIDENCE')->assertRedirect();
+        $unconfirmed = $this->proof();
+        $url = "/clients/{$this->lead->id}/payment-proofs/{$unconfirmed->id}";
+        $this->actingAs(User::factory()->create(['role' => 'immigration']))->deleteJson($url)->assertForbidden();
+        $this->actingAs($this->finance)->deleteJson("/clients/{$this->lead->id}/payment-proofs/{$confirmed->id}")->assertUnprocessable();
+        $this->delete($url)->assertRedirect();
+        $this->assertModelMissing($unconfirmed);
+        $this->assertModelExists($confirmed);
+        $this->assertDatabaseCount('case_finance_payments', 1);
+        Storage::disk('local')->assertMissing($unconfirmed->file_path);
+        Storage::disk('local')->assertExists($confirmed->file_path);
+    }
+
+    private function receivable(LeadDocument $invoice): FinanceReceivable
+    {
+        return FinanceReceivable::create([
+            'invoice_document_id' => $invoice->id, 'lead_id' => $invoice->lead_id, 'invoice_no' => $invoice->invoice_number,
+            'client_name' => 'Synthetic Payment', 'currency' => $invoice->notes['engagement_currency'], 'amount' => $invoice->invoice_total,
+            'issue_date' => '2026-11-01', 'due_date' => '2026-11-15', 'status' => 'sent',
+        ]);
     }
 
     public function test_duplicate_reference_is_rejected_and_replay_creates_no_extra_effects(): void

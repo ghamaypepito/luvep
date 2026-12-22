@@ -184,6 +184,8 @@ class FinanceReceivableController extends Controller
     public function destroy(FinanceReceivable $receivable)
     {
         abort_if($receivable->invoice_document_id, 422, 'Void the issued portal invoice to retain its Finance history.');
+        abort_if(\App\Models\PaymentProofReview::whereIn('ledger_payment_id', $receivable->payments()->select('id'))->exists(),
+            422, 'This invoice has confirmed payment evidence and is retained for reconciliation.');
 
         $receivable->payments()->delete();
         $receivable->delete();
@@ -341,6 +343,8 @@ class FinanceReceivableController extends Controller
                 ->whereRaw('LOWER(TRIM(reference)) = ?', [mb_strtolower(trim($payment->reference))])->exists();
         abort_if($matchedCaseReceipt || preg_match('/\(CFP-\d+\)$/D', (string) $payment->reference),
             422, 'Manage this payment from its original case receipt.');
+        abort_if(\App\Models\PaymentProofReview::where('ledger_payment_id', $payment->id)->exists(),
+            422, 'This receipt has confirmed payment evidence and is retained for reconciliation.');
         $payment->delete();
 
         $receivable->refresh();
