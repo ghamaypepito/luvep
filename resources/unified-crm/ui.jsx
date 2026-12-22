@@ -6,6 +6,7 @@ import {ActivitySkeleton, CrmStartupSkeleton} from './loading-skeleton'
 import {AccountSettings} from './account-settings'
 import {CircleUserRound} from 'lucide-react'
 import React,{useState} from 'react'
+import {AvatarPhoto, avatarInitials} from '../js/components/ui/Avatar'
 import {BulkContactEdit} from './bulk-contact-edit'
 import {sharedActivityFields, sharedContactActivity, summarizeActivityEmail} from './shared-activity'
 import {LastActivityLink} from './last-activity-link'
@@ -31,7 +32,14 @@ const seed=()=>({people:names.map((name,i)=>({name,stage:i===0?'Qualified':'Clie
 const channel=['Messenger','Instagram','WhatsApp'],key='luvep-demo-3'
 const crmRoot = document.querySelector('#root')
 const adminHome = crmRoot.dataset.adminHome
-function Avatar({name,ch}){let I=[Facebook,Instagram,MessageCircle][ch];return <span className="avatar" style={{background:['#f9dfcb','#d7e6fc','#ebdefb','#d2eee3','#f8dce7'][names.indexOf(name)%5]||'#d9ecee'}}>{name.split(' ').map(x=>x[0]).join('')}{I&&<i style={{background:['#3077fa','#d14891','#0baf75'][ch]}}><I size={11}/></i>}</span>}
+function Avatar({ name, ch, src }) {
+    const Icon = [Facebook, Instagram, MessageCircle][ch]
+    const background = ['#f9dfcb', '#d7e6fc', '#ebdefb', '#d2eee3', '#f8dce7'][names.indexOf(name) % 5] || '#d9ecee'
+    return <span className="avatar" style={{background}} aria-hidden="true">
+        <AvatarPhoto src={src} loading="lazy" className="contact-avatar-photo">{avatarInitials(name)}</AvatarPhoto>
+        {Icon && <i style={{background: ['#3077fa', '#d14891', '#0baf75'][ch]}}><Icon size={11}/></i>}
+    </span>
+}
 function App({ connection }) {
     const [emailActivity, setEmailActivity] = useState(() => connection?.emailActivity ?? {})
     const previewEmailCache = React.useRef(new Map())
@@ -484,7 +492,7 @@ function App({ connection }) {
     }
 
     const existingContacts = people.flatMap((person, index) =>
-        threads.some(thread => thread.id === index) ? [{ id: index, name: person.name, details: person.details }] : [])
+        threads.some(thread => thread.id === index) ? [{ id: index, name: person.name, details: person.details, avatarUrl: person.avatarUrl }] : [])
 
     const navItems = [['intake', 'Social Intake', MessageCircle], ...services.map((name, j) => [String(j), name, icons[j]])]
     const viewScope = selectedQueue ? 'triage' : route
@@ -1018,12 +1026,12 @@ function App({ connection }) {
 {(!directoryInbox || (t && !destinations(t).length)) && setupPrompt}
 <label className="search"><Search/><input placeholder="Search people" value={q} onChange={e=>Q(e.target.value)}/></label>
 {!page&&<div className="filters">{['All','New',...channel].map((f,i)=>{if(directoryInbox && f==='New') return null;let I=[null,null,Facebook,Instagram,MessageCircle][i];return <button key={f} aria-label={f} title={f} className={filter===f?'active':''} onClick={()=>F(f)}>{I?<I/>:f+(i===1?' '+threads.filter(x=>inWorkspace(x)&&x.id==null).length:'')}</button>})}</div>}
-<article>{(inboxError || db.inboxStatus) && <p className="crm-inbox-status" role="status">{inboxError || db.inboxStatus}</p>}{list.map(x=><button key={x.i} className={'thread '+(selectedIndex===x.i?'current':'')} onClick={()=>open(x.i,page?2:1)}><Avatar name={x.name} ch={x.ch}/><div><b>{page?people[x.id].name:x.name}</b><span>{page?people[x.id].stage:x.time}</span><p>{page?Object.keys(people[x.id].work).map(j=>services[j]).join(', ')||'No services':x.messages.at(-1)?.[0] || x.snippet || 'Open conversation'}</p></div>{x.id==null&&<u/>}</button>)}{!list.length && (!directoryInbox || q || filter !== 'All') && <p className="empty-copy">{page===1?'No linked contacts here yet.':'No matching conversations.'}</p>}</article></section>
-{t ? <><section className="chat"><header><button className="back" onClick={()=>B(0)}><ArrowLeft/></button><Avatar name={t.name} ch={t.ch}/><div><b>{t.name}</b><p>{channel[t.ch]} · {connection ? "HighLevel" : "Luv, Ep"}</p></div><button className="profile" onClick={()=>B(2)}>CRM <ChevronRight/></button></header>
+<article>{(inboxError || db.inboxStatus) && <p className="crm-inbox-status" role="status">{inboxError || db.inboxStatus}</p>}{list.map(x=><button key={x.i} className={'thread '+(selectedIndex===x.i?'current':'')} onClick={()=>open(x.i,page?2:1)}><Avatar name={x.name} src={people[x.id]?.avatarUrl} ch={x.ch}/><div><b>{page?people[x.id].name:x.name}</b><span>{page?people[x.id].stage:x.time}</span><p>{page?Object.keys(people[x.id].work).map(j=>services[j]).join(', ')||'No services':x.messages.at(-1)?.[0] || x.snippet || 'Open conversation'}</p></div>{x.id==null&&<u/>}</button>)}{!list.length && (!directoryInbox || q || filter !== 'All') && <p className="empty-copy">{page===1?'No linked contacts here yet.':'No matching conversations.'}</p>}</article></section>
+{t ? <><section className="chat"><header><button className="back" onClick={()=>B(0)}><ArrowLeft/></button><Avatar name={t.name} src={p?.avatarUrl} ch={t.ch}/><div><b>{t.name}</b><p>{channel[t.ch]} · {connection ? "HighLevel" : "Luv, Ep"}</p></div><button className="profile" onClick={()=>B(2)}>CRM <ChevronRight/></button></header>
 <article key={selectedIndex} ref={el=>{if(el)el.scrollTop=el.scrollHeight}}><center>{t.time ? t.time : 'Conversation history'}</center>{connection && !t.historyLoaded && !inboxError && <ActivitySkeleton variant="messages"/>}{t.messages.map(([msg,out],i)=><div key={i} className={out?'out bubble':'bubble'}>{msg}</div>)}</article>
 {connection ? (socialIntake && (!directoryInbox || !destinations(t).length) ? <SocialReplyComposer key={t.key} {...socialReplyFor(t)}/> : <center className="inbox-read-only">Read-only HighLevel preview · Replies are disabled</center>) : <><form onSubmit={e=>{e.preventDefault();if(!draft[selectedIndex]?.trim())return;logChatReply(t,draft[selectedIndex].trim());D({...draft,[selectedIndex]:''});save()}}><input aria-label="Mock reply" placeholder="Write a demo reply…" value={draft[selectedIndex]||''} onChange={e=>D({...draft,[selectedIndex]:e.target.value})}/><button className="primary" aria-label="Send simulated reply"><Send/></button></form><center>Local simulation · No messages leave this device</center></>}</section>
 <section className="detail"><header><button className="back" onClick={()=>B(1)}><ArrowLeft/></button><b>{p?'Client profile':'Inquiry details'}</b>{!p&&<Link2/>}</header><article>
-<div className="person"><Avatar name={p?.name||t.name}/><h2>{p?.name||t.name}</h2><p>{p?(p.leadCode || 'CRM–10'+(t.id+1))+' · '+channel[t.ch]:'New inquiry · '+channel[t.ch]}</p></div>
+<div className="person"><Avatar name={p?.name||t.name} src={p?.avatarUrl}/><h2>{p?.name||t.name}</h2><p>{p?(p.leadCode || 'CRM–10'+(t.id+1))+' · '+channel[t.ch]:'New inquiry · '+channel[t.ch]}</p></div>
 {p && <>
     {t.matchedLeadId === p.dbId && connection && <p className="inbox-link-confirmation">Matched by email or phone.</p>}
     {linkedIndex === selectedIndex && <p className="inbox-link-confirmation" role="status">Linked to {p.name}.</p>}
@@ -1382,7 +1390,7 @@ function ContactsTable({
     function renderContactCell(key, thread, person) {
         if (key === 'contact') {
             return <th key={key} scope="row" className="grid-frozen-contact"><div className="contact-identity">
-                <Avatar name={person.name}/><div><button className="contact-name" onClick={() => onDetails(thread.i)}>{person.name}</button><p>{person.leadCode || 'CRM–10' + (thread.id + 1)}</p></div>
+                <Avatar name={person.name} src={person.avatarUrl}/><div><button className="contact-name" onClick={() => onDetails(thread.i)}>{person.name}</button><p>{person.leadCode || 'CRM–10' + (thread.id + 1)}</p></div>
             </div></th>
         }
 

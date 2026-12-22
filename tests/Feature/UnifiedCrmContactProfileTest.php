@@ -17,6 +17,46 @@ class UnifiedCrmContactProfileTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_contact_avatar_uses_only_the_applicants_current_photo_and_does_not_open_a_case(): void
+    {
+        $this->app['env'] = 'production';
+        Http::preventStrayRequests();
+        Storage::fake('local');
+        $staff = User::factory()->create(['role' => 'admin']);
+        $lead = new Lead(['first_name' => 'Test', 'last_name' => 'Applicant']);
+        $lead->forceFill(['is_immigration_case' => true])->saveQuietly();
+        $other = new Lead(['first_name' => 'Other', 'last_name' => 'Applicant']);
+        $other->saveQuietly();
+        $upload = function (array $attrs = []) use ($lead) {
+            $doc = $lead->documents()->make($attrs + [
+                'original_name' => 'photo.jpg', 'file_path' => 'private/photo.jpg', 'mime' => 'image/jpeg',
+                'checklist_key' => 'face_image', 'status' => LeadDocument::STATUS_SUBMITTED,
+            ]);
+            $doc->saveQuietly();
+
+            return $doc;
+        };
+        $old = $upload();
+        $photo = $upload(['checklist_key' => 'face_image_jpg']);
+        $upload(['status' => LeadDocument::STATUS_REJECTED]);
+        $upload(['mime' => 'application/pdf']);
+        $upload(['checklist_key' => 'passport']);
+        $child = \Illuminate\Support\Facades\DB::table('case_dependents')->insertGetId(['lead_id' => $lead->id]);
+        $upload(['dependent_id' => $child]);
+        Storage::disk('local')->put('private/photo.jpg', UploadedFile::fake()->image('photo.jpg', 30, 50)->get());
+        $url = "/portal/unified-crm/contacts/{$lead->id}/avatar/{$photo->id}";
+        $this->actingAs($staff)->getJson('/portal/unified-crm/data')->assertOk()
+            ->assertJsonPath('people.0.avatarUrl', $url)->assertJsonPath('people.1.avatarUrl', null)
+            ->assertDontSee('private/photo.jpg');
+        $this->get($url)->assertOk()->assertHeader('Content-Type', 'image/jpeg');
+        $this->assertDatabaseCount('case_views', 0);
+        $this->get("/portal/unified-crm/contacts/{$other->id}/avatar/{$photo->id}")->assertNotFound();
+        $this->get("/portal/unified-crm/contacts/{$lead->id}/avatar/{$old->id}")->assertNotFound();
+        $this->actingAs(User::factory()->create(['role' => 'sales']))->get($url)->assertForbidden();
+        $photo->forceFill(['status' => LeadDocument::STATUS_REJECTED])->saveQuietly();
+        $this->actingAs($staff)->get($url)->assertNotFound();
+    }
+
     public function test_new_crm_proposal_and_agreement_enter_verification_for_the_current_contact_only(): void
     {
         $this->app['env'] = 'local';

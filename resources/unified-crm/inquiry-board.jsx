@@ -30,6 +30,7 @@ export function InquiryBoard({ threads, channelNames, Avatar, onSave, openInInbo
     const [announcement, announce] = useState('')
     const [routingNotice, setRoutingNotice] = useState('')
     const today = calendarDay()
+    const photos = new Map(contacts.map(contact => [contact.id, contact.avatarUrl]))
     const entries = threads.map((thread, index) => ({ thread, index }))
         .filter(({ thread }) => includesThread(thread) && (scope === 'all' || thread.id == null))
 
@@ -94,7 +95,7 @@ export function InquiryBoard({ threads, channelNames, Avatar, onSave, openInInbo
                         }}
                         onDragEnd={() => { setDragging(null); setDropLane(null) }}>
                         <button className="card-open" aria-haspopup="dialog" onClick={() => { setSelected(index); onThreadOpen?.(index) }}>
-                            <Avatar name={thread.name} ch={thread.ch}/>
+                            <Avatar name={thread.name} src={photos.get(thread.id)} ch={thread.ch}/>
                             <div><b>{thread.name}</b><p>{channelNames[thread.ch]}</p></div>
                             <MessageCircle className="card-chat-icon" size={16}/>
                         </button>
@@ -158,7 +159,7 @@ export function QuickReply({
         }}>
         <div className="quick-body">
             <header>
-                <Avatar name={thread.name} ch={thread.ch}/>
+                <Avatar name={thread.name} src={linkedContact?.avatarUrl} ch={thread.ch}/>
                 <div><h2 id="quick-reply-title">{thread.name}</h2><p>{channel} · {readOnly ? "Conversation history" : "Quick reply"}</p></div>
                 <button aria-label="Close quick reply" onClick={onClose}><X/></button>
             </header>

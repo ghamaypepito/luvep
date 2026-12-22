@@ -100,6 +100,8 @@
 .contacts-table tbody tr:hover{background:#fafbfe}
 .contact-identity,.contact-services{display:flex;align-items:center;gap:7px}
 .contact-identity{gap:9px;white-space:nowrap}.contact-identity p{margin-top:2px;font-size:11px}
+.avatar{white-space:nowrap;overflow-wrap:normal;line-height:1;letter-spacing:0;text-align:center}
+.avatar>.contact-avatar-photo{position:absolute;inset:0;width:100%;height:100%;border-radius:inherit;object-fit:cover}
 .contact-identity .avatar{width:32px;height:32px;font-size:11px}
 .contact-services{flex-wrap:wrap}
 .contact-services span,.contact-status{display:inline-block;border-radius:5px;background:#edf2fc;padding:4px 6px;color:#3d5683;font-size:11px;white-space:nowrap}

@@ -294,7 +294,7 @@ export function ContactRecord({
         <div className="record-columns">
             <section className="record-identity">
                 <div className="record-block">
-                    <Avatar name={person.name}/>
+                    <Avatar name={person.name} src={person.avatarUrl}/>
                     <h1 id="record-title">{person.name}</h1>
                     <label className="record-stage">Relationship
                         <select value={person.stage} onChange={event => {
@@ -550,7 +550,7 @@ export function ContactRecord({
             </section>
         </div>
         {chat && <QuickReply key={chat.index} thread={chat.thread} Avatar={Avatar}
-            channel={channels[chat.thread.ch]} readOnly={connected} contacts={[{ id, name: person.name }]}
+            channel={channels[chat.thread.ch]} readOnly={connected} contacts={[{ id, name: person.name, avatarUrl: person.avatarUrl }]}
             onClose={() => setActiveChat(null)}
             onReply={text => {
                 logChatReply(chat.thread, text)

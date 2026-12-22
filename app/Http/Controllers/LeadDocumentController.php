@@ -2745,7 +2745,17 @@ class LeadDocumentController extends Controller
         return $this->streamDocument($request, LeadDocument::findOrFail($docId));
     }
 
-    private function streamDocument(Request $request, LeadDocument $doc)
+    public function crmAvatar(Request $request, Lead $lead, int $document)
+    {
+        abort_unless(\App\Support\UnifiedCrmAccess::enabled(), 404);
+        abort_unless(\App\Support\CaseRecordAccess::canManage($request), 403);
+        $photo = $lead->crmAvatar;
+        abort_unless($photo && $photo->id === $document, 404);
+
+        return $this->streamDocument($request, $photo, avatar: true);
+    }
+
+    private function streamDocument(Request $request, LeadDocument $doc, bool $avatar = false)
     {
         $user = Auth::user();
         if ($user->isLead() && $doc->source_variant === 'engagement:written_agreement') {
@@ -2758,7 +2768,7 @@ class LeadDocumentController extends Controller
                 abort_if($doc->checklist_key && in_array($doc->checklist_key, $hidden, true), 404);
             }
             if (! $doc->client_signed_at && ! $doc->client_signature_path) {
-                return app(\App\Services\MediaDrive\Library::class)->stream($file, $request->boolean('inline'));
+                return app(\App\Services\MediaDrive\Library::class)->stream($file, $avatar || $request->boolean('inline'));
             }
         }
 
@@ -2771,7 +2781,8 @@ class LeadDocumentController extends Controller
 
         // Build 12 phase 4 — a staff member opening a case document is passive
         // attention on the case (§5, throttled). Never for lead/client opens.
-        if (! $user->isLead() && $doc->lead_id && optional($doc->lead)->is_immigration_case) {
+        // Rendering a list of contacts does not mean the viewer opened each case.
+        if (! $avatar && ! $user->isLead() && $doc->lead_id && optional($doc->lead)->is_immigration_case) {
             \App\Models\CaseView::recordOpen($doc->lead_id, $user->id);
         }
 
@@ -2788,7 +2799,7 @@ class LeadDocumentController extends Controller
         // renders the PDF in-tab instead of forcing a download — used by the
         // "View" button on the agreements panel.
         $headers = ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff'];
-        if ($request->boolean('inline')) {
+        if ($avatar || $request->boolean('inline')) {
             return response()->file(Storage::disk($disk)->path($doc->file_path), [
                 ...$headers,
                 'Content-Type' => $doc->mime ?: 'application/pdf',

@@ -818,6 +818,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/portal/unified-crm/contact-layout', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'saveContactLayout']);
         Route::post('/portal/unified-crm/leads/{lead}/program-notes/{program}', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'saveProgramNote'])->whereNumber('program');
         Route::post('/portal/unified-crm/contact-summaries', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'summaries']);
+        Route::get('/portal/unified-crm/contacts/{lead}/avatar/{document}', [LeadDocumentController::class, 'crmAvatar'])
+            ->whereNumber(['lead', 'document'])->name('portal.unified-crm.avatar');
         Route::get('/portal/unified-crm/data', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'show']);
         Route::get('/portal/unified-crm/tasks/today', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'todayTasks']);
         Route::post('/portal/unified-crm/tasks/{task}/complete', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'completeTodayTask'])->whereNumber('task');

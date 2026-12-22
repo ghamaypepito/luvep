@@ -97,6 +97,8 @@ class UnifiedCrmPreviewController extends Controller
         return [
             'dbId' => $lead->id,
             'leadCode' => $lead->lead_id,
+            'avatarUrl' => $lead->crmAvatar
+                ? route('portal.unified-crm.avatar', [$lead->id, $lead->crmAvatar->id], false) : null,
             'name' => trim(implode(' ', array_filter([$lead->first_name, $lead->middle_name, $lead->last_name]))),
             'stage' => match (true) {
                 $work !== [] => 'Client',
@@ -387,7 +389,7 @@ class UnifiedCrmPreviewController extends Controller
         $this->guard($request);
         $state = DB::table(self::TABLE)->where('id', 1)->first();
         $payload = json_decode($state->payload, true, 512, JSON_THROW_ON_ERROR);
-        $people = Lead::query()->with(['agent:id,name', 'educationPathwayProgram:id,title,institution'])->orderBy('id')->get()->map(fn (Lead $lead) =>
+        $people = Lead::query()->with(['agent:id,name', 'educationPathwayProgram:id,title,institution', 'crmAvatar:id,lead_id'])->orderBy('id')->get()->map(fn (Lead $lead) =>
             $this->project($lead, $payload['accommodationStages'][$lead->id] ?? 0));
         $people = $people->values();
         [$threads, $inboxStatus] = $this->conversations($request, $inbox, $people->all());
@@ -698,7 +700,7 @@ class UnifiedCrmPreviewController extends Controller
                 fn ($id) => Arr::only($oldPeople[$id] ?? [], ['stage', 'customFieldValues'])
                     !== Arr::only($nextPeople[$id] ?? [], ['stage', 'customFieldValues']));
             $metadataOnly = array_diff($metadataChanges, array_keys($after));
-            foreach (Lead::query()->whereIntegerInRaw('id', $metadataOnly)->with('agent:id,name')->lockForUpdate()->get() as $lead) {
+            foreach (Lead::query()->whereIntegerInRaw('id', $metadataOnly)->with(['agent:id,name', 'crmAvatar:id,lead_id'])->lockForUpdate()->get() as $lead) {
                 $before[$lead->id] = $after[$lead->id] = $this->project($lead, $accommodationStages[$lead->id] ?? 0);
             }
             foreach ($after as $id => $person) {
