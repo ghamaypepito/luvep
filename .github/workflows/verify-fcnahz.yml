@@ -46,7 +46,11 @@ jobs:
           php-version: '8.3'
           extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
           coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
       - run: composer install --no-interaction --prefer-dist
+      - run: npm ci && npm run build
       - run: |
           cp .env.example .env
           php artisan key:generate
