@@ -95,7 +95,7 @@ try {
     const affiliateText = (await pdfParse(readFileSync(await downloaded.path()))).text;
     assert.match(affiliateText, /Affiliate Partner Agreement PH/);
     assert.ok(affiliateText.replace(/\s+/g, ' ').includes(customName));
-    assert.match(affiliateText, /27 January 2027/);
+    assert.ok(affiliateText.replace(/\s+/g, ' ').includes('27 January 2027'), 'The edited effective date is missing from the downloaded PDF.');
     assert.equal(fixture('inspect').agreements, 0);
     console.log('Verified Affiliate Partner template and unsaved edits in downloaded PDF, with zero saved agreements.');
 } catch (error) {
