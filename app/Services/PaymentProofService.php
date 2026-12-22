@@ -29,6 +29,11 @@ class PaymentProofService
         return $user->is_active && in_array($user->role, ['admin', 'super_admin', 'finance'], true);
     }
 
+    public function canRelink(User $user): bool
+    {
+        return $user->is_active && $user->isAdmin() && ! request()->attributes->has('user_view_actor');
+    }
+
     public function canRead(User $user, Lead $lead): bool
     {
         return $user->is_active && ($this->canReview($user) || LeadAccess::canView($user, $lead));
@@ -195,6 +200,88 @@ class PaymentProofService
             'number' => $invoice->invoice_number ?: $invoice->original_name, 'currency_recorded' => ! empty($invoice->notes['engagement_currency']), 'summary' => $this->invoiceSummary($invoice)])->values(),
             'payments' => $caseOptions->concat($ledgerOptions)->sortByDesc('paid_at')->values(), 'review' => $this->metadata($proof), 'status' => $proof->status,
             'note' => $proof->note, 'reviewed_by' => $proof->reviewer?->name, 'reviewed_at' => $proof->reviewed_at?->toIso8601String()];
+    }
+
+    public function relinkOptions(LeadDocument $proof, array $options): ?array
+    {
+        $review = $options['review'];
+        if ($proof->status !== LeadDocument::STATUS_APPROVED || ! $review || $review['amount'] === null) {
+            return null;
+        }
+
+        $current = $review['finance_payment_id'] ? (string) $review['finance_payment_id'] : 'ledger:'.$review['ledger_payment_id'];
+        $receipts = $options['payments']->filter(fn ($payment) => (string) $payment['id'] !== $current
+            && $payment['invoice_id'] === $review['invoice_id'] && $payment['currency'] === $review['currency'])->values();
+        $history = ActivityLog::where('action', 'payment_proof.relinked')
+            ->where('entity_type', LeadDocument::class)->where('entity_id', $proof->id)->latest('id')->get()
+            ->map(fn (ActivityLog $event) => [
+                'id' => $event->id, 'actor' => $event->actor_name, 'at' => $event->created_at->toIso8601String(),
+                'reason' => $event->properties['reason'], 'before' => $event->changes['before'], 'after' => $event->changes['after'],
+            ]);
+
+        return ['current' => $current, 'receipts' => $receipts, 'history' => $history];
+    }
+
+    public function relink(User $user, LeadDocument $document, string $expected, string $receipt, string $reason): void
+    {
+        abort_unless($this->canRelink($user), 403);
+        DB::transaction(function () use ($document, $expected, $receipt, $reason) {
+            $lead = Lead::whereKey($document->lead_id)->lockForUpdate()->firstOrFail();
+            $proof = $lead->documents()->whereKey($document->id)->where('source_variant', 'proof_of_payment')->lockForUpdate()->firstOrFail();
+            $review = PaymentProofReview::where('document_id', $proof->id)->lockForUpdate()->first();
+            $invoice = $review ? self::invoiceQuery($lead)->whereKey($review->invoice_document_id)->lockForUpdate()->first() : null;
+            if ($proof->status !== LeadDocument::STATUS_APPROVED || ! $invoice
+                || (! $review->finance_payment_id && ! $review->ledger_payment_id)) {
+                throw ValidationException::withMessages(['receipt' => 'Only confirmed proof linked to a payment can be corrected.']);
+            }
+
+            $current = $review->finance_payment_id ? (string) $review->finance_payment_id : 'ledger:'.$review->ledger_payment_id;
+            if ($current === $receipt) {
+                return;
+            }
+            if ($current !== $expected) {
+                throw ValidationException::withMessages(['receipt' => 'The payment link changed. Reload the proof and review the current receipt.']);
+            }
+
+            $options = $this->reviewOptions($proof);
+            $previous = $options['review'];
+            $replacement = $options['payments']->first(fn ($option) => (string) $option['id'] === $receipt
+                && $option['invoice_id'] === $invoice->id && $option['currency'] === $previous['currency']);
+            if (! $replacement) {
+                throw ValidationException::withMessages(['receipt' => 'Choose a confirmed payment from this case, invoice and currency.']);
+            }
+
+            $receivable = $this->receiptReceivable($invoice);
+            if ($receivable) {
+                $receivable = FinanceReceivable::whereKey($receivable->id)->lockForUpdate()->first();
+            }
+            $ledger = str_starts_with($receipt, 'ledger:');
+            $payment = $ledger
+                ? $receivable?->payments()->whereKey(substr($receipt, 7))->lockForUpdate()->first()
+                : $invoice->invoicePayments()->where('lead_id', $lead->id)->whereKey($receipt)->lockForUpdate()->first();
+            $currency = $ledger ? strtoupper($receivable?->currency ?? '') : ($payment ? $this->receiptCurrency($payment) : null);
+            if (! $payment || $receivable?->status === 'void' || $currency !== $previous['currency']
+                || ($ledger ? ! $this->isLedgerReceipt($payment) : $this->cents($payment->amount) <= 0)) {
+                throw ValidationException::withMessages(['receipt' => 'This receipt is no longer eligible. Reload the proof and choose another payment.']);
+            }
+
+            $review->update([
+                'finance_payment_id' => $ledger ? null : $payment->id,
+                'ledger_payment_id' => $ledger ? $payment->id : null,
+                'supporting' => true,
+            ]);
+            ActivityLog::record('payment_proof.relinked', [
+                'description' => 'Corrected confirmed payment proof link',
+                'entity_type' => LeadDocument::class, 'entity_id' => $proof->id,
+                'properties' => ['lead_id' => $lead->id, 'invoice_id' => $invoice->id, 'reason' => $reason],
+                'changes' => [
+                    'before' => ['id' => $current, 'amount' => $previous['amount'], 'currency' => $previous['currency'],
+                        'paid_at' => $previous['paid_at'], 'reference' => $previous['reference'], 'supporting' => $previous['supporting']],
+                    'after' => ['id' => $receipt, 'amount' => (float) $payment->amount, 'currency' => $currency,
+                        'paid_at' => ($ledger ? $payment->paid_on : $payment->paid_at)?->toDateString(), 'reference' => $payment->reference, 'supporting' => true],
+                ],
+            ]);
+        }, 3);
     }
 
     public static function assertReferenceAvailable(int $leadId, string $reference): void

@@ -573,6 +573,8 @@ Route::middleware(['auth'])->group(function () {
     Route::get('/creative-requests/{creative}/attachments/{index}', [\App\Http\Controllers\CreativeRequestController::class, 'attachment'])->whereNumber(['creative', 'index']);
 
     Route::get('/clients/{lead}/payment-proofs/{document}/review-options', [\App\Http\Controllers\PaymentProofController::class, 'options'])->whereNumber(['lead', 'document']);
+    Route::patch('/clients/{lead}/payment-proofs/{document}/payment-link', [\App\Http\Controllers\PaymentProofController::class, 'relink'])
+        ->whereNumber(['lead', 'document']);
     Route::delete('/clients/{lead}/payment-proofs/{document}', [\App\Http\Controllers\PaymentProofController::class, 'destroy'])
         ->whereNumber(['lead', 'document'])->name('clients.payment-proofs.destroy');
 

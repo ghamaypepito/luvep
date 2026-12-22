@@ -245,6 +245,71 @@ class MultiplePaymentProofTest extends TestCase
         Storage::disk('local')->assertExists($confirmed->file_path);
     }
 
+    public function test_admin_can_relink_confirmed_proof_to_an_existing_receipt_without_changing_payments(): void
+    {
+        $invoice = $this->invoice();
+        $invoice->update(['invoice_number' => 'INV-90302', 'status' => 'Approved']);
+        $receivable = FinanceReceivable::create([
+            'lead_id' => $this->lead->id, 'invoice_no' => 'INVOICE-90302', 'client_name' => 'Synthetic Payment',
+            'currency' => 'NZD', 'amount' => 1200, 'issue_date' => '2026-11-01', 'due_date' => '2026-11-15', 'status' => 'sent',
+            'notes' => "[afirmo-source:INVOICE:INVOICE-90302] Existing Luvep invoice document: {$invoice->id}",
+        ]);
+        $original = $receivable->payments()->create(['amount' => 400, 'paid_on' => '2026-11-02', 'reference' => 'FIRST']);
+        $replacement = $receivable->payments()->create(['amount' => 300, 'paid_on' => '2026-11-03', 'reference' => 'LATER']);
+        $casePayment = CaseFinancePayment::create([
+            'lead_id' => $this->lead->id, 'invoice_document_id' => $invoice->id, 'currency' => 'NZD',
+            'amount' => 100, 'paid_at' => '2026-11-04', 'reference' => 'CASE', 'recorded_by' => $this->finance->id,
+        ]);
+        $otherInvoice = $this->invoice();
+        $outOfScope = $this->receivable($otherInvoice)->payments()->create(['amount' => 200, 'paid_on' => '2026-11-03', 'reference' => 'OTHER-INVOICE']);
+        $unallocated = CaseFinancePayment::create([
+            'lead_id' => $this->lead->id, 'currency' => 'NZD', 'amount' => 100, 'paid_at' => '2026-11-04',
+            'reference' => 'UNALLOCATED', 'recorded_by' => $this->finance->id,
+        ]);
+        $proof = $this->proof();
+        $this->confirm($proof, $invoice, 'ignored', 400, [
+            'payment_mode' => 'existing', 'ledger_payment_id' => $original->id,
+        ])->assertRedirect();
+        $approval = $proof->fresh()->getAttributes();
+        $proofReview = $proof->proofReview()->sole();
+        $payments = $receivable->payments()->orderBy('id')->get()->map->getRawOriginal()->all();
+        $summary = app(PaymentProofService::class)->casePaymentSummary()->sole();
+        $url = "/clients/{$this->lead->id}/payment-proofs/{$proof->id}";
+        $payload = ['current_receipt' => 'ledger:'.$original->id, 'receipt' => 'ledger:'.$replacement->id, 'reason' => 'Matched the later transfer.'];
+        $this->getJson($url.'/review-options')->assertOk()->assertJsonMissingPath('relink');
+        $this->patchJson($url.'/payment-link', $payload)->assertForbidden();
+
+        $admin = User::factory()->create(['role' => 'admin', 'is_active' => true]);
+        $this->actingAs($admin)->getJson($url.'/review-options')->assertOk()
+            ->assertJsonPath('relink.current', 'ledger:'.$original->id)->assertJsonCount(2, 'relink.receipts');
+        $this->patchJson($url.'/payment-link', array_replace($payload, ['reason' => '   ']))->assertUnprocessable();
+        $this->patchJson($url.'/payment-link', array_replace($payload, ['receipt' => 'ledger:'.$outOfScope->id]))->assertUnprocessable();
+        $this->patchJson($url.'/payment-link', array_replace($payload, ['receipt' => (string) $unallocated->id]))->assertUnprocessable();
+        $this->patchJson($url.'/payment-link', $payload)->assertOk()
+            ->assertJsonPath('review.ledger_payment_id', $replacement->id)
+            ->assertJsonPath('relink.history.0.actor', $admin->name);
+        $this->patchJson($url.'/payment-link', $payload)->assertOk()->assertJsonCount(1, 'relink.history');
+        $this->patchJson($url.'/payment-link', array_replace($payload, ['receipt' => (string) $casePayment->id]))->assertUnprocessable();
+
+        $event = ActivityLog::where('action', 'payment_proof.relinked')->sole();
+        $this->assertSame($admin->id, $event->user_id);
+        $this->assertSame($proof->id, $event->entity_id);
+        $this->assertSame($payload['reason'], $event->properties['reason']);
+        $this->assertSame('ledger:'.$original->id, $event->changes['before']['id']);
+        $this->assertSame('ledger:'.$replacement->id, $event->changes['after']['id']);
+        $this->assertSame($approval, $proof->fresh()->getAttributes());
+        $this->assertSame($replacement->id, $proofReview->fresh()->ledger_payment_id);
+        $this->assertSame($payments, $receivable->payments()->orderBy('id')->get()->map->getRawOriginal()->all());
+        $this->assertSame($summary, app(PaymentProofService::class)->casePaymentSummary()->sole());
+
+        $this->patchJson($url.'/payment-link', array_replace($payload, [
+            'current_receipt' => 'ledger:'.$replacement->id, 'receipt' => (string) $casePayment->id,
+        ]))->assertOk()->assertJsonPath('review.finance_payment_id', $casePayment->id)->assertJsonPath('review.ledger_payment_id', null);
+        $this->assertDatabaseCount('case_finance_payments', 2);
+        $this->assertDatabaseCount('finance_payments', 3);
+        $this->assertSame($summary, app(PaymentProofService::class)->casePaymentSummary()->sole());
+    }
+
     private function receivable(LeadDocument $invoice): FinanceReceivable
     {
         return FinanceReceivable::create([
