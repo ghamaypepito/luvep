@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync } from 'node:fs';
+import pdfParse from 'pdf-parse/lib/pdf-parse.js';
 import { chromium, expect } from '@playwright/test';
 
 const run = process.env.QA_RUN;
@@ -31,7 +32,7 @@ try {
     const data = fixture('setup');
     assert.equal(data.origin, origin);
     mkdirSync('proof', { recursive: true });
-    browser = await chromium.launch();
+    browser = await chromium.launch({ channel: 'chrome' });
     const context = await browser.newContext({ viewport: { width: 1520, height: 970 } });
     const page = await context.newPage();
     step = 'staging sign-in';
@@ -69,7 +70,7 @@ try {
     });
     const arpDownload = page.waitForEvent('download');
     await modal.getByRole('button', { name: 'Download PDF', exact: true }).click();
-    const arpText = execFileSync('pdftotext', [await (await arpDownload).path(), '-'], { encoding: 'utf8' });
+    const arpText = (await pdfParse(readFileSync(await (await arpDownload).path()))).text;
     assert.match(arpText, /AED\s+4,321\.00/);
     console.log('Verified NZD for Standard Offshore and AED for the ARP fee editor, preview and downloaded PDF.');
 
@@ -91,7 +92,7 @@ try {
     await button.click();
     const downloaded = await affiliateDownload;
     assert.equal(downloaded.suggestedFilename(), 'affiliate-ph-preview.pdf');
-    const affiliateText = execFileSync('pdftotext', [await downloaded.path(), '-'], { encoding: 'utf8' });
+    const affiliateText = (await pdfParse(readFileSync(await downloaded.path()))).text;
     assert.match(affiliateText, /Affiliate Partner Agreement PH/);
     assert.ok(affiliateText.replace(/\s+/g, ' ').includes(customName));
     assert.match(affiliateText, /27 January 2027/);
