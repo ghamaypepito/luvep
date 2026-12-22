@@ -9,6 +9,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
+use Smalot\PdfParser\Parser;
 use Tests\TestCase;
 
 class AffiliateAgreementHistoryTest extends TestCase
@@ -66,6 +67,16 @@ class AffiliateAgreementHistoryTest extends TestCase
             $this->post($base.'/preview', $input)
                 ->assertOk()->assertSee($label)->assertSee($section)->assertSee('Example & Partner')
                 ->assertSee('QA fee')->assertDontSee('Unrelated field')->assertDontSee('[[');
+            $previousCount = AgentAgreement::count();
+            $previousFiles = Storage::disk('local')->allFiles();
+            $download = $this->post($base.'/download-preview', $input)
+                ->assertOk()->assertDownload($key.'-preview.pdf')->assertHeader('Content-Type', 'application/pdf');
+            $text = (new Parser)->parseContent($download->streamedContent())->getText();
+            $this->assertStringContainsString($label, $text);
+            $this->assertStringContainsString('Example & Partner', $text);
+            $this->assertStringContainsString('QA fee', $text);
+            $this->assertSame($previousCount, AgentAgreement::count());
+            $this->assertSame($previousFiles, Storage::disk('local')->allFiles());
             $this->post($base.'/generate', $input + ['intent' => 'draft'])
                 ->assertRedirect()->assertSessionHasNoErrors();
             $draft = AgentAgreement::latest('id')->firstOrFail();

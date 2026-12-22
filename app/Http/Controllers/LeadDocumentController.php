@@ -696,7 +696,7 @@ class LeadDocumentController extends Controller
             if ($type === \App\Services\ArpOffshoreDocuments::AGREEMENT) {
                 $details = $request->validate(['school_enrolment_fee' => 'required|integer|min:0|max:99999999', 'arp_confirmed' => 'accepted']);
                 $overrides['school_enrolment_fee'] = (int) $details['school_enrolment_fee'];
-                $overrides['currency'] = 'nzd';
+                $overrides['currency'] = \App\Services\ArpOffshoreDocuments::AGREEMENT_CURRENCY;
                 $overrides['arp_contact'] = \App\Services\ArpOffshoreDocuments::requireContact();
             }
 
@@ -1740,7 +1740,7 @@ class LeadDocumentController extends Controller
             $payload['preview'] = true;   // in-flow logo, no PDF-only running footer
             $view = 'agreements.onshore-engagement';
         } elseif ($type === \App\Services\ArpOffshoreDocuments::AGREEMENT) {
-            $overrides['currency'] = 'nzd';
+            $overrides['currency'] = \App\Services\ArpOffshoreDocuments::AGREEMENT_CURRENCY;
             $fee = $request->input('school_enrolment_fee');
             if ($fee === '0' || $fee === 0) {
                 $overrides['school_enrolment_fee'] = 0;

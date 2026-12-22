@@ -720,6 +720,8 @@ Route::middleware(['auth'])->group(function () {
             ->withTrashed()->name('admin.agents.show');
         Route::match(['get', 'post'], '/admin/agents/{agent}/agreement/preview', [\App\Http\Controllers\Admin\AgentModuleController::class, 'previewAgreement'])
             ->name('admin.agents.agreement.preview');
+        Route::post('/admin/agents/{agent}/agreement/download-preview', [\App\Http\Controllers\Admin\AgentModuleController::class, 'downloadAgreementPreview'])
+            ->name('admin.agents.agreement.download-preview');
         Route::post('/admin/agents/{agent}/agreement/generate', [\App\Http\Controllers\Admin\AgentModuleController::class, 'generateAgreement'])
             ->name('admin.agents.agreement.generate');
         Route::post('/admin/agents/{agent}/agreement/sign', [\App\Http\Controllers\Admin\AgentModuleController::class, 'signAgreement'])

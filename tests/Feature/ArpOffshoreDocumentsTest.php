@@ -39,15 +39,21 @@ class ArpOffshoreDocumentsTest extends TestCase
         $base = "/admin/leads/{$lead->id}";
         $bank = ['bank_routing_code' => '808610099'];
         $proposal = $bank + ['program_ids' => [$program->id]];
-        $agreement = $bank + ['school_enrolment_fee' => 0];
+        $agreement = $bank + ['school_enrolment_fee' => 4321, 'currency' => 'nzd'];
+        $this->get("{$base}/generate/consultancy_offshore/preview?school_enrolment_fee=4321")
+            ->assertOk()->assertSee('NZ$ 4,321.00')->assertDontSee('AED 4,321.00');
 
         foreach ([Arp::PROPOSAL => $proposal, Arp::AGREEMENT => $agreement] as $type => $fields) {
-            $this->get("{$base}/generate/{$type}/preview?".http_build_query($fields))
+            $preview = $this->get("{$base}/generate/{$type}/preview?".http_build_query($fields))
                 ->assertOk()->assertSee('arp-offshore-logo.png')->assertSee(Arp::COMPANY)
                 ->assertSee('Alan Palma')->assertSee('808610099')->assertDontSee('QA Staff Reviewer');
             $draft = $this->post("{$base}/generate/{$type}/download-preview", $fields)
                 ->assertOk()->assertHeader('Content-Type', 'application/pdf');
             $this->assertArpPdf($draft->getContent());
+            if ($type === Arp::AGREEMENT) {
+                $preview->assertSee('AED 4,321.00');
+                $this->assertStringContainsString('AED 4,321.00', (new Parser)->parseContent($draft->getContent())->getText());
+            }
         }
 
         $this->assertDatabaseCount('lead_documents', 0);
@@ -57,6 +63,7 @@ class ArpOffshoreDocumentsTest extends TestCase
             ->assertRedirect()->assertSessionHasNoErrors();
         $this->post("{$base}/generate/".Arp::AGREEMENT, $agreement + ['arp_confirmed' => true])
             ->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('aed', $lead->fresh()->consultancy_review['currency']);
 
         foreach (['program-verification', 'consultancy-verification'] as $verification) {
             $this->post("/{$verification}/{$lead->id}/approve", ['verify_all' => true, 'send_email' => false])
@@ -66,7 +73,11 @@ class ArpOffshoreDocumentsTest extends TestCase
         $documents = $lead->documents()->get();
         $this->assertEqualsCanonicalizing([Arp::PROPOSAL, 'consultancy:offshore_arp:single'], $documents->pluck('source_variant')->all());
         foreach ($documents as $document) {
-            $this->assertArpPdf(Storage::disk('local')->get($document->file_path));
+            $binary = Storage::disk('local')->get($document->file_path);
+            $this->assertArpPdf($binary);
+            if ($document->source_variant === 'consultancy:offshore_arp:single') {
+                $this->assertStringContainsString('AED 4,321.00', (new Parser)->parseContent($binary)->getText());
+            }
         }
         Mail::assertNothingOutgoing();
     }
