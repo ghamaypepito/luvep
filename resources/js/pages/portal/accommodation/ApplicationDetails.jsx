@@ -62,12 +62,12 @@ function PreTenancyPanel({ submission, onPreview }) {
     );
 
     return (
-        <Panel title="Pre-Tenancy form" icon={<ClipboardList size={16} className="text-[#1F5A8B]" />}>
+        <Panel title="Rental application" icon={<ClipboardList size={16} className="text-[#1F5A8B]" />}>
             {/* Shareable link */}
             <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-gray-100 bg-gray-50/70 p-2.5">
-                <input readOnly value={url || ""} className="min-w-0 flex-1 bg-transparent px-2 text-xs text-gray-600 outline-none" />
+                <input aria-label="Rental application link" readOnly value={url || ""} className="min-w-0 flex-1 bg-transparent px-2 text-xs text-gray-600 outline-none" />
                 <button onClick={copy} className="inline-flex items-center gap-1.5 rounded-lg bg-[#1F5A8B] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#184A73]">
-                    {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? "Copied" : "Copy link"}
+                    {copied ? <Check size={13} /> : <Copy size={13} />} {copied ? "Copied" : "Copy rental application link"}
                 </button>
             </div>
 

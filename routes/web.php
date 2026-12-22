@@ -266,6 +266,8 @@ Route::get('/accommodation/expression-of-interest-cold', [PublicAccommodationCon
 Route::post('/accommodation/expression-of-interest-cold', [PublicAccommodationController::class, 'eoiStore'])->name('accommodation.eoi.store');
 Route::get('/accommodation/expression-of-interest-hot', [PublicAccommodationController::class, 'eoiHotForm'])->name('accommodation.eoi-hot');
 Route::post('/accommodation/expression-of-interest-hot', [PublicAccommodationController::class, 'eoiHotStore'])->name('accommodation.eoi-hot.store');
+Route::post('/accommodation/renewal-request', [\App\Http\Controllers\AccommodationRenewalRequestController::class, 'store'])
+    ->middleware('throttle:5,1')->name('accommodation.renewal-request.store');
 
 // Native Pre-Tenancy form — the tokenised public form the onboarding email
 // links to (replaces the external Google Form). No auth: the token is the
@@ -2572,7 +2574,12 @@ Route::middleware(['auth'])->group(function () {
             // `applications.*` to match the model/controller; the canonical URL
             // is /onboarding, with /applications kept as a backwards-compat alias.
             Route::get('/onboarding', [EoiSubmissionController::class, 'index'])->name('onboarding');
+            $intakeReview = \App\Http\Controllers\Portal\Accommodation\IntakeReviewController::class;
+            Route::get('/duplicate-review', [$intakeReview, 'duplicates'])->name('duplicate-review');
+            Route::post('/duplicate-review', [$intakeReview, 'reviewDuplicate'])->name('duplicate-review.store');
             Route::get('/renewals', [\App\Http\Controllers\Portal\Accommodation\MoveOutController::class, 'index'])->name('renewals');
+            Route::get('/renewals/requests', [$intakeReview, 'renewals'])->name('renewals.requests');
+            Route::post('/renewals/requests/{inquiry}/review', [$intakeReview, 'reviewRenewal'])->whereNumber('inquiry')->name('renewals.requests.review');
             Route::put('/tenants/{tenant}/pathway', [\App\Http\Controllers\Portal\Accommodation\MoveOutController::class, 'setPathway'])->name('tenants.pathway');
             Route::prefix('move-out')->name('move-out.')->controller(\App\Http\Controllers\Portal\Accommodation\MoveOutController::class)->group(function () {
                 Route::get('/', 'index')->name('index');
