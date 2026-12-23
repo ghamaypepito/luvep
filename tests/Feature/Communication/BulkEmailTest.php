@@ -4,6 +4,7 @@ namespace Tests\Feature\Communication;
 
 use App\Jobs\SendCampaign;
 use App\Mail\TemplatedMessage;
+use App\Models\EmailBranding;
 use App\Models\EmailCampaign;
 use App\Models\Lead;
 use App\Models\MessageTemplate;
@@ -385,12 +386,14 @@ class BulkEmailTest extends TestCase
 
         $campaign = EmailCampaign::create([
             'name' => 'Run', 'department' => 'sales', 'subject' => 'Hi {{first_name}}',
+            'template_id' => $this->tmpl(['branding' => EmailBranding::NONE])->id,
             'body' => 'Hello {{first_name}}', 'status' => 'sending',
             'total_recipients' => 2, 'recipient_lead_ids' => [$a->id, $b->id],
         ]);
 
         (new SendCampaign($campaign->id))->handle(app(CommunicationService::class));
 
+        Mail::assertQueued(TemplatedMessage::class, fn (TemplatedMessage $mail) => $mail->branding === EmailBranding::NONE);
         Mail::assertQueued(TemplatedMessage::class, 2);
         $campaign->refresh();
         $this->assertSame('sent', $campaign->status);

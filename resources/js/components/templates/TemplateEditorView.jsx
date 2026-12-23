@@ -278,7 +278,7 @@ export default function TemplateEditorView({
                         {showDeptSelector && (
                             <label className="block">
                                 <span className="block text-xs font-semibold text-gray-600 mb-1">Department</span>
-                                <select value={data.department} onChange={(e) => { const v = e.target.value; setData("department", v); setData("branding", v || "default"); if (!editing) setData("folder_id", null); }} className={inp}>
+                                <select value={data.department} onChange={(e) => { const v = e.target.value; setData("department", v); if (data.branding !== "none") setData("branding", v || "default"); if (!editing) setData("folder_id", null); }} className={inp}>
                                     {departmentOptions.map((o) => (
                                         <option key={o.value} value={o.value}>{o.label}</option>
                                     ))}
@@ -393,10 +393,10 @@ export default function TemplateEditorView({
                                     <select value={data.branding} onChange={(e) => setData("branding", e.target.value)} className={inp}>
                                         {brandingOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
                                     </select>
-                                    <span className="block text-[11px] text-gray-400 mt-1">Which portal's banner &amp; CTA image to use. Defaults to your current portal.</span>
+                                    <span className="block text-[11px] text-gray-400 mt-1">Choose a portal’s banner and CTA image, or select No branding to omit both defaults.</span>
                                 </label>
                                 <p className="text-xs font-semibold text-gray-600 mb-1">Custom images <span className="text-gray-400 font-normal">(optional — override the branding above)</span></p>
-                                <p className="text-[11px] text-gray-400 mb-3">Leave blank to use the selected branding's banner &amp; footer. The body sits between them.</p>
+                                <p className="text-[11px] text-gray-400 mb-3">Custom uploads appear in the email with any branding selection.</p>
                                 <div className="grid grid-cols-2 gap-4">
                                     {[
                                         { field: "banner_image", label: "Banner (top)", hint: "Wide header, ~600px" },
