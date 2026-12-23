@@ -36,7 +36,14 @@ class CaseRefundAlerts
                 return;
             }
 
-            $message = Mail::to($update->recipient)->send(new CaseRefundClientUpdate($update));
+            $mail = Mail::to($update->recipient);
+            if ($update->event === 'approved') {
+                $cc = collect([config('refund_notifications.to'), ...config('refund_notifications.cc')])
+                    ->filter(fn (string $email) => strcasecmp($email, $update->recipient) !== 0)
+                    ->unique(fn (string $email) => strtolower($email))->values()->all();
+                $mail->cc($cc);
+            }
+            $message = $mail->send(new CaseRefundClientUpdate($update));
             $update->update(['status' => $message ? 'sent' : 'review']);
             if (! $message) {
                 Log::warning('Refund client email was not acknowledged', ['email_id' => $update->id]);
