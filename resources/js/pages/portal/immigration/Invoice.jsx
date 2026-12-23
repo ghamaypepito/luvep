@@ -344,7 +344,9 @@ function PaymentSummary({ rows, loading, retry, canManageRefunds }) {
                             <td className="px-4 py-3 tabular-nums">{row.status !== "payment_unverified" && amount(row.balance, row.currency)}</td>
                             <td className="px-4 py-3"><span className={`whitespace-nowrap rounded-full px-2 py-1 font-semibold ${tone}`}>{label}</span></td>
                             {canManageRefunds && <td className="px-4 py-3">
-                                {(row.has_refunds || row.amount_paid > 0) && <button type="button" className="font-semibold underline" onClick={() => setRefundCase(row)}>Refunds</button>}
+                                {(row.has_refunds || row.amount_paid > 0) && <RowMenu label={`Actions for ${row.case_name}`} items={[
+                                    { key: "refunds", label: "Refunds", onClick: () => setRefundCase(row) },
+                                ]} />}
                             </td>}
                         </tr>;
                     })}
