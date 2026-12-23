@@ -95,7 +95,7 @@ class CaseRefundService
             $refund = CasePaymentRefund::create([
                 'invoice_document_id' => $invoice->id, $column => $receipt->id, 'request_key' => $input['request_key'],
                 'amount_cents' => $amount, 'currency' => $currency, 'status' => 'pending', 'reason' => $reason,
-                'approved_by' => $user->id,
+                'approved_by' => $user->id, 'email_alert_status' => 'pending', 'portal_alert_status' => 'pending',
             ]);
             $this->audit($refund, 'approved');
 
