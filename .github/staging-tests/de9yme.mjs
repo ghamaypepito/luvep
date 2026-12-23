@@ -120,7 +120,8 @@ try {
     await preview.setContent('<style>body{margin:0;padding:36px;background:#f1f5f9;font:16px system-ui;color:#0f172a}main{max-width:850px;margin:auto;background:white;padding:28px;border:1px solid #cbd5e1;border-radius:12px}pre{white-space:pre-wrap;font:inherit;line-height:1.55}p{color:#475569}</style><main><h1>Captured client refund emails</h1><p>Staging capture with a synthetic case. No outbound mail was sent.</p><h2>After Dev approval</h2><pre id="approved"></pre><h2>After Finance records the transfer</h2><pre id="completed"></pre></main>');
     await preview.evaluate((messages) => {
         for (const [key, mail] of Object.entries(messages)) {
-            document.getElementById(key).textContent = 'To: ' + mail.to.join(', ') + '\nSubject: ' + mail.subject + '\n\n' + mail.body;
+            const routing = mail.cc.length ? '\nCC (staging): ' + mail.cc.join(', ') + '\nConfigured approval CC: ' + mail.productionCc.join(', ') : '\nCC: none';
+            document.getElementById(key).textContent = 'To: ' + mail.to.join(', ') + routing + '\nSubject: ' + mail.subject + '\n\n' + mail.body;
         }
     }, { approved, completed });
     await take(preview, '05-captured-client-emails');

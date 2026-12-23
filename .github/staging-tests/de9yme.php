@@ -88,9 +88,14 @@ try {
     $finance = User::where('email', $financeEmail)->sole();
     $dev = User::where('email', $devEmail)->sole();
     $admin = User::where('email', $adminEmail)->sole();
+    $productionCc = [config('refund_notifications.to'), ...config('refund_notifications.cc')];
+    if ($productionCc !== ['dev@dimmigration.co', 'eireen@dimmigration.co', 'finance@luvep.com', 'dinah@luvep.com']) {
+        throw new RuntimeException('Configured production CC addresses differ from the request.');
+    }
+    $dinahEmail = "qa-de9yme-dinah-{$run}@example.test";
     config([
         'refund_notifications.enabled' => true, 'refund_notifications.to' => $devEmail,
-        'refund_notifications.cc' => [$adminEmail, $financeEmail], 'mail.default' => 'array',
+        'refund_notifications.cc' => [$adminEmail, $financeEmail, $dinahEmail], 'mail.default' => 'array',
     ]);
     $transport = Mail::mailer('array')->getSymfonyTransport();
     $alerts = app(CaseRefundAlerts::class);
@@ -123,12 +128,15 @@ try {
         $alerts->deliverClient($update->fresh());
         $message = $transport->messages()->sole()->getOriginalMessage();
         $address = array_map(fn ($to) => $to->getAddress(), $message->getTo());
-        if ($address !== [$client] || $message->getCc() || $update->fresh()->status !== 'sent'
+        $cc = array_map(fn ($recipient) => $recipient->getAddress(), $message->getCc());
+        $expectedCc = $event === 'approved' ? [$devEmail, $adminEmail, $financeEmail, $dinahEmail] : [];
+        if ($address !== [$client] || $cc !== $expectedCc || $update->fresh()->status !== 'sent'
             || ! str_contains($message->getTextBody(), 'NZD 250.00')
             || str_contains($message->getTextBody(), 'Synthetic withdrawal for QA')) {
             throw new RuntimeException('Client email attribution, count, or content failed.');
         }
-        echo json_encode(['to' => $address, 'subject' => $message->getSubject(), 'body' => $message->getTextBody()], JSON_THROW_ON_ERROR);
+        echo json_encode(['to' => $address, 'cc' => $cc, 'productionCc' => $event === 'approved' ? $productionCc : [],
+            'subject' => $message->getSubject(), 'body' => $message->getTextBody()], JSON_THROW_ON_ERROR);
         exit;
     }
 
