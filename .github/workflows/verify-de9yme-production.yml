@@ -1,0 +1,38 @@
+name: Verify TKT-DE9YME in production with isolated test records
+on:
+  push:
+    branches: [codex/verify-tkt-de9yme-production]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      QA_HOST: ${{ secrets.VPS_HOST }}
+      QA_USER: ${{ secrets.VPS_USER }}
+    steps:
+      - name: Wait for the reviewed production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCTION_SHA: 2f3f4af289271acbed56d93e12e64a0a63f4d847
+        run: |
+          for attempt in {1..15}; do
+            id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy-production.yml --commit "$PRODUCTION_SHA" --json databaseId --jq '.[0].databaseId // empty')
+            if [ -n "$id" ]; then
+              gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+              exit $?
+            fi
+            sleep 10
+          done
+          exit 1
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify refund review and client headers with rollback
+        run: |
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ ]]
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ConnectionAttempts=3 \
+            "$QA_USER@$QA_HOST" "cd /var/www/epathways-production && QA_RUN=$GITHUB_RUN_ID php" < .github/staging-tests/de9yme-production.php
