@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\EmailBranding;
 use App\Models\Lead;
 use App\Models\MessageTemplate;
 use App\Models\TemplateFolder;
@@ -686,7 +687,7 @@ class MessageTemplateController extends Controller
     }
 
     /**
-     * Email branding presets for the editor's picker (Default + each portal),
+     * Email branding options for the editor's picker,
      * each carrying the banner + CTA preview URLs that would actually be used
      * (a portal without its own asset resolves to the default artwork), so the
      * editor can show a live preview of the selected branding.
@@ -694,10 +695,11 @@ class MessageTemplateController extends Controller
     private function brandingOptions(): array
     {
         return collect(config('email_branding', []))
+            ->put(EmailBranding::NONE, ['label' => 'No branding'])
             ->map(function ($cfg, $key) {
                 // Resolver prefers an admin-uploaded image, then the file asset,
                 // then the default — same order the email itself uses.
-                $assets = \App\Models\EmailBranding::resolveAssets($key);
+                $assets = EmailBranding::resolveAssets($key);
 
                 return [
                     'value' => $key,
@@ -735,7 +737,7 @@ class MessageTemplateController extends Controller
             'reply_to_email' => ['nullable', 'email', 'max:255'],
             'reply_to_name' => ['nullable', 'string', 'max:120'],
             // Per-portal banner/CTA preset (config/email_branding.php).
-            'branding' => ['nullable', Rule::in(array_keys(config('email_branding', ['default' => []])))],
+            'branding' => ['nullable', Rule::in([...array_keys(config('email_branding', ['default' => []])), EmailBranding::NONE])],
             // Comma-separated addresses copied on every send.
             'to_extra' => ['nullable', 'string', 'max:1000'],
             'cc' => ['nullable', 'string', 'max:1000'],
