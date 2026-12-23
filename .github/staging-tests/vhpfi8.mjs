@@ -38,7 +38,7 @@ try {
     await page.getByRole('searchbox', { name: 'Search payment summary' }).fill(data.caseName);
     const row = page.getByRole('row').filter({ hasText: data.caseName });
     const dialog = page.getByRole('dialog', { name: 'Refunds' });
-    const take = (locator, name) => locator.screenshot({ path: 'proof/' + name + '.png' });
+    const take = (name) => page.screenshot({ path: 'proof/' + name + '-full-screen.png', fullPage: true });
     const open = () => row.getByRole('button', { name: 'Refunds', exact: true }).click();
     const close = () => dialog.getByRole('button', { name: 'Close refunds' }).click();
     const check = (refunded, retained, status) => expect(row.getByRole('cell')).toHaveText([
@@ -63,22 +63,22 @@ try {
 
     await open();
     await approve('250.00', 'Synthetic withdrawal — first instalment refund.');
-    await take(dialog, '01-pending-refund-reason');
+    await take('01-pending-refund-reason');
     await close();
     await check('NZD 0.00', 'NZD 1,000.00', 'Refund pending');
-    await take(page.getByRole('table').filter({ has: row }), '02-pending-refund-summary');
+    await take('02-pending-refund-summary');
     await open();
     await finish('QA-OUTBOUND-1');
     await close();
     await check('NZD 250.00', 'NZD 750.00', 'Partially refunded');
-    await take(page.getByRole('table').filter({ has: row }), '03-partial-refund-summary');
+    await take('03-partial-refund-summary');
     await open();
     await approve('750.00', 'Synthetic withdrawal — remaining refund.');
     await finish('QA-OUTBOUND-2');
-    await take(dialog, '04-full-refund-history');
+    await take('04-full-refund-history');
     await close();
     await check('NZD 1,000.00', 'NZD 0.00', 'Refunded');
-    await take(page.getByRole('table').filter({ has: row }), '05-full-refund-summary');
+    await take('05-full-refund-summary');
     fixture('verify');
     console.log('Pending, partial and full refunds passed UI, audit and original receipt verification.');
 } finally {
