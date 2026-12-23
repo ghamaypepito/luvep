@@ -224,6 +224,7 @@ class CommunicationService
         ?string $fromName = null,
         ?string $replyToEmail = null,
         ?string $replyToName = null,
+        ?string $branding = null,
     ): bool
     {
         if (empty($lead->email)) {
@@ -243,6 +244,7 @@ class CommunicationService
 
         $log = $this->sendEmail(
             $lead, $sub, $bod, null, [], $campaignId, $bannerImage, $footerImage, $fromEmail, $fromName,
+            branding: $branding,
             replyToEmail: $replyToEmail,
             replyToName: $replyToName,
         );
