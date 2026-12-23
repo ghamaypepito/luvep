@@ -308,6 +308,7 @@ export default function Invoice({
 }
 
 const paymentSummaryStatuses = {
+    refund_awaiting_approval: { label: "Awaiting approval", tone: "bg-amber-50 text-amber-800" },
     refund_pending: { label: "Refund pending", tone: "bg-amber-50 text-amber-800" },
     partially_refunded: { label: "Partially refunded", tone: "bg-violet-50 text-violet-800" },
     refunded: { label: "Refunded", tone: "bg-violet-50 text-violet-800" },

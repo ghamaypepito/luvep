@@ -16,8 +16,8 @@ class CaseRefundRequested extends Notification
     public function toArray(object $notifiable): array
     {
         return [
-            'title' => 'Refund request pending',
-            'body' => "A refund request for {$this->caseReference} has been approved and is awaiting transfer.",
+            'title' => 'Refund request submitted',
+            'body' => "Review the refund request for {$this->caseReference} in Verification.",
             'link' => $this->caseUrl,
         ];
     }
