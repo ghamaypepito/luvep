@@ -113,7 +113,7 @@ export default function CaseRefundModal({ row, onClose, onChange }) {
                     </select></label>
                     <label className="block">Refund amount<input name="amount" type="number" required min="0.01" step="0.01" max={receipt?.available} className={field} /></label>
                     <label className="block">Refund reason<textarea name="reason" required maxLength={500} rows={2} className={field} /></label>
-                    <button className={primary} disabled={busy || !receipt}>Approve pending refund</button>
+                    <button className={primary} disabled={busy || !receipt}>Submit refund request</button>
                 </> : <p className="text-gray-600">There is no confirmed payment with an amount available to refund.</p>}
             </form>
         </>}
