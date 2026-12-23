@@ -1,0 +1,70 @@
+<?php
+
+namespace App\Services;
+
+use App\Mail\CaseRefundRequestedMail;
+use App\Models\CasePaymentRefund;
+use App\Models\User;
+use App\Notifications\CaseRefundRequested;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Throwable;
+
+class CaseRefundAlerts
+{
+    public function deliver(CasePaymentRefund $refund): void
+    {
+        if (! config('refund_notifications.enabled')) {
+            return;
+        }
+
+        $refund->loadMissing(['invoice.lead', 'approver']);
+        $lead = $refund->invoice->lead;
+        $reference = $lead->lead_id ?: 'Case #'.$lead->id;
+        $path = "/portal/immigration/cases/{$lead->id}/profile";
+        $recipient = config('refund_notifications.to');
+
+        try {
+            DB::transaction(function () use ($refund, $recipient, $reference, $path) {
+                $locked = CasePaymentRefund::whereKey($refund->id)->lockForUpdate()->first();
+                if ($locked?->portal_alert_status !== 'pending') {
+                    return;
+                }
+
+                $dev = User::where('is_active', true)->whereRaw('LOWER(email) = ?', [strtolower($recipient)])->first();
+                if (! $dev) {
+                    $locked->forceFill(['portal_alert_status' => 'unavailable'])->save();
+                    Log::warning('Refund portal notification recipient unavailable', ['refund_id' => $refund->id]);
+
+                    return;
+                }
+
+                $dev->notifyNow(new CaseRefundRequested($reference, $path));
+                $locked->forceFill(['portal_alert_status' => 'sent'])->save();
+            });
+        } catch (Throwable $error) {
+            // The notification and status are atomic. The dispatcher can retry this channel.
+            Log::warning('Refund portal notification failed', ['refund_id' => $refund->id, 'error' => $error::class]);
+        }
+
+        // Claim before calling the transport. A crash or ambiguous result requires review.
+        $claimed = CasePaymentRefund::whereKey($refund->id)->where('email_alert_status', 'pending')
+            ->update(['email_alert_status' => 'sending']);
+        if (! $claimed) {
+            return;
+        }
+
+        try {
+            $message = Mail::to($recipient)->cc(config('refund_notifications.cc'))
+                ->send(new CaseRefundRequestedMail($refund, $reference, url($path)));
+            CasePaymentRefund::whereKey($refund->id)->update(['email_alert_status' => $message ? 'sent' : 'review']);
+            if (! $message) {
+                Log::warning('Refund email was not acknowledged', ['refund_id' => $refund->id]);
+            }
+        } catch (Throwable $error) {
+            CasePaymentRefund::whereKey($refund->id)->update(['email_alert_status' => 'review']);
+            Log::warning('Refund email requires delivery review', ['refund_id' => $refund->id, 'error' => $error::class]);
+        }
+    }
+}

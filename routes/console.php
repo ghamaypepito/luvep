@@ -100,6 +100,8 @@ Schedule::command('personal-calendar:remind')
     ->timezone(\App\Models\PersonalCalendarTask::TIMEZONE)
     ->withoutOverlapping();
 
+Schedule::command('refunds:dispatch-alerts')->everyMinute()->withoutOverlapping();
+
 Schedule::command('hr:dispatch-notifications')->everyMinute()->withoutOverlapping();
 
 Schedule::command('hr:auto-clock-out')->everyMinute()->withoutOverlapping();
