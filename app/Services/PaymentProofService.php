@@ -64,12 +64,12 @@ class PaymentProofService
         return (int) round((float) $value * 100);
     }
 
-    public function invoiceSummary(LeadDocument $invoice): array
+    public function invoiceSummary(LeadDocument $invoice, bool $includeVoidedLedger = false): array
     {
         $currency = $this->currency($invoice);
         $payments = $invoice->relationLoaded('invoicePayments') ? $invoice->invoicePayments : $invoice->invoicePayments()->get();
         $casePayments = $payments->filter(fn ($payment) => $this->receiptCurrency($payment) === $currency && $this->cents($payment->amount) > 0);
-        $ledgerPayments = $this->ledgerReceipts($invoice, $casePayments, $currency);
+        $ledgerPayments = $this->ledgerReceipts($invoice, $casePayments, $currency, $includeVoidedLedger);
         $confirmed = $casePayments->concat($ledgerPayments)->sum(fn ($payment) => $this->cents($payment->amount));
         $lastPayment = $casePayments->map(fn ($payment) => $payment->paid_at?->toDateString())
             ->concat($ledgerPayments->map(fn ($payment) => $payment->paid_on?->toDateString()))->filter()->max();
@@ -87,10 +87,27 @@ class PaymentProofService
         return $this->cents($payment->amount) > 0 && ! preg_match('/\(CFP-\d+\)$/Di', trim((string) $payment->reference));
     }
 
-    private function ledgerReceipts(LeadDocument $invoice, Collection $casePayments, string $currency): Collection
+    public function confirmedRefundReceipts(LeadDocument $invoice): Collection
+    {
+        if (! in_array($invoice->status, [LeadDocument::STATUS_STAFF_SHARED, LeadDocument::STATUS_APPROVED], true)) {
+            return collect();
+        }
+
+        $currency = $this->currency($invoice);
+        $casePayments = $invoice->invoicePayments->filter(fn (CaseFinancePayment $payment) =>
+            $payment->lead_id === $invoice->lead_id && $this->receiptCurrency($payment) === $currency
+            && $this->cents($payment->amount) > 0);
+        $casePayments->loadMissing('proofReviews');
+        $verified = $casePayments->filter(fn (CaseFinancePayment $payment) =>
+            $payment->finance_verified || $payment->proofReviews->isNotEmpty());
+
+        return $verified->concat($this->ledgerReceipts($invoice, $casePayments, $currency, true));
+    }
+
+    private function ledgerReceipts(LeadDocument $invoice, Collection $casePayments, string $currency, bool $includeVoided = false): Collection
     {
         $receivable = $this->receiptReceivable($invoice);
-        if (! $receivable || $receivable->status === 'void' || strtoupper($receivable->currency) !== $currency) {
+        if (! $receivable || (! $includeVoided && $receivable->status === 'void') || strtoupper($receivable->currency) !== $currency) {
             return collect();
         }
 
@@ -342,14 +359,25 @@ class PaymentProofService
         $invoices = LeadDocument::query()
             ->where(fn ($query) => $query->where('source_variant', 'invoice')->orWhere('source_variant', 'like', 'invoice:%'))
             ->whereIn('status', [LeadDocument::STATUS_STAFF_SHARED, LeadDocument::STATUS_APPROVED])
-            ->whereDoesntHave('receivable', fn ($query) => $query->where('status', 'void'))
             ->whereHas('lead', fn ($query) => $query->immigrationCase())
-            ->with(['lead:id,first_name,last_name,lead_id', 'invoicePayments', 'receivable.payments'])->get();
+            ->with(['lead:id,first_name,last_name,lead_id', 'invoicePayments', 'receivable.payments', 'paymentRefunds'])->get();
         $this->loadProofReceivables($invoices);
-        $invoices = $invoices->reject(fn ($invoice) => $this->receiptReceivable($invoice)?->status === 'void');
+        $invoices = $invoices->reject(fn ($invoice) => $this->receiptReceivable($invoice)?->status === 'void'
+            && $invoice->paymentRefunds->isEmpty() && $this->confirmedRefundReceipts($invoice)->isEmpty());
 
         return $invoices->groupBy(fn ($invoice) => $invoice->lead_id.':'.$this->currency($invoice))->map(function (Collection $documents) {
-            $summaries = $documents->map(fn ($invoice) => $this->invoiceSummary($invoice));
+            $summaries = $documents->map(function ($invoice) {
+                $void = $this->receiptReceivable($invoice)?->status === 'void';
+                $summary = $this->invoiceSummary($invoice, $void);
+                if ($void) {
+                    $summary['remaining'] = 0;
+                    $summary['paid'] = true;
+                }
+
+                return $summary;
+            });
+            $refunds = $documents->flatMap->paymentRefunds;
+            $refunded = $refunds->where('status', 'completed')->sum('amount_cents') / 100;
             $latest = $documents->first();
             $hasUnverifiedPayment = $summaries->contains('legacy_paid', true);
             if (! $hasUnverifiedPayment && ! $summaries->contains(fn ($summary) => $summary['confirmed'] > 0)) {
@@ -358,16 +386,27 @@ class PaymentProofService
 
             $status = $summaries->every(fn ($summary) => $summary['paid']) ? 'paid' : 'partially_paid';
 
+            $gross = $summaries->containsStrict('confirmed', null) ? null : round($summaries->sum('confirmed'), 2);
+            $refundStatus = match (true) {
+                $refunds->contains('status', 'pending') => 'refund_pending',
+                $refunded > 0 && $gross !== null && $refunded >= $gross => 'refunded',
+                $refunded > 0 => 'partially_refunded',
+                default => null,
+            };
+
             return [
                 'case_id' => $latest->lead_id, 'case_ref' => $latest->lead?->lead_id,
                 'case_name' => trim($latest->lead?->first_name.' '.$latest->lead?->last_name),
                 'currency' => $this->currency($latest),
                 'total_due' => $summaries->containsStrict('total', null) ? null : round($summaries->sum('total'), 2),
-                'amount_paid' => $summaries->containsStrict('confirmed', null) ? null : round($summaries->sum('confirmed'), 2),
+                'amount_paid' => $gross,
+                'amount_refunded' => $refunds->isEmpty() ? null : (float) $refunded,
+                'net_retained' => $gross === null ? null : round($gross - $refunded, 2),
+                'has_refunds' => $refunds->isNotEmpty(),
                 'payment_date' => $summaries->pluck('last_payment_date')->filter()->max(),
                 'balance' => $hasUnverifiedPayment || $summaries->containsStrict('remaining', null)
                     ? null : round($summaries->sum('remaining'), 2),
-                'status' => $hasUnverifiedPayment ? 'payment_unverified' : $status,
+                'status' => $refundStatus ?? ($hasUnverifiedPayment ? 'payment_unverified' : $status),
             ];
         })->filter()->sortByDesc('payment_date')->values();
     }

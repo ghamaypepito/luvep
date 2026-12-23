@@ -572,6 +572,10 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/creative-requests/{creative}/restore', [\App\Http\Controllers\CreativeRequestController::class, 'restore'])->whereNumber('creative')->withTrashed();
     Route::get('/creative-requests/{creative}/attachments/{index}', [\App\Http\Controllers\CreativeRequestController::class, 'attachment'])->whereNumber(['creative', 'index']);
 
+    Route::get('/clients/{lead}/payment-refunds', [\App\Http\Controllers\CaseRefundController::class, 'index'])->whereNumber('lead');
+    Route::post('/clients/{lead}/payment-refunds', [\App\Http\Controllers\CaseRefundController::class, 'store'])->whereNumber('lead');
+    Route::post('/clients/{lead}/payment-refunds/{refund}/complete', [\App\Http\Controllers\CaseRefundController::class, 'complete'])->whereNumber(['lead', 'refund']);
+    Route::get('/clients/{lead}/payment-refunds/{refund}/proof', [\App\Http\Controllers\CaseRefundController::class, 'proof'])->whereNumber(['lead', 'refund']);
     Route::get('/clients/{lead}/payment-proofs/{document}/review-options', [\App\Http\Controllers\PaymentProofController::class, 'options'])->whereNumber(['lead', 'document']);
     Route::patch('/clients/{lead}/payment-proofs/{document}/payment-link', [\App\Http\Controllers\PaymentProofController::class, 'relink'])
         ->whereNumber(['lead', 'document']);

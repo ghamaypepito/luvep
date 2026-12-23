@@ -1290,6 +1290,7 @@ class ImmigrationController extends Controller
                 'generated' => $generated,
                 'suggestions' => $suggestions,
                 'proofs' => $proofs,
+                'canManageRefunds' => app(\App\Services\CaseRefundService::class)->canManage($staff),
                 'paymentSummary' => Inertia::optional(fn () => $proofService->casePaymentSummary()),
                 'drafts' => $drafts,
                 'nextNumber' => app(\App\Services\Immigration\InvoiceGenerator::class)->nextInvoiceNumber(includeDrafts: true),
