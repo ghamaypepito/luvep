@@ -39,10 +39,19 @@ try {
     const row = page.getByRole('row').filter({ hasText: data.caseName });
     const dialog = page.getByRole('dialog', { name: 'Refunds' });
     const take = (name) => page.screenshot({ path: 'proof/' + name + '-full-screen.png', fullPage: true });
-    const open = () => row.getByRole('button', { name: 'Refunds', exact: true }).click();
+    const open = async (capture = false) => {
+        const actions = row.getByRole('button', { name: 'Actions for ' + data.caseName + ' Case' });
+        await expect(actions).toHaveText('');
+        await actions.click();
+        const refunds = page.getByRole('menu').getByRole('button', { name: 'Refunds', exact: true });
+        await expect(refunds).toBeVisible();
+        if (capture) await take('00-payment-summary-refunds-menu');
+        await refunds.click();
+        await expect(dialog).toBeVisible();
+    };
     const close = () => dialog.getByRole('button', { name: 'Close refunds' }).click();
     const check = (refunded, retained, status) => expect(row.getByRole('cell')).toHaveText([
-        'NZD 1,000.00', 'NZD 1,000.00', refunded, retained, data.paidAt, 'NZD 0.00', status, 'Refunds',
+        'NZD 1,000.00', 'NZD 1,000.00', refunded, retained, data.paidAt, 'NZD 0.00', status, '',
     ]);
     const approve = async (amount, reason) => {
         const select = dialog.getByLabel('Confirmed payment');
@@ -61,7 +70,7 @@ try {
         await expect(dialog.getByText(new RegExp(reference))).toBeVisible();
     };
 
-    await open();
+    await open(true);
     await approve('250.00', 'Synthetic withdrawal — first instalment refund.');
     await take('01-pending-refund-reason');
     await close();

@@ -17,7 +17,7 @@ jobs:
       - name: Wait for the refund staging deployment
         env:
           GH_TOKEN: ${{ github.token }}
-          STAGE_SHA: 1ada8ab8c5da76b7bf073d586afd6c3451025b46
+          STAGE_SHA: 052dcb609091843ad65f8820ed6681c18831cf2a
         run: |
           for attempt in {1..15}; do
             id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy-staging.yml --commit "$STAGE_SHA" --json databaseId --jq '.[0].databaseId // empty')
