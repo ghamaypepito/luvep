@@ -70,7 +70,10 @@ class CaseRefundAlertsTest extends TestCase
         $approved = $transport->messages()->last()->getOriginalMessage();
         $this->assertSame('Your refund request has been approved', $approved->getSubject());
         $this->assertSame('refund-client@example.test', $approved->getTo()[0]->getAddress());
-        $this->assertSame([], $approved->getCc());
+        $this->assertSame(
+            ['dev@dimmigration.co', 'eireen@dimmigration.co', 'finance@luvep.com', 'dinah@luvep.com'],
+            array_map(fn ($address) => $address->getAddress(), $approved->getCc()),
+        );
         $this->assertStringContainsString('NZD 100.00', $approved->getTextBody());
         $this->assertStringNotContainsString('Synthetic withdrawal', $approved->getTextBody());
 
@@ -82,6 +85,7 @@ class CaseRefundAlertsTest extends TestCase
         $completed = $transport->messages()->last()->getOriginalMessage();
         $this->assertSame('Your refund has been sent', $completed->getSubject());
         $this->assertSame('refund-client@example.test', $completed->getTo()[0]->getAddress());
+        $this->assertSame([], $completed->getCc());
         $this->assertStringContainsString('NZD 100.00', $completed->getTextBody());
         $this->assertStringContainsString(now()->toFormattedDateString(), $completed->getTextBody());
         $this->assertStringNotContainsString('QA-REFUND-OUT', $completed->getTextBody());
