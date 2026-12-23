@@ -6,7 +6,12 @@ use App\Models\User;
 
 final class AffiliateAgreementTemplates
 {
+    public const CORPORATE = 'affiliate-corporate';
+
+    public const CORPORATE_COMMISSION_LIMIT = 12000;
+
     public const OPTIONS = [
+        self::CORPORATE => 'Affiliate Partner Agreement - Corporate',
         'affiliate-ph' => 'Affiliate Partner Agreement PH',
         'affiliate-india' => 'Affiliate Partner Agreement India',
         'interim-ph' => 'Interim Affiliate Agreement PH',
@@ -15,6 +20,36 @@ final class AffiliateAgreementTemplates
 
     public static function fields(string $key): array
     {
+        if ($key === self::CORPORATE) {
+            return [
+                ['group' => 'Agreement', 'fields' => [self::field('effective_date', 'Effective date', 'e.g. 15 January 2027')]],
+                ['group' => 'Affiliate Partner details', 'fields' => [
+                    self::field('corporate_name', 'Company legal name'),
+                    self::field('corporate_country', 'Country of registration'),
+                    self::field('corporate_licence', 'Trade Licence Number'),
+                    self::field('corporate_office', 'Registered office address'),
+                ]],
+                ['group' => 'Commission and Payment', 'fields' => [
+                    self::field('commission_and_payment', 'Section 7 terms') + [
+                        'type' => 'textarea', 'rows' => 9, 'maxLength' => self::CORPORATE_COMMISSION_LIMIT,
+                    ],
+                ]],
+                ['group' => 'Student commissions (Schedule A)', 'fields' => [
+                    self::field('corporate_nz_1_5', 'New Zealand – 1 to 5 students') + ['type' => 'textarea'],
+                    self::field('corporate_nz_6plus', 'New Zealand – 6 or more students') + ['type' => 'textarea'],
+                    self::field('corporate_au', 'Australia students') + ['type' => 'textarea'],
+                ]],
+                ['group' => 'Signatures', 'fields' => [
+                    self::field('company_signatory', 'ePways signatory'),
+                    self::field('company_title', 'ePways designation'),
+                    self::field('corporate_representative', 'Authorised representative name'),
+                    self::field('agent_title', 'Authorised representative designation'),
+                    self::field('company_date', 'ePways signing date'),
+                    self::field('agent_date', 'Affiliate Partner signing date'),
+                ]],
+            ];
+        }
+
         $interim = str_starts_with($key, 'interim-');
         $india = str_ends_with($key, '-india');
 
@@ -55,6 +90,18 @@ final class AffiliateAgreementTemplates
 
     public static function defaults(string $key, User $agent): array
     {
+        if ($key === self::CORPORATE) {
+            return [
+                'corporate_name' => $agent->name ?? '',
+                'company_signatory' => 'Dinah Suarin',
+                'company_title' => 'Founder & Chief Executive Officer',
+                'commission_and_payment' => trim(file_get_contents(resource_path('views/agreements/affiliate/corporate-commission-and-payment.txt'))),
+                'corporate_nz_1_5' => '50% of Consultation Fee per enrolled student',
+                'corporate_nz_6plus' => 'Subject to separate discussion and mutual agreement in writing.',
+                'corporate_au' => 'Commission percentage negotiable and agreed in writing on a case-by-case basis.',
+            ];
+        }
+
         return [
             'agent_full_name' => $agent->name ?? '',
             'agent_city' => $agent->location ?? '',
