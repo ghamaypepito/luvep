@@ -1,0 +1,49 @@
+name: Verify TKT-VHPFI8 on deployed staging
+on:
+  push:
+    branches: [codex/verify-tkt-vhpfi8]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+      QA_HOST: ${{ secrets.VPS_HOST }}
+      QA_USER: ${{ secrets.VPS_USER }}
+    steps:
+      - name: Wait for the refund staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGE_SHA: 1ada8ab8c5da76b7bf073d586afd6c3451025b46
+        run: |
+          for attempt in {1..15}; do
+            id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy-staging.yml --commit "$STAGE_SHA" --json databaseId --jq '.[0].databaseId // empty')
+            if [ -n "$id" ]; then
+              gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+              exit $?
+            fi
+            sleep 10
+          done
+          exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: |
+          npm --prefix /tmp/qa-refund install --no-save --package-lock=false @playwright/test@1.63.0
+          /tmp/qa-refund/node_modules/.bin/playwright install --with-deps chromium
+          ln -s /tmp/qa-refund/node_modules "$GITHUB_WORKSPACE/node_modules"
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - run: node .github/staging-tests/vhpfi8.mjs
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: TKT-VHPFI8-staging-screenshots
+          path: proof/*.png
+          if-no-files-found: error
+          retention-days: 14
