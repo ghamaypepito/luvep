@@ -40,8 +40,11 @@ jobs:
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
       - name: Verify the refund workflow using synthetic records
+        env:
+          PRODUCTION_SHA: 6a2075e96f36dcb3c817e9ceb06318b06d579655
         run: |
-          export QA_REFUND_UI_HASH=$(sha256sum resources/js/pages/portal/immigration/Invoice.jsx | cut -d ' ' -f 1)
+          git fetch --depth=1 --no-tags origin "$PRODUCTION_SHA"
+          export QA_REFUND_UI_HASH=$(git show "$PRODUCTION_SHA:resources/js/pages/portal/immigration/Invoice.jsx" | sha256sum | cut -d ' ' -f 1)
           node .github/staging-tests/vhpfi8-production.mjs
       - uses: actions/upload-artifact@v4
         if: success()
