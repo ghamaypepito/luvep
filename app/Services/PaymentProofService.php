@@ -389,6 +389,7 @@ class PaymentProofService
             $gross = $summaries->containsStrict('confirmed', null) ? null : round($summaries->sum('confirmed'), 2);
             $refundStatus = match (true) {
                 $refunds->contains('status', 'pending') => 'refund_pending',
+                $refunds->contains('status', 'requested') => 'refund_awaiting_approval',
                 $refunded > 0 && $gross !== null && $refunded >= $gross => 'refunded',
                 $refunded > 0 => 'partially_refunded',
                 default => null,

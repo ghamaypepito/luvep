@@ -574,6 +574,9 @@ Route::middleware(['auth'])->group(function () {
 
     Route::get('/clients/{lead}/payment-refunds', [\App\Http\Controllers\CaseRefundController::class, 'index'])->whereNumber('lead');
     Route::post('/clients/{lead}/payment-refunds', [\App\Http\Controllers\CaseRefundController::class, 'store'])->whereNumber('lead');
+    Route::get('/admin/refund-requests', [\App\Http\Controllers\CaseRefundVerificationController::class, 'index'])->name('refund-requests.index');
+    Route::post('/admin/refund-requests/{refund}/approve', [\App\Http\Controllers\CaseRefundVerificationController::class, 'approve'])->whereNumber('refund');
+    Route::post('/admin/refund-requests/{refund}/decline', [\App\Http\Controllers\CaseRefundVerificationController::class, 'decline'])->whereNumber('refund');
     Route::post('/clients/{lead}/payment-refunds/{refund}/complete', [\App\Http\Controllers\CaseRefundController::class, 'complete'])->whereNumber(['lead', 'refund']);
     Route::get('/clients/{lead}/payment-refunds/{refund}/proof', [\App\Http\Controllers\CaseRefundController::class, 'proof'])->whereNumber(['lead', 'refund']);
     Route::get('/clients/{lead}/payment-proofs/{document}/review-options', [\App\Http\Controllers\PaymentProofController::class, 'options'])->whereNumber(['lead', 'document']);

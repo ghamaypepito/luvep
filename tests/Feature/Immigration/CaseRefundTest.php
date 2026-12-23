@@ -3,6 +3,7 @@
 namespace Tests\Feature\Immigration;
 
 use App\Models\CaseFinancePayment;
+use App\Models\CasePaymentRefund;
 use App\Models\Lead;
 use App\Models\LeadDocument;
 use App\Models\User;
@@ -78,17 +79,30 @@ class CaseRefundTest extends TestCase
         $partial = $this->requestData('250.00');
         $first = $this->postJson($this->endpoint(), $partial)->assertCreated()->json('id');
         $this->postJson($this->endpoint(), $partial)->assertCreated()->assertJsonPath('id', $first);
-        $this->assertSummary('refund_pending', 0.0);
+        $this->assertSummary('refund_awaiting_approval', 0.0);
         $this->postJson($this->endpoint(), $this->requestData('750.01'))->assertUnprocessable()->assertJsonValidationErrors('amount');
+        $finance = auth()->user();
+        $dev = User::factory()->create(['role' => 'super_admin', 'email' => config('refund_notifications.to')]);
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->get('/admin/refund-requests')->assertForbidden();
+        $this->post("/admin/refund-requests/$first/approve")->assertForbidden();
 
         $date = now()->toDateString();
         $transfer = ['refunded_on' => $date, 'transfer_reference' => 'OUTBOUND-1'];
-        $this->postJson($this->endpoint()."/$first/complete", $transfer)->assertNoContent();
+        $this->postJson($this->endpoint()."/$first/complete", $transfer)->assertUnprocessable()->assertJsonValidationErrors('refund');
+        $this->actingAs($dev)->get("/admin/refund-requests?refund=$first")->assertOk();
+        $this->post("/admin/refund-requests/$first/approve")->assertRedirect("/admin/refund-requests?refund=$first");
+        $this->post("/admin/refund-requests/$first/approve")->assertRedirect();
+        $this->assertDatabaseHas('case_payment_refunds', ['id' => $first, 'requested_by' => $finance->id, 'approved_by' => $dev->id]);
+        $this->assertSummary('refund_pending', 0.0);
+        $this->actingAs($finance)->postJson($this->endpoint()."/$first/complete", $transfer)->assertNoContent();
         $this->postJson($this->endpoint()."/$first/complete", $transfer)->assertNoContent();
         $this->assertSummary('partially_refunded', 250.0);
 
         $second = $this->postJson($this->endpoint(), $this->requestData('750.00'))->assertCreated()->json('id');
-        $this->postJson($this->endpoint()."/$second/complete", $transfer)->assertUnprocessable()->assertJsonValidationErrors('transfer_reference');
+        $this->actingAs($admin)->post("/admin/refund-requests/$second/approve")->assertRedirect();
+        $this->assertDatabaseHas('case_payment_refunds', ['id' => $second, 'approved_by' => $admin->id]);
+        $this->actingAs($finance)->postJson($this->endpoint()."/$second/complete", $transfer)->assertUnprocessable()->assertJsonValidationErrors('transfer_reference');
         $this->post($this->endpoint()."/$second/complete", [
             'refunded_on' => $date, 'proof' => UploadedFile::fake()->create('refund.pdf', 1, 'application/pdf'),
         ])->assertNoContent();
@@ -103,6 +117,38 @@ class CaseRefundTest extends TestCase
         $this->assertDatabaseHas('activity_logs', ['action' => 'case_refund.approved', 'entity_id' => $first]);
         $this->assertDatabaseHas('activity_logs', ['action' => 'case_refund.completed', 'entity_id' => $second]);
         Mail::assertNothingOutgoing();
+    }
+
+    public function test_decline_releases_the_reserved_amount_and_preserves_decision_history(): void
+    {
+        $finance = auth()->user();
+        $first = $this->postJson($this->endpoint(), $this->requestData('1000.00'))->assertCreated()->json('id');
+        $this->postJson("/admin/refund-requests/$first/decline", ['reason' => 'Receipt report needs review.'])->assertForbidden();
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)->postJson("/admin/refund-requests/$first/decline", ['reason' => ''])->assertUnprocessable();
+        $this->post("/admin/refund-requests/$first/decline", ['reason' => 'Receipt report needs review.'])->assertRedirect();
+        $this->post("/admin/refund-requests/$first/decline", ['reason' => 'Receipt report needs review.'])->assertRedirect();
+
+        $this->assertDatabaseHas('case_payment_refunds', [
+            'id' => $first, 'status' => 'declined', 'declined_by' => $admin->id, 'decline_reason' => 'Receipt report needs review.',
+        ]);
+        $this->assertDatabaseHas('activity_logs', ['entity_id' => $first, 'action' => 'case_refund.declined']);
+        $this->assertDatabaseCount('case_refund_client_emails', 0);
+        $this->assertSummary('paid', 0.0);
+        $this->actingAs($finance)->postJson($this->endpoint(), $this->requestData('1000.00'))->assertCreated();
+    }
+
+    public function test_legacy_pending_refund_can_complete_without_reapproval(): void
+    {
+        $id = $this->postJson($this->endpoint(), $this->requestData('100.00'))->assertCreated()->json('id');
+        CasePaymentRefund::findOrFail($id)->update(['requested_by' => null, 'status' => 'pending', 'approved_by' => auth()->id()]);
+        $this->postJson($this->endpoint()."/$id/complete", [
+            'refunded_on' => now()->toDateString(), 'transfer_reference' => 'LEGACY-TRANSFER',
+        ])->assertNoContent();
+
+        $this->assertDatabaseCount('case_refund_client_emails', 1);
+        $this->assertDatabaseHas('case_refund_client_emails', ['case_payment_refund_id' => $id, 'event' => 'completed']);
     }
 
     public function test_proof_review_and_unauthorized_roles_cannot_approve_refunds(): void

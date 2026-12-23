@@ -62,6 +62,7 @@ const ADMIN_NAV = [
         children: [
             { name: "Proposal", href: "/program-verification", icon: <FileText size={16} />, module: "program_verification.proposal" },
             { name: "Consultancy Agreement", href: "/consultancy-verification", icon: <Wallet size={16} />, module: "program_verification.consultancy" },
+            { name: "Refund requests", href: "/admin/refund-requests", icon: <Wallet size={16} /> },
         ],
     },
     { name: "Offers of Place", href: "/admin/offers-of-place", icon: <FileText size={20} /> },

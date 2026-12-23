@@ -13,7 +13,7 @@ class CaseRefundRequestedMail extends Mailable
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: 'Refund request pending — '.$this->caseReference);
+        return new Envelope(subject: 'Refund request submitted — '.$this->caseReference);
     }
 
     public function content(): Content
@@ -25,8 +25,8 @@ class CaseRefundRequestedMail extends Mailable
                 'invoiceReference' => $this->refund->invoice->invoice_number ?: 'Invoice #'.$this->refund->invoice_document_id,
                 'amount' => $this->refund->currency.' '.number_format($this->refund->amount_cents / 100, 2),
                 'reason' => $this->refund->reason,
-                'approvedBy' => $this->refund->approver?->name ?: 'Former staff member',
-                'approvedOn' => $this->refund->created_at->toDateString(),
+                'requestedBy' => ($this->refund->requester ?? $this->refund->approver)?->name ?: 'Former staff member',
+                'requestedOn' => $this->refund->created_at->toDateString(),
                 'caseUrl' => $this->caseUrl,
             ],
         );
