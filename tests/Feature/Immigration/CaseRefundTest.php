@@ -72,7 +72,7 @@ class CaseRefundTest extends TestCase
 
     public function test_pending_partial_and_full_refunds_keep_the_original_receipt(): void
     {
-        $original = $this->receipt->getRawOriginal();
+        $original = $this->receipt->refresh()->getRawOriginal();
         $this->getJson($this->endpoint().'?currency=NZD')->assertOk()->assertJsonPath('receipts.0.amount', 1000);
 
         $partial = $this->requestData('250.00');
