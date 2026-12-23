@@ -109,6 +109,7 @@ class CaseRefundTest extends TestCase
     {
         $unverified = $this->invoice->invoicePayments()->create([
             'lead_id' => $this->lead->id, 'amount' => 500, 'reference' => 'NOT-VERIFIED', 'currency' => 'NZD',
+            'paid_at' => now()->subDay()->toDateString(),
         ]);
         $this->postJson($this->endpoint(), array_replace($this->requestData('1'), [
             'receipt' => 'case:'.$unverified->id,
