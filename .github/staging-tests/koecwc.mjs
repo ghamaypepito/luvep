@@ -43,33 +43,47 @@ try {
     await page.goto(url);
     const branding = page.getByLabel('Branding');
     const preview = page.frameLocator('iframe[title="Email preview"]');
+    const openPreview = () => page.getByRole('button',{name:'Preview',exact:true}).click();
+    const closePreview = () => page.getByRole('heading',{name:'Email preview',exact:true}).locator('..').getByRole('button').click();
     const original = fixture('inspect');
     assert.equal(original.branding,'education');
     assert.equal(original.body,true);
 
     step = 'switch branding and check preview';
     await expect(branding).toHaveValue('education');
+    await openPreview();
     await expect(preview.getByText('Synthetic email template check')).toBeVisible();
     const originalImageCount = await preview.locator('img').count();
+    await closePreview();
     await branding.selectOption({label:'No branding'});
     await expect(branding).toHaveValue('none');
-    await expect(preview.locator('img')).toHaveCount(0);
-    await expect(preview.getByText('Synthetic email template check')).toBeVisible();
     await branding.scrollIntoViewIfNeeded();
+    await page.screenshot({path:'proof/no-branding-setting.png'});
+    await openPreview();
+    await expect(preview.getByText('Synthetic email template check')).toBeVisible();
+    await expect(preview.locator('img')).toHaveCount(0);
     await page.screenshot({path:'proof/no-branding-preview.png'});
+    await closePreview();
 
     step = 'save, reopen, and verify actual email HTML';
     await page.getByRole('button',{name:'Save changes',exact:true}).click();
     await expect.poll(()=>fixture('inspect').branding).toBe('none');
     await page.goto(url);
     await expect(branding).toHaveValue('none');
+    await openPreview();
+    await expect(preview.getByText('Synthetic email template check')).toBeVisible();
     await expect(preview.locator('img')).toHaveCount(0);
+    await closePreview();
     assert.deepEqual(fixture('inspect'),{branding:'none',body:true,banner:false,cta:false});
 
     step = 'check branded preview again';
     await branding.selectOption({label:'Default EP'});
+    await openPreview();
     await expect(preview.locator('img')).not.toHaveCount(0);
+    await closePreview();
     await branding.selectOption('education');
+    await openPreview();
+    await expect(preview.getByText('Synthetic email template check')).toBeVisible();
     await expect(preview.locator('img')).toHaveCount(originalImageCount);
     console.log('Verified No branding in Education Templates, save and reopen, live preview and rendered email. Confirmed Default EP and Education remain selectable.');
 } catch(error) {
