@@ -49,7 +49,10 @@ try {
     await select.selectOption({ label: await select.getByRole('option', { name: /QA ORIGINAL RECEIPT/ }).textContent() });
     await dialog.getByLabel('Refund amount').fill('250.00');
     await dialog.getByLabel('Refund reason').fill('Synthetic withdrawal for staging notification verification.');
-    await dialog.getByRole('button', { name: 'Approve pending refund' }).click();
+    const submit = dialog.getByRole('button', { name: 'Submit refund request', exact: true });
+    await expect(submit).toBeEnabled();
+    await take(page, '00-staging-submit-refund-request');
+    await submit.click();
     await expect(dialog.getByText('Synthetic withdrawal for staging notification verification.', { exact: true })).toBeVisible();
     await dialog.getByRole('button', { name: 'Close refunds' }).click();
     await expect(row.getByText('Refund pending', { exact: true })).toBeVisible();
