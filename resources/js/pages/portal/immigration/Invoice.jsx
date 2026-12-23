@@ -1,3 +1,4 @@
+import CaseRefundModal from '@/components/payments/CaseRefundModal';
 import ProofReviewModal from '@/components/payments/ProofReviewModal';
 import RowMenu from '@/components/immigration/RowMenu';
 import { confirmDialog } from '@/components/ui/ConfirmDialog';
@@ -72,7 +73,7 @@ function CaseDetails({ row = {} }) {
  */
 export default function Invoice({
     cases = [], generated = [], suggestions = [], proofs = [], drafts = [], nextNumber = null,
-    financeWorkspace = false, canDeleteInvoiceDrafts = false, paymentSummary = null,
+    financeWorkspace = false, canDeleteInvoiceDrafts = false, paymentSummary = null, canManageRefunds = false,
 }) {
     const [modalOpen, setModalOpen] = useState(false);
     const [view, setView] = useState("invoices");
@@ -146,7 +147,7 @@ export default function Invoice({
             </div>
 
             {view === "proofs" && <ProofReviewTable proofs={proofs} />}
-            {view === "summary" && <PaymentSummary rows={paymentSummary} loading={summaryLoading} retry={() => openView("summary")} />}
+            {view === "summary" && <PaymentSummary rows={paymentSummary} loading={summaryLoading} retry={() => openView("summary")} canManageRefunds={canManageRefunds} />}
 
             {view === "invoices" && suggestions.length > 0 && (
                 <SuggestionStrip suggestions={suggestions} onGenerate={openNew} />
@@ -307,12 +308,16 @@ export default function Invoice({
 }
 
 const paymentSummaryStatuses = {
+    refund_pending: { label: "Refund pending", tone: "bg-amber-50 text-amber-800" },
+    partially_refunded: { label: "Partially refunded", tone: "bg-violet-50 text-violet-800" },
+    refunded: { label: "Refunded", tone: "bg-violet-50 text-violet-800" },
     paid: { label: "PAID", tone: "bg-emerald-50 text-emerald-800" },
     partially_paid: { label: "PARTIALLY PAID", tone: "bg-amber-50 text-amber-800" },
     payment_unverified: { label: "Payment unverified", tone: "bg-gray-100 text-gray-700" },
 };
 
-function PaymentSummary({ rows, loading, retry }) {
+function PaymentSummary({ rows, loading, retry, canManageRefunds }) {
+    const [refundCase, setRefundCase] = useState(null);
     const [search, setSearch] = useState("");
     const query = search.trim().toLowerCase();
     const filtered = rows?.filter((row) => !query || `${row.case_name} ${row.case_ref ?? ""} ${row.currency}`.toLowerCase().includes(query));
@@ -320,7 +325,7 @@ function PaymentSummary({ rows, loading, retry }) {
 
     return <section className="space-y-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
         <h2 className="text-sm font-bold text-gray-900">Payment summary</h2>
-        <p className="text-xs text-gray-600">Payment Date shows the latest recorded payment in each currency. Payment unverified means an approved invoice has no confirmed payment on record.</p>
+        <p className="text-xs text-gray-600">Payment Date shows the latest recorded payment in each currency. Payment unverified means an approved invoice has no confirmed payment on record. Amount Refunded includes recorded transfers. Balance reflects the invoice amounts still due.</p>
         {loading && <p role="status" className="text-sm text-gray-600">Loading payment summary…</p>}
         {!loading && !rows && <div className="flex items-center gap-3 text-sm"><p role="alert">Could not load the payment summary.</p>
             <button type="button" className="font-semibold underline" onClick={retry}>Try again</button></div>}
@@ -329,7 +334,7 @@ function PaymentSummary({ rows, loading, retry }) {
                 onChange={(event) => setSearch(event.target.value)} className="w-full max-w-xs rounded-lg border border-gray-200 px-3 py-2 text-sm" />
             <div className="overflow-x-auto">
                 <table className="w-full min-w-[660px] text-left text-xs">
-                    <thead className="bg-slate-800 text-white"><tr>{["Case", "Total Due", "Amount Paid", "Payment Date", "Balance", "Status"].map((name) =>
+                    <thead className="bg-slate-800 text-white"><tr>{["Case", "Total Due", "Amount Paid", "Amount Refunded", "Net Retained", "Payment Date", "Balance", "Status", ...(canManageRefunds ? ["Actions"] : [])].map((name) =>
                         <th scope="col" key={name} className="px-4 py-3">{name}</th>)}</tr></thead>
                     <tbody className="divide-y divide-gray-100">{filtered.map((row) => {
                         const { label, tone } = paymentSummaryStatuses[row.status];
@@ -338,16 +343,24 @@ function PaymentSummary({ rows, loading, retry }) {
                                 {row.case_ref && <div className="mt-0.5 text-gray-500">{row.case_ref}</div>}</th>
                             <td className="px-4 py-3 tabular-nums">{amount(row.total_due, row.currency)}</td>
                             <td className="px-4 py-3 tabular-nums">{amount(row.amount_paid, row.currency)}</td>
+                            <td className="px-4 py-3 tabular-nums">{amount(row.amount_refunded, row.currency)}</td>
+                            <td className="px-4 py-3 tabular-nums">{amount(row.net_retained, row.currency)}</td>
                             <td className="px-4 py-3">{row.payment_date || "—"}</td>
                             <td className="px-4 py-3 tabular-nums">{row.status !== "payment_unverified" && amount(row.balance, row.currency)}</td>
                             <td className="px-4 py-3"><span className={`whitespace-nowrap rounded-full px-2 py-1 font-semibold ${tone}`}>{label}</span></td>
+                            {canManageRefunds && <td className="px-4 py-3">
+                                {(row.has_refunds || row.amount_paid > 0) && <RowMenu label={`Actions for ${row.case_name}`} items={[
+                                    { key: "refunds", label: "Refunds", onClick: () => setRefundCase(row) },
+                                ]} />}
+                            </td>}
                         </tr>;
                     })}
-                        {filtered.length === 0 && <tr><td colSpan={6} className="px-4 py-6 text-center text-gray-500">No matching cases.</td></tr>}
+                        {filtered.length === 0 && <tr><td colSpan={canManageRefunds ? 9 : 8} className="px-4 py-6 text-center text-gray-500">No matching cases.</td></tr>}
                     </tbody>
                 </table>
             </div>
         </>}
+        {refundCase && <CaseRefundModal row={refundCase} onClose={() => setRefundCase(null)} onChange={retry} />}
     </section>;
 }
 

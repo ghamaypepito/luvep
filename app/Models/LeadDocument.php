@@ -132,6 +132,11 @@ class LeadDocument extends Model
         return $this->hasOne(FinanceReceivable::class, 'invoice_document_id');
     }
 
+    public function paymentRefunds()
+    {
+        return $this->hasMany(CasePaymentRefund::class, 'invoice_document_id');
+    }
+
     public function invoicePayments()
     {
         return $this->hasMany(CaseFinancePayment::class, 'invoice_document_id');
