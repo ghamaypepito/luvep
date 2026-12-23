@@ -6,6 +6,13 @@ const field = "mt-1 block w-full rounded-lg border border-gray-300 px-3 py-2";
 const primary = "rounded-lg bg-slate-900 px-3 py-2 font-semibold text-white disabled:opacity-50";
 const money = (currency, value) => new Intl.NumberFormat("en-NZ", { style: "currency", currency, currencyDisplay: "code" }).format(value);
 
+const refundStatuses = {
+    requested: "Awaiting approval",
+    pending: "Refund pending",
+    completed: "Refund recorded",
+    declined: "Declined",
+};
+
 export default function CaseRefundModal({ row, onClose, onChange }) {
     const dialog = useRef(null);
     const base = "/clients/" + row.case_id + "/payment-refunds";
@@ -82,12 +89,18 @@ export default function CaseRefundModal({ row, onClose, onChange }) {
             {data.refunds.length > 0 && <ul className="mb-4 divide-y divide-gray-200 rounded-xl border border-gray-200">
                 {data.refunds.map((refund) => <li key={refund.id} className="p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                        <strong>{money(row.currency, refund.amount)} · {refund.status === "pending" ? "Refund pending" : "Refund recorded"}</strong>
+                        <strong>{money(row.currency, refund.amount)} · {refundStatuses[refund.status]}</strong>
                         {refund.status === "pending" && <button type="button" disabled={busy} className="font-semibold underline"
                             onClick={() => { setError(""); setCompleting(refund); }}>Record transfer</button>}
                     </div>
                     <p className="mt-1 whitespace-pre-wrap break-words">{refund.reason}</p>
-                    <p className="text-gray-600">{refund.invoice_number} · Approved {refund.approved_on}{refund.approved_by && " by " + refund.approved_by}</p>
+                    <p className="text-gray-600">
+                        {refund.invoice_number} · Submitted {refund.requested_on}{refund.requested_by && " by " + refund.requested_by}
+                    </p>
+                    {refund.approved_on && <p className="text-gray-600">Approved {refund.approved_on}{refund.approved_by && " by " + refund.approved_by}</p>}
+                    {refund.declined_on && <p className="whitespace-pre-wrap break-words text-gray-600">
+                        Declined {refund.declined_on}{refund.declined_by && " by " + refund.declined_by}{refund.decline_reason && " · " + refund.decline_reason}
+                    </p>}
                     {refund.refunded_on && <p className="break-words text-gray-600">Refund dated {refund.refunded_on}{refund.recorded_by && " · Recorded by " + refund.recorded_by}
                         {refund.transfer_reference && " · " + refund.transfer_reference}</p>}
                     {refund.proof_url && <a className="font-semibold underline" href={refund.proof_url}>Download refund proof</a>}
@@ -113,7 +126,7 @@ export default function CaseRefundModal({ row, onClose, onChange }) {
                     </select></label>
                     <label className="block">Refund amount<input name="amount" type="number" required min="0.01" step="0.01" max={receipt?.available} className={field} /></label>
                     <label className="block">Refund reason<textarea name="reason" required maxLength={500} rows={2} className={field} /></label>
-                    <button className={primary} disabled={busy || !receipt}>Approve pending refund</button>
+                    <button className={primary} disabled={busy || !receipt}>Submit refund request</button>
                 </> : <p className="text-gray-600">There is no confirmed payment with an amount available to refund.</p>}
             </form>
         </>}

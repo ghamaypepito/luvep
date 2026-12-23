@@ -1,10 +1,10 @@
-A refund request has been approved and is awaiting transfer.
+A refund request was submitted. Open Refund requests in Verification to review it.
 
 Case: {{ $caseReference }}
 Invoice: {{ $invoiceReference }}
 Refund amount: {{ $amount }}
 Reason: {{ $reason }}
-Approved by: {{ $approvedBy }}
-Approval date: {{ $approvedOn }}
+Submitted by: {{ $requestedBy }}
+Submission date: {{ $requestedOn }}
 
-Open the case: {!! $caseUrl !!}
+Review the refund request: {!! $caseUrl !!}

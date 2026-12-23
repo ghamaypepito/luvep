@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\ActivityLog;
 use App\Models\CaseFinancePayment;
 use App\Models\CasePaymentRefund;
+use App\Models\CaseRefundClientEmail;
 use App\Models\FinancePayment;
 use App\Models\Lead;
 use App\Models\LeadDocument;
@@ -23,10 +24,16 @@ class CaseRefundService
         return $this->proofs->canReview($user) && ! request()->attributes->has('user_view_actor');
     }
 
+    public function canApprove(User $user): bool
+    {
+        return $this->canManage($user)
+            && ($user->isAdmin() || strcasecmp((string) $user->email, (string) config('refund_notifications.to')) === 0);
+    }
+
     public function details(Lead $lead, string $currency): array
     {
         $invoices = PaymentProofService::invoiceQuery($lead)
-            ->with(['invoicePayments.proofReviews', 'receivable.payments', 'paymentRefunds.approver', 'paymentRefunds.recorder'])
+            ->with(['invoicePayments.proofReviews', 'receivable.payments', 'paymentRefunds.requester', 'paymentRefunds.approver', 'paymentRefunds.recorder', 'paymentRefunds.decliner'])
             ->get()->filter(fn (LeadDocument $invoice) => $this->proofs->currency($invoice) === $currency);
 
         $refunds = $invoices->flatMap->paymentRefunds;
@@ -34,7 +41,7 @@ class CaseRefundService
             $this->proofs->confirmedRefundReceipts($invoice)->map(function ($receipt) use ($invoice, $refunds) {
                 $key = $receipt instanceof FinancePayment ? 'ledger:'.$receipt->id : 'case:'.$receipt->id;
                 $used = $refunds->filter(fn (CasePaymentRefund $refund) =>
-                    $this->receiptKey($refund) === $key && in_array($refund->status, ['pending', 'completed'], true))->sum('amount_cents');
+                    $this->receiptKey($refund) === $key && in_array($refund->status, CasePaymentRefund::RESERVED, true))->sum('amount_cents');
 
                 return [
                     'key' => $key, 'invoice_id' => $invoice->id, 'invoice_number' => $invoice->invoice_number ?: $invoice->original_name,
@@ -49,7 +56,10 @@ class CaseRefundService
                 'id' => $refund->id, 'amount' => $refund->amount_cents / 100, 'status' => $refund->status,
                 'reason' => $refund->reason, 'invoice_number' => $invoices->firstWhere('id', $refund->invoice_document_id)?->invoice_number,
                 'receipt' => $this->receiptKey($refund), 'approved_by' => $refund->approver?->name, 'recorded_by' => $refund->recorder?->name,
-                'approved_on' => $refund->created_at->toDateString(), 'refunded_on' => $refund->refunded_on?->toDateString(),
+                'requested_by' => $refund->requester?->name, 'requested_on' => $refund->created_at->toDateString(),
+                'approved_on' => ($refund->approved_at ?? ($refund->requested_by === null && $refund->status !== CasePaymentRefund::REQUESTED ? $refund->created_at : null))?->toDateString(),
+                'refunded_on' => $refund->refunded_on?->toDateString(),
+                'declined_by' => $refund->decliner?->name, 'declined_on' => $refund->declined_at?->toDateString(), 'decline_reason' => $refund->decline_reason,
                 'transfer_reference' => $refund->transfer_reference,
                 'proof_url' => $refund->proof_path ? "/clients/{$lead->id}/payment-refunds/{$refund->id}/proof" : null,
             ]),
@@ -74,7 +84,7 @@ class CaseRefundService
             $existing = CasePaymentRefund::where('request_key', $input['request_key'])->first();
             if ($existing) {
                 if ($existing->invoice_document_id === $invoice->id && (int) $existing->{$column} === (int) $id
-                    && $existing->approved_by === $user->id && $existing->amount_cents === $amount && $existing->reason === $reason) {
+                    && ($existing->requested_by ?? $existing->approved_by) === $user->id && $existing->amount_cents === $amount && $existing->reason === $reason) {
                     return $existing;
                 }
                 throw ValidationException::withMessages(['request_key' => 'This refund request was already used. Refresh before submitting.']);
@@ -86,7 +96,7 @@ class CaseRefundService
             }
 
             // Use a locking read so a concurrent request cannot reserve the same cents.
-            $reserved = CasePaymentRefund::where($column, $receipt->id)->whereIn('status', ['pending', 'completed'])
+            $reserved = CasePaymentRefund::where($column, $receipt->id)->whereIn('status', CasePaymentRefund::RESERVED)
                 ->lockForUpdate()->get(['amount_cents'])->sum('amount_cents');
             if ($amount <= 0 || $amount > $this->cents($receipt->amount) - $reserved) {
                 throw ValidationException::withMessages(['amount' => 'The refund exceeds the available confirmed payment amount.']);
@@ -94,12 +104,54 @@ class CaseRefundService
 
             $refund = CasePaymentRefund::create([
                 'invoice_document_id' => $invoice->id, $column => $receipt->id, 'request_key' => $input['request_key'],
-                'amount_cents' => $amount, 'currency' => $currency, 'status' => 'pending', 'reason' => $reason,
-                'approved_by' => $user->id, 'email_alert_status' => 'pending', 'portal_alert_status' => 'pending',
+                'amount_cents' => $amount, 'currency' => $currency, 'status' => CasePaymentRefund::REQUESTED, 'reason' => $reason,
+                'requested_by' => $user->id, 'email_alert_status' => 'pending', 'portal_alert_status' => 'pending',
             ]);
-            $this->audit($refund, 'approved');
+            $this->audit($refund, 'requested');
 
             return $refund;
+        });
+    }
+
+    public function approve(User $user, CasePaymentRefund $refund): void
+    {
+        abort_unless($this->canApprove($user), 403);
+
+        DB::transaction(function () use ($user, $refund) {
+            $locked = CasePaymentRefund::lockForUpdate()->findOrFail($refund->id);
+            if ($locked->status === CasePaymentRefund::PENDING) {
+                return;
+            }
+            if ($locked->status !== CasePaymentRefund::REQUESTED) {
+                throw ValidationException::withMessages(['refund' => 'This refund is no longer awaiting approval.']);
+            }
+
+            $locked->update([
+                'status' => CasePaymentRefund::PENDING, 'approved_by' => $user->id, 'approved_at' => now(),
+            ]);
+            $this->audit($locked, 'approved');
+            $this->queueClientEmail($locked, 'approved');
+        });
+    }
+
+    public function decline(User $user, CasePaymentRefund $refund, string $reason): void
+    {
+        abort_unless($this->canApprove($user), 403);
+
+        DB::transaction(function () use ($user, $refund, $reason) {
+            $locked = CasePaymentRefund::lockForUpdate()->findOrFail($refund->id);
+            if ($locked->status === CasePaymentRefund::DECLINED && $locked->declined_by === $user->id
+                && $locked->decline_reason === $reason) {
+                return;
+            }
+            if ($locked->status !== CasePaymentRefund::REQUESTED) {
+                throw ValidationException::withMessages(['refund' => 'This refund is no longer awaiting approval.']);
+            }
+
+            $locked->update([
+                'status' => CasePaymentRefund::DECLINED, 'declined_by' => $user->id, 'declined_at' => now(), 'decline_reason' => $reason,
+            ]);
+            $this->audit($locked, 'declined');
         });
     }
 
@@ -121,7 +173,10 @@ class CaseRefundService
                     && $locked->refunded_on?->toDateString() === $input['refunded_on']) {
                     return;
                 }
-                if ($locked->status !== 'pending') {
+                if ($locked->status === CasePaymentRefund::REQUESTED) {
+                    throw ValidationException::withMessages(['refund' => 'Dev or an Admin must approve this refund before the transfer can be recorded.']);
+                }
+                if ($locked->status !== CasePaymentRefund::PENDING) {
                     throw ValidationException::withMessages(['refund' => 'This refund is no longer pending.']);
                 }
                 if (CasePaymentRefund::where($column, $locked->{$column})->where('evidence_key', $key)->lockForUpdate()->first()) {
@@ -137,6 +192,7 @@ class CaseRefundService
                     'transfer_reference' => $reference, 'proof_path' => $path, 'evidence_key' => $key,
                 ]);
                 $this->audit($locked, 'completed');
+                $this->queueClientEmail($locked, 'completed');
             });
         } catch (Throwable $error) {
             if ($path) {
@@ -144,6 +200,16 @@ class CaseRefundService
             }
             throw $error;
         }
+    }
+
+    private function queueClientEmail(CasePaymentRefund $refund, string $event): void
+    {
+        $address = trim((string) $refund->invoice->lead?->email);
+        $recipient = filter_var($address, FILTER_VALIDATE_EMAIL) ?: null;
+        CaseRefundClientEmail::create([
+            'case_payment_refund_id' => $refund->id, 'event' => $event,
+            'recipient' => $recipient, 'status' => $recipient ? 'pending' : 'unavailable',
+        ]);
     }
 
     private function cents($value): int
@@ -163,6 +229,7 @@ class CaseRefundService
             'properties' => [
                 'invoice_id' => $refund->invoice_document_id, 'receipt' => $this->receiptKey($refund),
                 'amount_cents' => $refund->amount_cents, 'currency' => $refund->currency, 'reason' => $refund->reason,
+                'decline_reason' => $refund->decline_reason,
                 'refunded_on' => $refund->refunded_on?->toDateString(), 'has_proof' => (bool) $refund->proof_path,
             ],
         ]);

@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Mail\CaseRefundClientUpdate;
 use App\Mail\CaseRefundRequestedMail;
 use App\Models\CasePaymentRefund;
+use App\Models\CaseRefundClientEmail;
 use App\Models\User;
 use App\Notifications\CaseRefundRequested;
 use Illuminate\Support\Facades\DB;
@@ -13,16 +15,48 @@ use Throwable;
 
 class CaseRefundAlerts
 {
+    public function deliverClient(CaseRefundClientEmail $update): void
+    {
+        if (! config('refund_notifications.enabled')) {
+            return;
+        }
+
+        $claimed = CaseRefundClientEmail::whereKey($update->id)->where('status', 'pending')->update(['status' => 'sending']);
+        if (! $claimed) {
+            return;
+        }
+
+        try {
+            $update->loadMissing('refund.invoice.lead');
+            $address = trim((string) $update->refund->invoice->lead?->email);
+            if (! $update->recipient || strcasecmp($update->recipient, $address) !== 0) {
+                $update->update(['status' => 'unavailable']);
+                Log::warning('Refund client email recipient unavailable or changed', ['email_id' => $update->id]);
+
+                return;
+            }
+
+            $message = Mail::to($update->recipient)->send(new CaseRefundClientUpdate($update));
+            $update->update(['status' => $message ? 'sent' : 'review']);
+            if (! $message) {
+                Log::warning('Refund client email was not acknowledged', ['email_id' => $update->id]);
+            }
+        } catch (Throwable $error) {
+            $update->update(['status' => 'review']);
+            Log::warning('Refund client email requires delivery review', ['email_id' => $update->id, 'error' => $error::class]);
+        }
+    }
+
     public function deliver(CasePaymentRefund $refund): void
     {
         if (! config('refund_notifications.enabled')) {
             return;
         }
 
-        $refund->loadMissing(['invoice.lead', 'approver']);
+        $refund->loadMissing(['invoice.lead', 'requester', 'approver']);
         $lead = $refund->invoice->lead;
         $reference = $lead->lead_id ?: 'Case #'.$lead->id;
-        $path = "/portal/immigration/cases/{$lead->id}/profile";
+        $path = "/admin/refund-requests?refund={$refund->id}";
         $recipient = config('refund_notifications.to');
 
         try {
