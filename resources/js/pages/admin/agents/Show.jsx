@@ -515,7 +515,8 @@ function AgreementModal({ agentId, templates, legacyTemplate, agreement, preview
                                                 <span className="block text-[11px] font-semibold text-gray-600 mb-1">{f.label}</span>
                                                 {f.type === "textarea" ? (
                                                     <textarea
-                                                        rows={2}
+                                                        rows={f.rows ?? 2}
+                                                        maxLength={f.maxLength}
                                                         value={fields[f.key] ?? ""}
                                                         onChange={(e) => setField(f.key, e.target.value)}
                                                         placeholder={f.placeholder}

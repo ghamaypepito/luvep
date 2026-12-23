@@ -1,10 +1,15 @@
 @php
     $preview = $preview ?? false;
     $interim = str_starts_with($template, 'interim-');
+    $corporate = $template === \App\Services\AffiliateAgreementTemplates::CORPORATE;
     $label = \App\Services\AffiliateAgreementTemplates::OPTIONS[$template];
     $logo = $preview ? asset('images/ep-logo.png') : public_path('images/ep-logo.png');
     $field = function (string $key) use ($fields, $guides, $preview): string {
         $value = $fields[$key] ?? '';
+        if ($key === 'commission_and_payment' && $value !== '') {
+            return implode('', array_map(fn ($line) => '<p>'.e($line).'</p>', preg_split('/\R/', $value, -1, PREG_SPLIT_NO_EMPTY)));
+        }
+
         $shown = $value !== '' ? e($value) : ($preview ? '<span class="guide">['.e($guides[$key]).']</span>' : '________________');
         return '<!--affiliate-field:'.$key.'-->'.$shown.'<!--/affiliate-field:'.$key.'-->';
     };
@@ -51,7 +56,7 @@
 <header>
     <img src="{{ $logo }}" alt="ePways">
     <h1>{{ $label }}</h1>
-    @if ($template === 'affiliate-ph')
+    @if ($template === 'affiliate-ph' || $corporate)
         <p class="subtitle">Student Referral and Enrolment Services — New Zealand &amp; Australia</p>
     @elseif ($template === 'affiliate-india')
         <p class="subtitle">International Student and Visa Client Referral</p>
@@ -60,11 +65,11 @@
 {!! $clauses !!}
 <div class="execution">
     <h2>{{ $template === 'affiliate-india' ? '12. Signature Page' : 'Signatures' }}</h2>
-    @if ($template === 'affiliate-ph')
+    @if ($template === 'affiliate-ph' || $corporate)
         <p>IN WITNESS WHEREOF, the Parties have executed this Agreement as of the Effective Date.</p>
     @endif
     <table>
-        <thead><tr><th scope="col">For ePways (Employment Pathways Limited)</th><th scope="col">Affiliate Partner</th></tr></thead>
+        <thead><tr><th scope="col">For ePways (Employment Pathways Limited)</th><th scope="col">@if ($corporate)For the Affiliate Partner ({!! $field('corporate_name') !!})@else Affiliate Partner @endif</th></tr></thead>
         <tbody><tr>
             <td>
                 <div class="signature">Signature <!--affiliate-signature:company--><!--/affiliate-signature:company--></div>
@@ -74,7 +79,7 @@
             </td>
             <td>
                 <div class="signature">Signature <!--affiliate-signature:agent--><!--/affiliate-signature:agent--></div>
-                <p>Name: {!! $field('agent_full_name') !!}</p>
+                <p>Name: {!! $field($corporate ? 'corporate_representative' : 'agent_full_name') !!}</p>
                 @unless ($interim)<p>Designation: {!! $field('agent_title') !!}</p>@endunless
                 <p>Date: <!--affiliate-date:agent-->{!! $field('agent_date') !!}<!--/affiliate-date:agent--></p>
             </td>

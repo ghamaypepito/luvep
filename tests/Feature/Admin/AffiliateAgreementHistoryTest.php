@@ -106,6 +106,52 @@ class AffiliateAgreementHistoryTest extends TestCase
         $this->assertStringContainsString('Fee-share (NZD)', $current->fresh()->rendered_html);
     }
 
+    public function test_corporate_template_keeps_the_docx_defaults_and_persists_edited_terms(): void
+    {
+        [$staff, $agent, $original] = $this->setupAgreement();
+        $base = "/admin/agents/{$agent->id}/agreement";
+        $input = [
+            'template_key' => 'affiliate-corporate',
+            'corporate_name' => 'Example & Partner LLC',
+            'corporate_country' => 'United Arab Emirates',
+            'corporate_licence' => 'QA-CORP-001',
+            'corporate_office' => 'QA Registered Office',
+            'corporate_representative' => 'Example Representative',
+            'agent_title' => 'Managing Director',
+            'effective_date' => '15 January 2027',
+        ];
+
+        $this->post($base.'/preview', $input)
+            ->assertOk()->assertSee('Affiliate Partner Agreement - Corporate')
+            ->assertSee('Example & Partner LLC')->assertSee('QA-CORP-001')
+            ->assertSee('Example Representative')->assertSee('7.1')->assertSee('7.9')
+            ->assertSee('50% of Consultation Fee per enrolled student')
+            ->assertDontSee('ARP Smart Migration Consultancy LLC')->assertDontSee('[[');
+
+        $terms = trim(file_get_contents(resource_path('views/agreements/affiliate/corporate-commission-and-payment.txt')));
+        $this->assertGreaterThan(500, mb_strlen($terms));
+        $input['commission_and_payment'] = $terms."\nQA amended payment terms <confirmed>.";
+        $input['corporate_au'] = 'QA Schedule A written terms';
+        $this->post($base.'/preview', $input)->assertOk()->assertSee('QA amended payment terms <confirmed>.');
+        $download = $this->post($base.'/download-preview', $input)
+            ->assertOk()->assertDownload('affiliate-corporate-preview.pdf');
+        $text = (new Parser)->parseContent($download->streamedContent())->getText();
+        $this->assertStringContainsString('QA amended payment terms', $text);
+        $this->assertStringContainsString('QA Schedule A written terms', $text);
+
+        $this->post($base.'/generate', $input + ['intent' => 'draft'])->assertRedirect()->assertSessionHasNoErrors();
+        $draft = AgentAgreement::latest('id')->firstOrFail();
+        $this->assertSame($input['commission_and_payment'], $draft->fields['commission_and_payment']);
+        $this->assertTrue($draft->is_draft);
+        $this->post($base.'/generate', $input + ['draft_id' => $draft->id])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertFalse($draft->fresh()->is_draft);
+        $this->assertStringContainsString('QA amended payment terms &lt;confirmed&gt;.', $draft->fresh()->rendered_html);
+        $text = (new Parser)->parseContent(Storage::disk('local')->get($draft->fresh()->file_path))->getText();
+        $this->assertStringContainsString('QA amended payment terms', $text);
+        Storage::disk('local')->assertExists($original->file_path);
+    }
+
+
     public function test_history_downloads_are_scoped_and_private(): void
     {
         [$staff, $agent, $original] = $this->setupAgreement();
