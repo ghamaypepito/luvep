@@ -22,7 +22,7 @@ class EquipmentAcknowledgement
                 'department' => $employee->department, 'position' => $employee->position, 'issuer' => $actor->name,
                 'asset_tag' => $asset->asset_tag, 'description' => $asset->description, 'serial_number' => $asset->serial_number,
                 'category' => $asset->category, 'condition' => $asset->condition, 'details' => $asset->details ?? [],
-                'date_issued' => $asset->issued_at->toDateString(),
+                'date_issued' => $asset->issued_at->copy()->timezone('Pacific/Auckland')->toDateString(),
             ],
             'declaration' => HrEquipmentIssuance::DECLARATION, 'consent' => HrEquipmentIssuance::CONSENT,
         ]);
