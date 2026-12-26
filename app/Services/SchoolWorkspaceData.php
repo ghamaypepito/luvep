@@ -27,7 +27,9 @@ class SchoolWorkspaceData
         $studentFields = ['id', 'first_name', 'middle_name', 'last_name', 'suffix', 'lead_id', 'school_id'];
         $students = Lead::inStudentsRegister()->orderBy('first_name')
             ->with('studyPlans:id,lead_id,preferred_course,program_schools,preferred_intake,program_intakes')
-            ->get([...$studentFields, 'student_school']);
+            ->get([...$studentFields, 'student_school', 'education_stage']);
+        $studentAssociations = self::studentAssociations($school, $students, $programs, $records);
+        $linkedStudentIds = [...array_column($studentAssociations, 'lead_id'), ...$records->where('kind', 'enrolment')->pluck('lead_id')];
         $messages = MessageLog::where('source', MessageLog::SOURCE_SCHOOL_CORRESPONDENCE)
             ->where('recipient_type', 'school')->where('recipient_id', $id)->get(['id', 'status', 'sent_at'])->keyBy('id');
 
@@ -45,7 +47,8 @@ class SchoolWorkspaceData
                 'delivery' => $messages->get($record->data['message_log_id'] ?? null)?->only(['status', 'sent_at']),
             ]),
             'programs' => $programs,
-            'studentAssociations' => self::studentAssociations($school, $students, $programs, $records),
+            'studentAssociations' => $studentAssociations,
+            'studentProgress' => $students->whereIn('id', $linkedStudentIds)->pluck('education_stage', 'id')->filter(),
             'students' => $students->map(fn (Lead $student) => $student->only($studentFields)),
             'emailContacts' => self::emailContacts($school),
             'staff' => User::where('is_active', true)->whereIn('role', ['admin', 'super_admin', 'education'])->orderBy('name')->get(['id', 'name']),

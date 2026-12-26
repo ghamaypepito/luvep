@@ -6,13 +6,29 @@ const tabs = { enrolment: 'Student Enrolments', communication: 'Communications',
 const labelClass = 'block text-xs font-semibold text-gray-600';
 const inputClass = 'mt-1 w-full rounded-lg border border-gray-300 p-2 text-sm';
 const name = student => [student?.first_name, student?.middle_name, student?.last_name, student?.suffix].filter(Boolean).join(' ') || 'Unavailable student';
-export default function SchoolWorkspace({ school, records = [], schoolNotes = [], programs = [], students = [], studentAssociations = [], emailContacts = [], staff = [], statuses = {}, today, initialSection = 'enrolment', portalBase = '/portal/education' }) {
+const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+function enrolmentPeriod({ starts_on, intake }) {
+    if (starts_on) return starts_on.slice(0, 7);
+    const label = intake?.trim();
+    const iso = label?.match(/^(\d{4}-(?:0[1-9]|1[0-2]))(?:-(?:0[1-9]|[12]\d|3[01]))?$/);
+    if (iso) return iso[1];
+    const monthAndYear = label?.match(/^([a-z]+)\s+(\d{4})$/i);
+    if (!monthAndYear) return '';
+    const month = months.findIndex(value => value.toLowerCase() === monthAndYear[1].toLowerCase()
+        || value.slice(0, 3).toLowerCase() === monthAndYear[1].toLowerCase());
+    return month === -1 ? '' : `${monthAndYear[2]}-${String(month + 1).padStart(2, '0')}`;
+}
+
+export default function SchoolWorkspace({ school, records = [], schoolNotes = [], programs = [], students = [], studentAssociations = [], studentProgress = {}, emailContacts = [], staff = [], statuses = {}, today, initialSection = 'enrolment', portalBase = '/portal/education' }) {
     const [tab, setTab] = useState(initialSection);
     const [editing, setEditing] = useState(null);
     const [composing, setComposing] = useState(false);
     const [programFilter, setProgramFilter] = useState('');
     const [periodFilter, setPeriodFilter] = useState('');
     const [statusFilter, setStatusFilter] = useState('');
+    const [cohortYear, setCohortYear] = useState('');
+    const [cohortMonth, setCohortMonth] = useState('');
     const [busy, setBusy] = useState(false);
     const [errors, setErrors] = useState({});
     const [failure, setFailure] = useState('');
@@ -26,10 +42,14 @@ export default function SchoolWorkspace({ school, records = [], schoolNotes = []
     const catalogueIntakes = offered.filter(p => p.intake_months?.trim());
     const pending = communications.filter(r => r.data.status !== 'Completed');
     const uniqueStudents = values => new Set(values.map(r => r.lead_id)).size;
+    const matchesCohort = data => !cohortYear || enrolmentPeriod(data).startsWith(`${cohortYear}-${cohortMonth}`);
+    const cohortEnrolments = enrolments.filter(r => matchesCohort(r.data));
+    const years = [...new Set([today?.slice(0, 4), ...enrolments.map(r => enrolmentPeriod(r.data).slice(0, 4)),
+        ...studentAssociations.map(row => enrolmentPeriod(row).slice(0, 4))].filter(Boolean))].sort().reverse();
     const stats = [
-        ['Enrolled students', uniqueStudents(enrolments.filter(r => ['Enrolled', 'Currently Studying'].includes(r.data.status)))],
-        ['Currently studying', uniqueStudents(enrolments.filter(r => r.data.status === 'Currently Studying'))],
-        ['Completed students', uniqueStudents(enrolments.filter(r => r.data.status === 'Completed'))],
+        ['Enrolled students', uniqueStudents(cohortEnrolments.filter(r => ['Enrolled', 'Currently Studying'].includes(r.data.status)))],
+        ['Currently studying', uniqueStudents(cohortEnrolments.filter(r => r.data.status === 'Currently Studying'))],
+        ['Completed students', uniqueStudents(cohortEnrolments.filter(r => r.data.status === 'Completed'))],
         ['Upcoming intakes', activeIntakes.length],
         ['Courses offered', offered.length],
         ['Pending communications', pending.length],
@@ -78,10 +98,14 @@ export default function SchoolWorkspace({ school, records = [], schoolNotes = []
     const matches = record => (!programFilter || String(record.program_id) === programFilter)
         && (!statusFilter || record.data.status === statusFilter)
         && (!periodFilter || (record.data.intake || record.data.name || '').toLowerCase().includes(periodFilter.toLowerCase()));
-    const filtered = records.filter(r => r.kind === tab && matches(r)).sort((a, b) => tab === 'communication'
+    const filtered = records.filter(r => r.kind === tab && matches(r) && (tab !== 'enrolment' || matchesCohort(r.data))).sort((a, b) => tab === 'communication'
         ? (b.data.communicated_on || '').localeCompare(a.data.communicated_on || '') || b.id - a.id
         : tab === 'intake' ? a.data.starts_on.localeCompare(b.data.starts_on) : a.id - b.id);
-    const linkedStudents = studentAssociations.filter(row => matches({ program_id: row.program_id, data: { intake: row.intake, status: row.status } }));
+    const linkedStudents = studentAssociations.filter(row => matchesCohort(row) && matches({ program_id: row.program_id, data: { intake: row.intake, status: row.status } }));
+    const linkedStageIds = new Set([...cohortEnrolments, ...studentAssociations.filter(matchesCohort)].map(row => row.lead_id));
+    const linkedStageCounts = ['Started Course', 'Course Ongoing', 'Completed'].map(stage => [
+        stage, [...linkedStageIds].filter(leadId => studentProgress[leadId] === stage).length,
+    ]);
     const listedIntakes = catalogueIntakes.filter(program => matches({ program_id: program.id, data: { intake: program.intake_months } }));
     const errorList = [...Object.entries(errors).map(([key, value]) => `${key}: ${value}`), ...(failure ? [failure] : [])];
     return <main className="mx-auto max-w-6xl space-y-5 p-5">
@@ -89,6 +113,27 @@ export default function SchoolWorkspace({ school, records = [], schoolNotes = []
         <Link className="text-blue-700 underline" href={`${portalBase}/schools/${school.id}/profile#school-information`}>School information</Link>{' · '}
         <Link className="text-blue-700 underline" href={`${portalBase}/schools`}>All schools</Link>
         <h1 className="text-2xl font-bold">{school.name}</h1>
+        <fieldset className="rounded-xl border bg-white p-4">
+            <legend className="px-1 text-sm font-semibold">Student intake cohort</legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+                <label className={labelClass}>Intake year
+                    <select aria-label="Intake year" className={inputClass} value={cohortYear} onChange={event => {
+                        setCohortYear(event.target.value);
+                        setCohortMonth('');
+                    }}>
+                        <option value="">All years</option>
+                        {years.map(year => <option key={year}>{year}</option>)}
+                    </select>
+                </label>
+                <label className={labelClass}>Intake month
+                    <select aria-label="Intake month" className={inputClass} value={cohortMonth} disabled={!cohortYear} onChange={event => setCohortMonth(event.target.value)}>
+                        <option value="">All months</option>
+                        {months.map((month, index) => <option key={month} value={String(index + 1).padStart(2, '0')}>{month}</option>)}
+                    </select>
+                </label>
+            </div>
+            <p className="mt-2 text-xs text-gray-600">Filters Student Enrolments and the enrolled, studying and completed totals by course start or recorded intake month and year.</p>
+        </fieldset>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">{stats.map(([label, count]) => <div key={label} className="rounded-xl border bg-white p-4"><div className="text-2xl font-bold">{count}</div><div>{label}</div></div>)}</div>
         <div className="grid gap-4 md:grid-cols-3">
             <Summary title="Upcoming course completions" rows={upcomingCompletions.map(r => `${name(students.find(s => s.id === r.lead_id))} · ${r.data.ends_on}`)} />
@@ -99,7 +144,15 @@ export default function SchoolWorkspace({ school, records = [], schoolNotes = []
         <SchoolNotes key={school.id} notes={schoolNotes} url={`${base}/management-notes`} />
         <nav className="flex flex-wrap gap-2" aria-label="School sections">{Object.entries(tabs).map(([key, label]) => <button key={key} aria-pressed={key === tab} onClick={() => changeTab(key)} className={`rounded-lg border p-3 ${tab === key ? 'bg-emerald-800 text-white' : 'bg-white'}`}>{label}</button>)}</nav>
         {tab === 'course' && <p className="text-sm">Course names, levels, durations, tuition, entry requirements and catalogue status use existing <Link className="text-blue-700 underline" href={`${portalBase}/programs`}>Programs management</Link>. Add/edit courses there; use Archive rather than Delete to retain history. School-specific application fees, status and private brochures are below.</p>}
-        {tab === 'enrolment' && <p className="text-sm">Student profile links appear automatically for review. Totals include confirmed school enrolment records only; a study plan or overall Education stage does not confirm a programme or its dates.</p>}
+        {tab === 'enrolment' && <>
+            <p className="text-sm">Student profile links appear automatically for review. Totals include confirmed school enrolment records only; a study plan or overall Education stage does not confirm a programme or its dates.</p>
+            <section aria-label="Education stages for linked students" className="rounded-lg border bg-white p-4">
+                <h2 className="text-sm font-semibold">Education stages for linked students</h2>
+                <dl className="mt-2 grid grid-cols-3 gap-3 text-sm">{linkedStageCounts.map(([stage, count]) => (
+                    <div key={stage}><dt>{stage}</dt><dd className="font-semibold">{count}</dd></div>
+                ))}</dl>
+            </section>
+        </>}
         {tab === 'intake' && <p className="text-sm">Intake periods come from Programs. The upcoming count uses confirmed dates.</p>}
         <div className="flex flex-wrap gap-3">
             {tab !== 'communication' && <select aria-label="Filter programme" className={inputClass} value={programFilter} onChange={e => setProgramFilter(e.target.value)}><option value="">All programmes</option>{programs.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select>}
@@ -144,7 +197,8 @@ export default function SchoolWorkspace({ school, records = [], schoolNotes = []
                     {files(record)}<button className="text-blue-700 underline" onClick={() => { begin(record); if (!record) setEditing(previous => ({ ...previous, program_id: p.id })); }}>Edit school course details</button>
                 </article>;
             }) : filtered.map(record => <article key={record.id} className="space-y-2 rounded-xl border bg-white p-4">
-                {tab === 'enrolment' && <><Link className="font-bold text-blue-700 underline" href={`/portal/education/leads/${record.lead_id}`}>{name(students.find(s => s.id === record.lead_id))}</Link><p>{programme(record.program_id)?.title || 'Unavailable programme'} · {record.data.intake}</p><p>Start: {record.data.starts_on || 'Not specified'} · Completion: {record.data.ends_on || 'Not specified'}</p></>}
+                {tab === 'enrolment' && <><Link className="font-bold text-blue-700 underline" href={`/portal/education/leads/${record.lead_id}`}>{name(students.find(s => s.id === record.lead_id))}</Link><p>{programme(record.program_id)?.title || 'Unavailable programme'} · {record.data.intake}</p><p>Start: {record.data.starts_on || 'Not specified'} · Completion: {record.data.ends_on || 'Not specified'}</p>
+                    {studentProgress[record.lead_id] && <p className="text-sm text-gray-600">Education stage: {studentProgress[record.lead_id]}</p>}</>}
                 {tab === 'communication' && <><h2 className="font-bold">{record.data.communicated_on} · {record.data.subject}</h2><p>{record.data.type} · {record.data.contact || 'Contact not specified'} · {staff.find(s => s.id === Number(record.data.staff_id))?.name || 'Former/unavailable staff'}</p><p className="whitespace-pre-wrap">{record.data.summary}</p><p>Follow-up: {record.data.follow_up || 'Not specified'} · {record.data.follow_up_on || 'Date not specified'}</p></>}
                 {tab === 'communication' && record.data.to && <p>To {record.data.to}{record.data.cc?.length ? ` · CC ${record.data.cc.join(', ')}` : ''}{record.delivery && ` · Delivery ${record.delivery.status}`}</p>}
                 {tab === 'intake' && <><h2 className="font-bold">{programme(record.program_id)?.title || 'Unavailable programme'} · {record.data.name}</h2><p>Applications: {record.data.opens_on || 'Not specified'} → {record.data.closes_on || 'Not specified'}</p><p>Course: {record.data.starts_on} → {record.data.ends_on || 'Not specified'} · {record.data.campus || 'Campus not specified'}</p></>}
@@ -154,6 +208,7 @@ export default function SchoolWorkspace({ school, records = [], schoolNotes = []
                 <Link className="font-bold text-blue-700 underline" href={`/portal/education/leads/${row.lead_id}`}>{name(students.find(s => s.id === row.lead_id))}</Link>
                 <p>{row.programme || 'Programme not recorded'} · {row.intake || 'Intake not recorded'}</p>
                 <p className="text-sm text-gray-600">From student profile · {row.status || 'Enrolment to verify'}</p>
+                {studentProgress[row.lead_id] && <p className="text-sm text-gray-600">Education stage: {studentProgress[row.lead_id]}</p>}
                 {row.starts_on && <p>Start: {row.starts_on}</p>}
                 {row.program_id && <button className="text-blue-700 underline" onClick={() => {
                     begin();
