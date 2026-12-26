@@ -34,7 +34,9 @@ try {
 
     if (fixture.candidate) {
         await input.setInputFiles(pdf('create-21mb.pdf', 21));
-        await expect(modal.getByRole('alert')).toContainText('Exceeds the 20 MB per-file limit');
+        const warning = modal.getByRole('alert');
+        await expect(warning).toContainText('Exceeds the 20 MB per-file limit');
+        await warning.scrollIntoViewIfNeeded();
         await modal.screenshot({ path: 'proof/create-over-limit.png' });
         await input.setInputFiles(pdf('create-20mb.pdf', 20));
         await modal.getByRole('button', { name: 'Create task', exact: true }).click();
