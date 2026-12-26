@@ -35,8 +35,8 @@ if (! class_exists(HrEquipmentIssuance::class) || ! Schema::hasTable('hr_equipme
     exit(1);
 }
 if (getenv('QA_MODE') === 'ready') {
-    if (! str_contains(file_get_contents('app/Http/Controllers/Hr/EquipmentController.php'), "'hr_equipment_issuances.id', 'hr_equipment_issuances.hr_equipment_id'")) {
-        fwrite(STDERR, "Waiting for the final equipment query revision.\n");
+    if (! str_contains(file_get_contents('resources/views/hr/equipment-acknowledgement.blade.php'), 'class="signing-block"')) {
+        fwrite(STDERR, "Waiting for the reviewed PDF layout.\n");
         exit(1);
     }
     $route = app('router')->getRoutes()->match(\Illuminate\Http\Request::create($origin.'/portal/hr/equipment'));

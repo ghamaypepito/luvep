@@ -37,6 +37,8 @@ async function download(record, method, tag, expectedName, expectedAccessory) {
     await record.getByRole('link', { name: 'Download signed PDF' }).click();
     await (await download).saveAs(file);
     const parsed = execFileSync('pdftotext', [file, '-'], { encoding: 'utf8' }).replace(/\s+/g, ' ');
+    const metadata = execFileSync('pdfinfo', [file], { encoding: 'utf8' });
+    if (!/^Pages:\s+1$/m.test(metadata)) throw new Error('Expected one page for the synthetic ' + method + ' PDF');
     for (const expected of [method === 'typed' ? 'Typed full legal name' : 'Drawn signature', tag, expectedName, expectedAccessory,
         'remains company property', 'intend to sign this acknowledgement electronically']) {
         if (!parsed.includes(expected)) throw new Error('Signed PDF is missing ' + expected);
