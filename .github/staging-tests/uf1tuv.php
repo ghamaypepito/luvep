@@ -1,0 +1,95 @@
+<?php
+
+use App\Models\HrEmployee;
+use App\Models\HrEquipment;
+use App\Models\HrEquipmentIssuance;
+use App\Models\User;
+use App\Services\Hr\EquipmentService;
+use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+
+$run = getenv('QA_RUN');
+$origin = 'https://staging.epathways.co.nz';
+if (realpath(getcwd()) !== '/var/www/epathways-staging' || ! preg_match('/^\d+-\d+$/', $run ?: '')) {
+    throw new RuntimeException('Expected staging path and run identifier.');
+}
+require 'vendor/autoload.php';
+$app = require 'bootstrap/app.php';
+$app->make(Kernel::class)->bootstrap();
+if (rtrim((string) config('app.url'), '/') !== $origin || ! str_contains(strtolower(DB::connection()->getDatabaseName()), 'stag')) {
+    throw new RuntimeException('Expected isolated staging configuration.');
+}
+if (! class_exists(HrEquipmentIssuance::class) || ! Schema::hasTable('hr_equipment_issuances')) {
+    throw new RuntimeException('Waiting for staging deployment and issuance migration.');
+}
+if (getenv('QA_MODE') === 'ready') {
+    if (! config('hr.enabled') || ! config('hr.portal_mode')) {
+        throw new RuntimeException('HR Space portal mode is unavailable on this staging host.');
+    }
+    exit;
+}
+
+config(['hr.notifications_enabled' => false]);
+$tags = ["QA-TYPED-{$run}", "QA-DRAWN-{$run}"];
+$email = "hr-uf1tuv-{$run}@example.test";
+$adminEmail = "hr-uf1tuv-admin-{$run}@example.test";
+
+switch (getenv('QA_MODE')) {
+    case 'setup':
+        $fixture = DB::transaction(function () use ($origin, $email, $adminEmail, $tags) {
+            $password = Str::random(48);
+            $adminPassword = Str::random(48);
+            $user = User::create(['role' => 'sales', 'name' => 'Jamie Morgan QA', 'email' => $email, 'password' => $password, 'is_active' => true]);
+            $admin = User::create(['role' => 'admin', 'name' => 'Equipment Admin QA', 'email' => $adminEmail, 'password' => $adminPassword, 'is_active' => true]);
+            $employee = HrEmployee::create(['user_id' => $user->id, 'status' => 'active', 'employee_number' => $tags[0],
+                'department' => 'Sales', 'position' => 'QA Employee']);
+            $service = app(EquipmentService::class);
+            $typed = $service->issue($admin, $employee, $tags[0], 'QA laptop', [
+                'category' => 'Laptop', 'serial_number' => 'QA-L440', 'condition' => 'Good working condition',
+                'details' => ['accessories' => 'USB-C charger and carry bag'],
+            ]);
+            $drawn = $service->issue($admin, $employee, $tags[1], 'QA headset', [
+                'category' => 'Headset', 'serial_number' => 'QA-H770', 'condition' => 'New',
+                'details' => ['accessories' => 'USB receiver'],
+            ]);
+            return [...compact('origin', 'email', 'adminEmail', 'password', 'adminPassword', 'tags'),
+                'pdfId' => $typed->latestIssuance->id, 'drawnPdfId' => $drawn->latestIssuance->id];
+        });
+        echo json_encode($fixture, JSON_THROW_ON_ERROR);
+        break;
+    case 'verify':
+        $employee = HrEmployee::whereHas('user', fn ($query) => $query->where('email', $email))->sole();
+        $assets = HrEquipment::where('hr_employee_id', $employee->id)->whereIn('asset_tag', $tags)->get()->keyBy('asset_tag');
+        foreach (array_combine($tags, ['typed', 'drawn']) as $tag => $method) {
+            $record = $assets[$tag]->latestIssuance;
+            if ($record->status !== 'signed' || $record->signature_method !== $method || $record->signed_by !== $employee->user_id
+                || ! str_starts_with(base64_decode($record->signed_pdf), '%PDF')) {
+                throw new RuntimeException("Expected a persisted {$method} acknowledgement.");
+            }
+        }
+        echo "Both employee signatures and PDFs are persisted.\n";
+        break;
+    case 'cleanup':
+        DB::transaction(function () use ($email, $adminEmail, $tags) {
+            $user = User::withTrashed()->where('email', $email)->first();
+            $admin = User::withTrashed()->where('email', $adminEmail)->first();
+            if (! $user || ! $admin) {
+                return;
+            }
+            $employee = HrEmployee::where('user_id', $user->id)->sole();
+            $items = HrEquipment::where('hr_employee_id', $employee->id)->whereIn('asset_tag', $tags)->pluck('id');
+            DB::table('hr_equipment_events')->whereIn('hr_equipment_id', $items)->delete();
+            HrEquipmentIssuance::where('hr_employee_id', $employee->id)->whereIn('hr_equipment_id', $items)->delete();
+            HrEquipment::where('hr_employee_id', $employee->id)->whereIn('id', $items)->delete();
+            DB::table('hr_events')->where('actor_id', $admin->id)->where('subject_type', (new HrEquipment)->getMorphClass())->whereIn('subject_id', $items)->delete();
+            DB::table('hr_audit_events')->whereIn('actor_id', [$user->id, $admin->id])->where('action', 'like', 'equipment.%')->delete();
+            $employee->delete();
+            $user->forceDelete();
+            $admin->forceDelete();
+        });
+        break;
+    default:
+        throw new RuntimeException('Unknown fixture step.');
+}

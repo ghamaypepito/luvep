@@ -1,0 +1,53 @@
+name: Verify HR equipment acknowledgements on staging
+on:
+  push:
+    branches: [qa/tkt-uf1tuv-staging]
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install screenshot and PDF tools
+        run: |
+          npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/hr-browser" @playwright/test@1.59.1
+          "$RUNNER_TEMP/hr-browser/node_modules/.bin/playwright" install --with-deps chromium
+          sudo apt-get install -y poppler-utils
+          ln -s "$RUNNER_TEMP/hr-browser/node_modules" node_modules
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Test with synthetic staging records
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p proof
+          fixture=$(mktemp)
+          key="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          run_fixture() {
+            ssh -o StrictHostKeyChecking=accept-new "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+              "cd /var/www/epathways-staging && QA_RUN=$key QA_MODE=$1 php" < .github/staging-tests/uf1tuv.php
+          }
+          for attempt in {1..18}; do
+            if run_fixture ready; then break; fi
+            test "$attempt" -lt 18
+            sleep 20
+          done
+          trap 'status=$?; rm -f "$fixture"; run_fixture cleanup || status=1; exit "$status"' EXIT
+          run_fixture setup > "$fixture"
+          node .github/staging-tests/uf1tuv.mjs "$fixture"
+          run_fixture verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uf1tuv-staging-screenshots
+          path: proof/*.png
+          retention-days: 14
