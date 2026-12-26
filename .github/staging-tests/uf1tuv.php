@@ -28,6 +28,8 @@ if (getenv('QA_MODE') === 'ready') {
     if (! config('hr.enabled') || ! config('hr.portal_mode')) {
         throw new RuntimeException('HR Space portal mode is unavailable on this staging host.');
     }
+    $route = app('router')->getRoutes()->match(\Illuminate\Http\Request::create($origin.'/portal/hr/equipment'));
+    echo 'Staging CLI route: '.$route->getName().'; route cache: '.($app->routesAreCached() ? 'yes' : 'no')."\n";
     exit;
 }
 

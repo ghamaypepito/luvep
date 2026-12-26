@@ -51,6 +51,13 @@ try {
     await login(page, fixture.email, fixture.password);
     const equipment = await page.goto(fixture.origin + path + '?scope=mine');
     console.log('Equipment route:', equipment.status(), new URL(page.url()).pathname);
+    if (!equipment.ok()) {
+        for (const route of ['/portal/hr/equipment', '/portal/hr/dashboard', '/admin/dashboard']) {
+            const probe = await context.request.get(fixture.origin + route, { maxRedirects: 0 });
+            const body = await probe.text();
+            console.log('Route probe:', route, probe.status(), body.match(/<title>([^<]*)<\/title>/i)?.[1] ?? 'no HTML title');
+        }
+    }
     await expect(page.getByRole('heading', { name: 'Equipment acknowledgements' })).toBeVisible({ timeout: 15_000 });
 
     const typed = acknowledgement(0);
