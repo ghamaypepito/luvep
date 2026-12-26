@@ -57,7 +57,10 @@ jobs:
             tunnel_pid=$!
             for attempt in {1..12}; do
               if curl -fsS -o /dev/null "http://127.0.0.1:$local_port/up"; then break; fi
-              test "$attempt" -lt 12
+              if [ "$attempt" -eq 12 ]; then
+                tail -n 12 "$RUNNER_TEMP/uf1tuv-loopback.log"
+                exit 1
+              fi
               sleep 2
             done
             export STAGING_HR_TUNNEL="http://127.0.0.1:$local_port"
@@ -69,5 +72,80 @@ jobs:
         if: always()
         with:
           name: uf1tuv-staging-screenshots
+          path: proof/*.png
+          retention-days: 14
+  isolated-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      QA_TARGET: runner
+      APP_ENV: testing
+      APP_URL: http://127.0.0.1:18419
+      HR_MAIN_URL: http://127.0.0.1:18419
+      HR_ENABLED: 'true'
+      HR_PORTAL_MODE: 'true'
+      HR_NOTIFICATIONS_ENABLED: 'false'
+      DB_CONNECTION: sqlite
+      SESSION_DRIVER: database
+      SESSION_SECURE_COOKIE: 'false'
+      MAIL_MAILER: array
+      QUEUE_CONNECTION: sync
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: e33d4b5088c0f4306140915cefd4a58d6d4c7f82
+          path: candidate
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: mbstring, xml, bcmath, curl, sqlite3, pdo_sqlite, zip, gd, intl
+          coverage: none
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build the reviewed commit for isolated browser proof
+        working-directory: candidate
+        run: |
+          composer install --no-interaction --prefer-dist
+          npm ci
+          npm run build
+      - name: Install browser tooling
+        run: |
+          npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/hr-browser" @playwright/test@1.59.1
+          "$RUNNER_TEMP/hr-browser/node_modules/.bin/playwright" install --with-deps chromium
+          sudo apt-get install -y poppler-utils
+          ln -s "$RUNNER_TEMP/hr-browser/node_modules" node_modules
+      - name: Exercise both signatures and the PDF in an isolated browser
+        run: |
+          set -euo pipefail
+          umask 077
+          export DB_DATABASE="$RUNNER_TEMP/hr-equipment-synthetic.sqlite"
+          export QA_RUN="$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          touch "$DB_DATABASE"
+          fixture=$(mktemp)
+          mkdir -p proof
+          (
+            cd candidate
+            cp .env.example .env
+            php artisan key:generate
+            php artisan migrate --force
+            QA_MODE=setup php < ../.github/staging-tests/uf1tuv.php
+          ) > "$RUNNER_TEMP/equipment-setup.log"
+          tail -n 1 "$RUNNER_TEMP/equipment-setup.log" > "$fixture"
+          (cd candidate && exec php artisan serve --host=127.0.0.1 --port=18419) > "$RUNNER_TEMP/equipment-server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true; rm -f "$fixture" "$RUNNER_TEMP/equipment-setup.log"' EXIT
+          for attempt in {1..15}; do
+            if curl -fsS -o /dev/null "$APP_URL/up"; then break; fi
+            test "$attempt" -lt 15
+            sleep 1
+          done
+          node .github/staging-tests/uf1tuv.mjs "$fixture"
+          (cd candidate && QA_MODE=verify php < ../.github/staging-tests/uf1tuv.php)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uf1tuv-isolated-screenshots
           path: proof/*.png
           retention-days: 14

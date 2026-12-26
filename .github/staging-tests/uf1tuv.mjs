@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
 
 const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'));
-if (fixture.origin !== 'https://staging.epathways.co.nz') throw new Error('Unexpected staging origin');
+const expectedOrigin = process.env.QA_TARGET === 'runner' ? 'http://127.0.0.1:18419' : 'https://staging.epathways.co.nz';
+if (fixture.origin !== expectedOrigin) throw new Error('Unexpected test origin');
 const browser = await chromium.launch();
 const tunnel = process.env.STAGING_HR_TUNNEL;
 if (tunnel && !/^http:\/\/127\.0\.0\.1:\d+$/.test(tunnel)) throw new Error('Invalid staging tunnel');

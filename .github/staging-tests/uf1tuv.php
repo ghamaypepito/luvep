@@ -11,14 +11,18 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
 $run = getenv('QA_RUN');
-$origin = 'https://staging.epathways.co.nz';
-if (realpath(getcwd()) !== '/var/www/epathways-staging' || ! preg_match('/^\d+-\d+$/', $run ?: '')) {
+$isolated = getenv('QA_TARGET') === 'runner';
+$origin = $isolated ? 'http://127.0.0.1:18419' : 'https://staging.epathways.co.nz';
+$expectedRoot = $isolated ? getenv('GITHUB_WORKSPACE').'/candidate' : '/var/www/epathways-staging';
+if (realpath(getcwd()) !== $expectedRoot || ! preg_match('/^\d+-\d+$/', $run ?: '')) {
     throw new RuntimeException('Expected staging path and run identifier.');
 }
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-if (rtrim((string) config('app.url'), '/') !== $origin || ! str_contains(strtolower(DB::connection()->getDatabaseName()), 'stag')) {
+if (rtrim((string) config('app.url'), '/') !== $origin || ($isolated
+        ? DB::connection()->getDriverName() !== 'sqlite' || DB::connection()->getDatabaseName() !== getenv('RUNNER_TEMP').'/hr-equipment-synthetic.sqlite'
+        : ! str_contains(strtolower(DB::connection()->getDatabaseName()), 'stag'))) {
     fwrite(STDERR, "Expected isolated staging configuration.\n");
     exit(1);
 }
