@@ -25,7 +25,8 @@ async function checkGuide(page) {
     await expect(section.locator('ol > li')).toHaveCount(7);
     if (option === 'A') {
         const blocks = await section.locator(':scope > *').evaluateAll(nodes => nodes.map(node => node.tagName));
-        assert.deepEqual(blocks, ['H1', 'OL'], 'The staff page must contain only its title and seven-step list');
+        assert.deepEqual(blocks, ['OL'], 'The staff guide must contain only the seven-step list');
+        await expect(page.getByRole('heading', { name: title, exact: true })).toHaveCount(1);
     }
     const labels = await section.locator('ol > li').evaluateAll(rows => rows.map(row =>
         row.textContent.trim().replace(/^\d+\s*/, '').replace(/\s*Current step$/, '').trim()
