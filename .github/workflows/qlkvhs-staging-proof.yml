@@ -12,6 +12,8 @@ jobs:
       STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
     steps:
       - uses: actions/checkout@v4
+      - name: Install PDF inspection tools
+        run: sudo apt-get update -qq && sudo apt-get install -y poppler-utils
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
@@ -47,7 +49,7 @@ jobs:
           Path('proof/agreement-page.txt').write_text(str(index))
           PY
           page=$(cat proof/agreement-page.txt)
-          pdftoppm -f "$page" -l "$page" -r 115 -png proof/agreement.pdf proof/agreement-packages
+          pdftoppm -f "$page" -l "$((page + 1))" -r 115 -png proof/agreement.pdf proof/agreement-packages
       - uses: actions/upload-artifact@v4
         with:
           name: qlkvhs-staging-proof
