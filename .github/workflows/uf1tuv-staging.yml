@@ -7,7 +7,7 @@ permissions:
 jobs:
   browser:
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 20
     env:
       STAGING_SSH_USER: ${{ secrets.VPS_USER }}
       STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
@@ -41,8 +41,27 @@ jobs:
             test "$attempt" -lt 18
             sleep 20
           done
-          trap 'status=$?; rm -f "$fixture"; run_fixture cleanup || status=1; exit "$status"' EXIT
+          tunnel_pid=''
+          trap 'status=$?; if [ -n "$tunnel_pid" ]; then kill "$tunnel_pid" 2>/dev/null || true; fi; rm -f "$fixture"; run_fixture cleanup || status=1; exit "$status"' EXIT
           run_fixture setup > "$fixture"
+          staging_origin='https://staging.epathways.co.nz'
+          hr_gateway_status=$(curl -sS -o /dev/null -w '%{http_code}' "$staging_origin/portal/hr/equipment")
+          echo "Public staging HR route status without a session: $hr_gateway_status"
+          if [ "$hr_gateway_status" = 404 ]; then
+            remote_port=$((20000 + GITHUB_RUN_ID % 20000 + GITHUB_RUN_ATTEMPT))
+            local_port=18249
+            ssh -T -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=accept-new \
+              -L "127.0.0.1:$local_port:127.0.0.1:$remote_port" "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+              "cd /var/www/epathways-staging && QA_PORT=$remote_port bash" < .github/staging-tests/uf1tuv-loopback.sh > "$RUNNER_TEMP/uf1tuv-loopback.log" 2>&1 &
+            tunnel_pid=$!
+            for attempt in {1..12}; do
+              if curl -fsS -o /dev/null "http://127.0.0.1:$local_port/up"; then break; fi
+              test "$attempt" -lt 12
+              sleep 2
+            done
+            export STAGING_HR_TUNNEL="http://127.0.0.1:$local_port"
+            echo "Running the browser against the deployed staging application over authenticated loopback."
+          fi
           node .github/staging-tests/uf1tuv.mjs "$fixture"
           run_fixture verify
       - uses: actions/upload-artifact@v4

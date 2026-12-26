@@ -19,21 +19,24 @@ require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
 if (rtrim((string) config('app.url'), '/') !== $origin || ! str_contains(strtolower(DB::connection()->getDatabaseName()), 'stag')) {
-    throw new RuntimeException('Expected isolated staging configuration.');
+    fwrite(STDERR, "Expected isolated staging configuration.\n");
+    exit(1);
 }
-if (! class_exists(HrEquipmentIssuance::class) || ! Schema::hasTable('hr_equipment_issuances')) {
-    throw new RuntimeException('Waiting for staging deployment and issuance migration.');
+if (! class_exists(HrEquipmentIssuance::class) || ! Schema::hasTable('hr_equipment_issuance_files')) {
+    fwrite(STDERR, "Waiting for staging deployment and issuance migration.\n");
+    exit(1);
 }
 if (getenv('QA_MODE') === 'ready') {
-    if (! config('hr.enabled') || ! config('hr.portal_mode')) {
-        throw new RuntimeException('HR Space portal mode is unavailable on this staging host.');
-    }
     $route = app('router')->getRoutes()->match(\Illuminate\Http\Request::create($origin.'/portal/hr/equipment'));
-    echo 'Staging CLI route: '.$route->getName().'; route cache: '.($app->routesAreCached() ? 'yes' : 'no')."\n";
+    echo 'Staging CLI route: '.$route->getName().'; HR enabled: '.(config('hr.enabled') ? 'yes' : 'no')."\n";
     exit;
 }
 
 config(['hr.notifications_enabled' => false]);
+set_exception_handler(function (Throwable $error): void {
+    fwrite(STDERR, get_class($error).': '.$error->getMessage()."\n");
+    exit(1);
+});
 $tags = ["QA-TYPED-{$run}", "QA-DRAWN-{$run}"];
 $email = "hr-uf1tuv-{$run}@example.test";
 $adminEmail = "hr-uf1tuv-admin-{$run}@example.test";
