@@ -19,18 +19,15 @@
     @php($snapshot = $issuance->snapshot)
     <img width="106" alt="Luvep HR" src="data:image/png;base64,{{ base64_encode(file_get_contents(public_path('images/luvep-hr-logo.png'))) }}">
     <h1>Equipment Issuance Acknowledgement</h1>
-    <p>Record EQA-{{ $issuance->id }} · HR Space</p>
+    <p>Employment Pathways Limited · HR Space<br>Record EQA-{{ $issuance->id }}</p>
     <table>
         @foreach ([
             'Employee' => $snapshot['employee'], 'Employee ID' => $snapshot['employee_number'],
             'Department' => $snapshot['department'], 'Position' => $snapshot['position'], 'Issued by' => $snapshot['issuer'],
             'Date issued' => $snapshot['date_issued'], 'Asset tag' => $snapshot['asset_tag'],
             'Equipment' => $snapshot['description'], 'Category' => $snapshot['category'],
-            'Make' => $snapshot['details']['make'] ?? null, 'Model' => $snapshot['details']['model'] ?? null,
             'Serial number' => $snapshot['serial_number'], 'Condition at issue' => $snapshot['condition'],
-            'Accessories' => $snapshot['details']['accessories'] ?? null, 'Notes' => $snapshot['details']['notes'] ?? null,
-            'Expected return' => $snapshot['details']['expected_return'] ?? null,
-        ] as $label => $value)
+        ] + $issuance->details() as $label => $value)
             @if (filled($value))
                 <tr><th>{{ $label }}</th><td>{!! nl2br(e($value)) !!}</td></tr>
             @endif

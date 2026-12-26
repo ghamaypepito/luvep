@@ -7,6 +7,7 @@ use App\Models\HrEquipmentIssuance;
 use App\Models\User;
 use App\Services\Hr\EquipmentService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Smalot\PdfParser\Parser;
 use Tests\TestCase;
 
@@ -26,6 +27,9 @@ class HrEquipmentAcknowledgementTest extends TestCase
         $url = $this->url($record);
         $payload = ['revision' => 1, 'method' => 'typed', 'name' => 'Taylor Avery Example', 'consent' => true];
         $this->actingAs($admin)->postJson($url.'/sign', $payload)->assertForbidden();
+        $this->withSession(['user_view' => ['target_id' => $employee->user_id, 'token' => 'equipment-test']])
+            ->postJson($url.'/sign', $payload, ['X-Luvep-User-View' => 'equipment-test'])->assertForbidden();
+        $this->withSession(['user_view' => null]);
         $other = User::factory()->create(['role' => 'sales']);
         HrEmployee::create(['user_id' => $other->id, 'status' => 'active']);
         $this->actingAs($other)->get($url.'/pdf')->assertForbidden();
@@ -78,6 +82,32 @@ class HrEquipmentAcknowledgementTest extends TestCase
         $this->assertStringContainsString('Drawn signature', $text);
         $this->assertStringContainsString('Replacement charger', $text);
         $this->assertSame('Verified after correction', $asset->fresh()->condition);
+    }
+
+    public function test_draft_files_become_available_only_to_the_employee_after_hr_issues_the_asset(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $employee = HrEmployee::create(['user_id' => User::factory()->create(['role' => 'sales'])->id, 'status' => 'active']);
+        $image = imagecreatetruecolor(20, 20);
+        ob_start();
+        imagepng($image);
+        $contents = ob_get_clean();
+        $attachment = UploadedFile::fake()->createWithContent('condition.png', $contents);
+        $asset = app(EquipmentService::class)->issue($admin, $employee, 'DRAFT-001', 'Monitor', [
+            'category' => 'Monitor', 'condition' => 'New',
+        ], [$attachment], true);
+        $draft = $asset->latestIssuance;
+        $file = $draft->files()->sole();
+        $url = $this->url($draft);
+        $fileUrl = $url.'/files/'.$file->id;
+        $this->assertSame('reserved', $asset->status);
+        $this->assertSame('draft', $draft->status);
+        $this->actingAs($employee->user)->get($fileUrl)->assertForbidden();
+        $this->postJson($url.'/sign', ['revision' => 1, 'method' => 'typed', 'name' => 'Employee QA', 'consent' => true])->assertConflict();
+        $this->actingAs($admin)->postJson($url.'/publish', ['revision' => 1])->assertRedirect();
+        $this->assertSame('issued', $asset->fresh()->status);
+        $this->assertSame('pending', $draft->fresh()->status);
+        $this->assertSame($contents, $this->actingAs($employee->user)->get($fileUrl)->assertOk()->getContent());
     }
 
     private function issue(): array
