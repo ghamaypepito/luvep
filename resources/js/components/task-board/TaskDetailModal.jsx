@@ -1,3 +1,4 @@
+import { selectTaskAttachments, TASK_ATTACHMENT_MAX_MB } from "./attachmentSize";
 import { postTaskComment } from "@/lib/taskComments";
 import { format } from "date-fns";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -136,6 +137,7 @@ export default function TaskDetailModal({ task, onClose }) {
     // chip. Hydrated on open from task.lead + task.additional_lead_ids.
     const [relatedRecords, setRelatedRecords] = useState([]);
     const [newFiles,    setNewFiles]    = useState([]);     // File[]
+    const [attachmentError, setAttachmentError] = useState("");
     const [newPreviews, setNewPreviews] = useState([]);     // matching object URLs (null for non-image)
     const [saving,      setSaving]      = useState(false);
     const [error,       setError]       = useState(null);
@@ -170,6 +172,7 @@ export default function TaskDetailModal({ task, onClose }) {
         setShowOtherDepts(true);
         setNewPreviews((prev) => { prev.forEach((u) => u && URL.revokeObjectURL(u)); return []; });
         setNewFiles([]);
+        setAttachmentError("");
         setSaving(false);
         setError(null);
 
@@ -248,7 +251,8 @@ export default function TaskDetailModal({ task, onClose }) {
     }, [staffOptions, showOtherDepts, department]);
 
     const addFiles = (selected) => {
-        const list = Array.from(selected || []);
+        const { accepted: list, error } = selectTaskAttachments(selected);
+        setAttachmentError(error);
         if (list.length === 0) return;
         const previews = list.map((f) =>
             f.type.startsWith("image/") ? URL.createObjectURL(f) : null
@@ -598,6 +602,7 @@ export default function TaskDetailModal({ task, onClose }) {
                                 >
                                     <input
                                         type="file"
+                                        aria-label="Add attachment"
                                         multiple
                                         onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }}
                                         className="sr-only"
@@ -606,6 +611,8 @@ export default function TaskDetailModal({ task, onClose }) {
                                 </label>
                             )}
                         </div>
+                        <p className="mt-1 text-[11px] text-gray-500">Up to {TASK_ATTACHMENT_MAX_MB} MB per file · max 8 per upload</p>
+                        {attachmentError && <p role="alert" className="mt-1 text-[11px] text-red-600">{attachmentError}</p>}
                     </div>
 
                     {/* ── Tabs — Comments + Activity inline at the bottom
