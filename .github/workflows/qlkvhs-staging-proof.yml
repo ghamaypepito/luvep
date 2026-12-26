@@ -1,0 +1,55 @@
+name: Verify staged Standard agreement and invoice totals
+on:
+  push:
+    branches: [qa/tkt-qlkvhs-staging]
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    env:
+      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Render PDFs using staged services and rolled-back synthetic fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p proof
+          ssh -o StrictHostKeyChecking=accept-new "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+            'cd /var/www/epathways-staging && php' < .github/staging-tests/qlkvhs.php > "$RUNNER_TEMP/qlkvhs.json"
+          python - <<'PY'
+          import json, base64, os
+          from pathlib import Path
+          payload = json.loads((Path(os.environ['RUNNER_TEMP']) / 'qlkvhs.json').read_text())
+          for name, data in payload.items():
+              Path(f'proof/{name}.pdf').write_bytes(base64.b64decode(data))
+          PY
+          for amount in 1095 1495 1695; do
+            formatted="${amount:0:1},${amount:1}.00"
+            pdftotext -layout "proof/invoice-$amount.pdf" - | grep -F "$formatted"
+            pdftoppm -f 1 -l 1 -r 120 -png "proof/invoice-$amount.pdf" "proof/invoice-$amount"
+          done
+          pdftotext -layout proof/agreement.pdf "$RUNNER_TEMP/agreement.txt"
+          python - <<'PY'
+          import os, re
+          from pathlib import Path
+          pages = (Path(os.environ['RUNNER_TEMP']) / 'agreement.txt').read_text().split('\f')
+          text = ' '.join(' '.join(pages).casefold().split())
+          def position(pattern):
+              return re.search(pattern, text).start()
+          assert position(r'terms\s*&\s*conditions') < position(r'house rules') < position(r'exalt welcome packages') < position(r'main tenant\s*\[exalt property\]\s*details')
+          assert 'designated bill coordinator' in text
+          index = next(i for i, page in enumerate(pages, 1) if 'EXALT WELCOME PACKAGES' in page.upper())
+          Path('proof/agreement-page.txt').write_text(str(index))
+          PY
+          page=$(cat proof/agreement-page.txt)
+          pdftoppm -f "$page" -l "$page" -r 115 -png proof/agreement.pdf proof/agreement-packages
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qlkvhs-staging-proof
+          path: proof/
+          retention-days: 14
