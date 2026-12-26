@@ -28,7 +28,14 @@ $hrRoutes = function () {
         Route::get('/equipment', [\App\Http\Controllers\Hr\EquipmentController::class, 'index'])->name('equipment');
         Route::post('/equipment/self', [\App\Http\Controllers\Hr\EquipmentController::class, 'recordOwn'])->name('equipment.self');
         Route::post('/equipment', [\App\Http\Controllers\Hr\EquipmentController::class, 'store'])->name('equipment.store');
+        Route::post('/equipment/register', [\App\Http\Controllers\Hr\EquipmentController::class, 'register'])->name('equipment.register');
+        Route::post('/equipment/{item}/inventory-status', [\App\Http\Controllers\Hr\EquipmentController::class, 'inventoryStatus'])->name('equipment.inventory-status');
         Route::post('/equipment/{item}/return', [\App\Http\Controllers\Hr\EquipmentController::class, 'recordReturn'])->name('equipment.return');
+        Route::post('/equipment/issuances/{issuance}/sign', [\App\Http\Controllers\Hr\EquipmentController::class, 'sign'])->name('equipment.issuances.sign');
+        Route::post('/equipment/issuances/{issuance}/concern', [\App\Http\Controllers\Hr\EquipmentController::class, 'concern'])->name('equipment.issuances.concern');
+        Route::post('/equipment/issuances/{issuance}/reopen', [\App\Http\Controllers\Hr\EquipmentController::class, 'reopen'])->name('equipment.issuances.reopen');
+        Route::post('/equipment/issuances/{issuance}/remind', [\App\Http\Controllers\Hr\EquipmentController::class, 'remind'])->name('equipment.issuances.remind');
+        Route::get('/equipment/issuances/{issuance}/pdf', [\App\Http\Controllers\Hr\EquipmentController::class, 'pdf'])->name('equipment.issuances.pdf');
         Route::get('/requests', [\App\Http\Controllers\Hr\RequestController::class, 'index'])->name('requests');
         Route::get('/requests/{case}', [\App\Http\Controllers\Hr\RequestController::class, 'show'])->name('requests.show');
         Route::post('/requests', [\App\Http\Controllers\Hr\RequestController::class, 'store'])->name('requests.store');
