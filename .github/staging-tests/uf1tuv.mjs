@@ -63,17 +63,17 @@ try {
     await expect(page.getByRole('heading', { name: 'Equipment acknowledgements' })).toBeVisible({ timeout: 15_000 });
 
     const typed = acknowledgement(0);
-    await typed.locator('summary').click();
+    await typed.locator(':scope > summary').click();
     await typed.getByLabel('Full legal name', { exact: true }).fill('Jamie Taylor Morgan QA');
     await typed.getByRole('checkbox', { name: /I have read and accept/ }).check();
     await captureDetails(typed, 'typed-signing');
     await typed.getByRole('button', { name: 'Sign acknowledgement' }).click();
-    await expect(typed.locator('summary')).toContainText('Signed');
-    await typed.locator('summary').click();
+    await expect(typed.locator(':scope > summary')).toContainText('Signed');
+    await typed.locator(':scope > summary').click();
     await download(typed, 'typed', fixture.tags[0], 'Jamie Taylor Morgan QA', 'USB-C charger and carry bag');
 
     const drawn = acknowledgement(1);
-    await drawn.locator('summary').click();
+    await drawn.locator(':scope > summary').click();
     await drawn.getByLabel('Draw my signature').check();
     const canvas = drawn.getByLabel('Draw your signature');
     await canvas.scrollIntoViewIfNeeded();
@@ -88,8 +88,8 @@ try {
     await drawn.getByRole('checkbox', { name: /I have read and accept/ }).check();
     await captureDetails(drawn, 'drawn-signing');
     await drawn.getByRole('button', { name: 'Sign acknowledgement' }).click();
-    await expect(drawn.locator('summary')).toContainText('Signed');
-    await drawn.locator('summary').click();
+    await expect(drawn.locator(':scope > summary')).toContainText('Signed');
+    await drawn.locator(':scope > summary').click();
     await download(drawn, 'drawn', fixture.tags[1], 'Jamie Morgan QA', 'USB receiver');
 
     const adminContext = await browserContext();
