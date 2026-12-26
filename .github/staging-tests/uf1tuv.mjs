@@ -3,7 +3,8 @@ import { readFile } from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
 
 const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'));
-const expectedOrigin = process.env.QA_TARGET === 'runner' ? 'http://127.0.0.1:18419' : 'https://staging.epathways.co.nz';
+const production = process.env.QA_TARGET === 'production';
+const expectedOrigin = production ? 'https://luvep.com' : process.env.QA_TARGET === 'runner' ? 'http://127.0.0.1:18419' : 'https://staging.epathways.co.nz';
 if (fixture.origin !== expectedOrigin) throw new Error('Unexpected test origin');
 const browser = await chromium.launch();
 const browserContext = () => browser.newContext({ viewport: { width: 1320, height: 1120 } });
@@ -94,6 +95,14 @@ try {
     await drawn.locator(':scope > summary').click();
     await download(drawn, 'drawn', fixture.tags[1], 'Jamie Morgan QA', 'USB receiver');
 
+    if (production) {
+        const guest = await browser.newContext();
+        for (const id of [fixture.pdfId, fixture.drawnPdfId]) {
+            const response = await guest.request.get(fixture.origin + path + '/issuances/' + id + '/pdf', { maxRedirects: 0 });
+            if (![302, 401, 403].includes(response.status())) throw new Error('Signed PDF was not access restricted');
+        }
+        await guest.close();
+    } else {
     const adminContext = await browserContext();
     const admin = await adminContext.newPage();
     await login(admin, fixture.adminEmail, fixture.adminPassword);
@@ -106,6 +115,7 @@ try {
     await expect(section.locator('summary').filter({ hasText: fixture.tags[1] })).toContainText('Signed');
     await section.screenshot({ path: 'proof/hr-signed-records.png' });
     await adminContext.close();
+    }
 } finally {
     await browser.close();
 }

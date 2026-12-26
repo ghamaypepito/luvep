@@ -1,0 +1,54 @@
+name: Verify equipment acknowledgements on production
+on:
+  push:
+    branches: [qa/tkt-uf1tuv-production]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  production-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install browser and PDF verification tools
+        run: |
+          npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/hr-browser" @playwright/test@1.59.1
+          "$RUNNER_TEMP/hr-browser/node_modules/.bin/playwright" install --with-deps chromium
+          sudo apt-get install -y poppler-utils
+          ln -s "$RUNNER_TEMP/hr-browser/node_modules" node_modules
+      - name: Wait for the approved production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 51957006321 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify both signatures on the live domain with disposable records
+        env:
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          QA_TARGET: production
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          key="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          run_fixture() {
+            ssh -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" \
+              "cd /var/www/epathways-production && QA_RUN=$key QA_MODE=$1 php" < .github/staging-tests/uf1tuv-production.php
+          }
+          mkdir -p proof
+          trap 'status=$?; rm -f "$fixture"; run_fixture cleanup || status=1; exit "$status"' EXIT
+          run_fixture setup > "$fixture"
+          node .github/staging-tests/uf1tuv.mjs "$fixture"
+          run_fixture verify
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: uf1tuv-live-screenshots
+          path: proof/*.png
+          retention-days: 14
