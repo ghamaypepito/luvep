@@ -34,21 +34,23 @@ class EquipmentService
         return $this->canManage($actor) || in_array($employee->id, $this->scopedEmployees($actor, $kind), true);
     }
 
-    public function issue(User $actor, HrEmployee $employee, string $assetTag, string $description): HrEquipment
+    public function issue(User $actor, HrEmployee $employee, string $assetTag, string $description, array $attributes = []): HrEquipment
     {
         abort_unless($this->canHandle($actor, $employee, 'equipment_issue'), 403);
         $assetTag = strtoupper(trim($assetTag));
         Validator::make(compact('assetTag', 'description'), ['assetTag' => 'required|string|max:80|regex:/^[A-Z0-9][A-Z0-9._-]*$/', 'description' => 'required|string|max:500'])->validate();
 
-        return DB::transaction(function () use ($actor, $employee, $assetTag, $description) {
+        return DB::transaction(function () use ($actor, $employee, $assetTag, $description, $attributes) {
             HrEmployee::whereKey($employee->id)->lockForUpdate()->firstOrFail();
             abort_if($employee->fresh()->status === 'archived', 409);
             // A locking read after insert-or-ignore sees a concurrent winner even under MySQL REPEATABLE READ.
             HrEquipment::query()->insertOrIgnore(['asset_tag' => $assetTag, 'description' => $description, 'hr_employee_id' => $employee->id, 'status' => 'returned', 'created_at' => now(), 'updated_at' => now()]);
             $item = HrEquipment::where('asset_tag', $assetTag)->lockForUpdate()->firstOrFail();
             abort_if($item->source === 'self_reported', 409, 'Staff-added equipment cannot be reassigned as an HR-issued asset.');
-            abort_if($item->status === 'issued', 409, 'This asset is already assigned. Record its return first.');
-            $item->update(['description' => $description, 'hr_employee_id' => $employee->id, 'status' => 'issued', 'issued_at' => now(), 'returned_at' => null, 'condition' => null, 'version' => $item->version + 1]);
+            abort_unless(in_array($item->status, ['available', 'returned'], true), 409, 'Choose equipment that is available for issuance.');
+            $item->update([...$attributes, 'description' => $description, 'hr_employee_id' => $employee->id, 'status' => 'issued',
+                'issued_at' => $attributes['issued_at'] ?? now(), 'returned_at' => null, 'condition' => $attributes['condition'] ?? null, 'version' => $item->version + 1]);
+            app(EquipmentAcknowledgement::class)->create($actor, $employee, $item);
             $this->event($actor, $item, 'issued');
 
             return $item;
@@ -75,7 +77,7 @@ class EquipmentService
 
     public function canReturn(User $actor, HrEquipment $item): bool
     {
-        return $this->canHandle($actor, $item->employee, 'equipment_return')
+        return ($item->employee && $this->canHandle($actor, $item->employee, 'equipment_return'))
             || ($item->source === 'self_reported' && app(HrAccess::class)->employee($actor)?->id === $item->hr_employee_id);
     }
 
@@ -89,11 +91,30 @@ class EquipmentService
             abort_unless($this->canReturn($actor, $item), 403);
             if ($item->status === 'returned') {
                 return $item;
-            }abort_unless($item->version === $version, 409, 'This asset changed. Refresh before recording its return.');
+            }
+            abort_unless(in_array($item->status, ['issued', 'pending_return'], true), 409);
+            abort_unless($item->version === $version, 409, 'This asset changed. Refresh before recording its return.');
+            $issuance = $item->latestIssuance;
+            if ($issuance && in_array($issuance->status, ['pending', 'issue_raised'], true)) {
+                $issuance->update(['status' => 'cancelled']);
+            }
             $item->update(['status' => 'returned', 'returned_at' => now(), 'condition' => $condition, 'version' => $version + 1]);
             $this->event($actor, $item, 'returned');
 
             return $item;
+        });
+    }
+
+    public function setInventoryStatus(User $actor, HrEquipment $item, string $status, int $version): void
+    {
+        abort_unless($this->canManage($actor), 403);
+        DB::transaction(function () use ($actor, $item, $status, $version) {
+            $item = HrEquipment::whereKey($item->id)->lockForUpdate()->firstOrFail();
+            abort_unless($item->source !== 'self_reported' && $item->version === $version, 409);
+            $assigned = in_array($item->status, ['issued', 'pending_return'], true);
+            abort_unless($assigned ? $status === 'pending_return' : in_array($status, ['available', 'maintenance', 'retired'], true), 409);
+            $item->update(['status' => $status, 'version' => $item->version + 1]);
+            app(HrAudit::class)->record($actor, 'equipment.status_changed', $item, ['status' => $status]);
         });
     }
 

@@ -38,6 +38,14 @@ class HrNotificationRecipients
     {
         $employee = $this->employee($event);
         $ids = User::whereIn('role', ['admin', 'super_admin'])->pluck('id');
+        if ($event->type === 'equipment.acknowledgement_requested') {
+            return User::whereKey($employee?->user_id)->get()
+                ->filter(fn ($u) => app(HrAccess::class)->employee($u)?->id === $employee?->id)->values();
+        }
+        if ($event->type === 'equipment.concern_raised') {
+            return User::whereIn('id', $ids)->get()
+                ->filter(fn ($u) => app(EquipmentService::class)->canManage($u))->values();
+        }
         if ($event->subject instanceof \App\Models\HrRequest) {
             $case = $event->subject;
             $ids->push($employee?->user_id);
@@ -78,7 +86,7 @@ class HrNotificationRecipients
         if ($event->subject instanceof \App\Models\HrChecklistTask) {
             return app(HrContext::class)->url('checklists');
         }
-        if ($event->subject instanceof \App\Models\HrEquipment) {
+        if ($event->subject instanceof \App\Models\HrEquipment || $event->subject instanceof \App\Models\HrEquipmentIssuance) {
             return app(HrContext::class)->url('equipment');
         }
         if ($event->subject instanceof \App\Models\HrRequest) {
