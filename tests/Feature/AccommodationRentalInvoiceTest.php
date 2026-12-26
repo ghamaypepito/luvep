@@ -7,6 +7,7 @@ use App\Models\AccommodationRentalInvoice;
 use App\Models\Property;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Accommodation\WelcomePackages;
 use App\Support\WeeklyRentCharge;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -79,6 +80,47 @@ class AccommodationRentalInvoiceTest extends TestCase
         $this->get($path.'/'.$invoice->id.'/pdf')->assertDownload($invoice->reference.'.pdf');
         $this->postJson($endpoint, [...$data, 'submission_key' => (string) Str::uuid()])
             ->assertUnprocessable()->assertJsonValidationErrors('agreement_id');
+    }
+
+    public static function welcomePackageTotals(): array
+    {
+        return [
+            'no packages' => [[], [], 109500],
+            'kitchenware and grocery' => [['kitchenware', 'grocery'], [25000, 15000], 149500],
+            'all packages' => [['kitchenware', 'grocery', 'bedding'], [25000, 15000, 20000], 169500],
+        ];
+    }
+
+    #[DataProvider('welcomePackageTotals')]
+    public function test_move_in_uses_the_signed_package_snapshot_and_itemizes_the_requested_totals(
+        array $selection, array $packageAmounts, int $total,
+    ): void {
+        $tenant = $this->tenant();
+        $costs = ['bond' => '365.00', 'deposit' => '365.00', 'rent_advance' => '365.00'];
+        $agreement = AccommodationAgreement::create([
+            'tenant_id' => $tenant->id, 'property_id' => $tenant->property_id,
+            'agreement_type' => 'standard_flatmate', 'client_name' => 'Sample Client',
+            'property_address' => '10 Sample Road', 'status' => 'signed',
+            'data' => $selection === [] ? ['costs' => $costs] : [
+                'costs' => $costs, 'welcome_packages' => WelcomePackages::snapshot($selection),
+            ],
+        ]);
+        $this->actingAs(User::factory()->create(['role' => 'accommodation']));
+        $path = self::PATH.'/move-in';
+        $lines = $this->get($path.'?tenant='.$tenant->id)->assertOk()->inertiaProps()['agreements'][0]['lines'];
+        $this->assertSame(['Bond', 'Deposit', 'Rent in advance'], array_column(array_slice($lines, 0, 3), 'description'));
+        $this->assertSame([36500, 36500, 36500, ...$packageAmounts], array_column($lines, 'amount_cents'));
+        $this->assertSame($total, array_sum(array_column($lines, 'amount_cents')));
+
+        $endpoint = $path.'/tenants/'.$tenant->id;
+        $data = ['issue_date' => '2026-11-27', 'agreement_id' => $agreement->id, 'lines' => $lines, 'submission_key' => (string) Str::uuid()];
+        $this->postJson($endpoint.'/preview', $data)->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->assertDatabaseCount('accommodation_rental_invoices', 0);
+        $this->post($endpoint, $data)->assertSessionHasNoErrors();
+        $saved = AccommodationRentalInvoice::sole()->details;
+        $this->assertSame(109500, $saved['move_in_subtotal']);
+        $this->assertSame(array_sum($packageAmounts), $saved['package_subtotal']);
+        $this->assertSame($total, $saved['total_cents']);
     }
 
     public function test_overdue_uses_captured_balances_and_preserves_weekend_receipt_and_friday_due_dates(): void
