@@ -1,13 +1,13 @@
 name: Verify TKT-6J4RQF option on staging
 on:
   push:
-    branches: [codex/stage-6j4rqf-options]
+    branches: [qa/tkt-6j4rqf-option-a-refresh]
 permissions:
   contents: read
   actions: read
 jobs:
   verify:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:
       STAGING_SSH_USER: ${{ secrets.VPS_USER }}

@@ -42,6 +42,15 @@ try {
         hash_file('sha256', 'resources/js/components/education/VisaApplicationFlow.jsx'))) {
         throw new RuntimeException('The selected flow component is not deployed.');
     }
+    if ($option === 'A') {
+        $routes = collect($app['router']->getRoutes()->getRoutes())
+            ->map(fn ($route) => $route->uri())
+            ->filter(fn ($uri) => str_ends_with($uri, '/visa-application-process'))
+            ->values()->all();
+        if ($routes !== ['portal/education/visa-application-process']) {
+            throw new RuntimeException('Only the Education staff guide should be deployed.');
+        }
+    }
 
     $password = Str::random(56);
     if ($option !== 'C') {
