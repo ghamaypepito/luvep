@@ -92,7 +92,7 @@ const chooseFiles = async files => {
     assert.deepEqual(posts[0].data.getAll("attachments[]").map(file => file.name), ["second.txt", "first.pdf"]);
     assert.deepEqual(posts[0].data.getAll("cc[]"), ["first-copy@example.test", "second-copy@example.test"]);
     assert.deepEqual(Object.fromEntries([...posts[0].data].filter(([key]) => key !== "attachments[]" && key !== "cc[]")), {
-        "emails[]": "synthetic@example.test", subject: template.email_subject, body: template.email_body,
+        "emails[]": "synthetic@example.test", template_id: String(template.id), subject: template.email_subject, body: template.email_body,
     });
     await act(async () => {
         posts[0].options.onError({ "attachments.1": "The attachment is too large.", "cc.0": "Enter a valid email address." });

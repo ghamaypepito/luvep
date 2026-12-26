@@ -29,7 +29,7 @@ class CreativeRequestTest extends TestCase
 
     private function owner(): User
     {
-        $owner = User::factory()->create(['name' => 'Sharry Creative', 'email' => 'creative-owner@example.test', 'role' => 'admin']);
+        $owner = User::factory()->create(['name' => 'Pyan Creative', 'email' => 'creative-owner@example.test', 'role' => 'admin']);
 
         return $owner;
     }
@@ -43,7 +43,8 @@ class CreativeRequestTest extends TestCase
     {
         $owner = $this->owner();
         $sender = User::factory()->create(['role' => 'sales']);
-        $this->actingAs($sender)->post('/creative-requests', $this->brief())->assertRedirect();
+        $this->actingAs($sender)->post('/creative-requests', $this->brief())->assertRedirect()
+            ->assertSessionHas('success', 'Creative request assigned to '.$owner->name.'.');
         $request = CreativeRequest::firstOrFail();
         $this->assertSame('Start your next chapter. #StudyInNZ', $request->brief['caption']);
         $this->assertSame($owner->id, $request->task->assignee_id);
@@ -171,7 +172,9 @@ class CreativeRequestTest extends TestCase
     {
         $owner = $this->owner();
         $this->actingAs(User::factory()->create(['role' => 'sales']))->post('/creative-requests', $this->brief())->assertRedirect();
-        Notification::assertSentOnDemand(CreativeRequestAssigned::class, fn ($n, $channels, $notifiable) => $notifiable->routes['mail'] === 'creative-alert@example.test' && $n->toMail($notifiable)->actionUrl === CreativeRequest::first()->url());
+        Notification::assertSentOnDemand(CreativeRequestAssigned::class, fn ($n, $channels, $notifiable) => $notifiable->routes['mail'] === 'creative-alert@example.test'
+            && $n->toMail($notifiable)->greeting === 'Hi '.$owner->name.','
+            && $n->toMail($notifiable)->actionUrl === CreativeRequest::first()->url());
     }
 
     public function test_missing_email_configuration_does_not_silently_drop_the_alert(): void

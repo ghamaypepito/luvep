@@ -174,7 +174,8 @@ function EducationReportContent({ range = {}, pipeline = [], summary = {}, summa
             {hasTrustedData && (
                 <Section n="01" title="Education">
                     <DepartmentBreakdown departments={departments} range={range} activeKey={departmentKey} setActive={setActiveDepartment}
-                        contacts={personalReport?.contacts} noteActivity={summary.note_activity} />
+                        contacts={personalReport?.contacts} contactAccumulated={personalReport?.contact_accumulated}
+                        followUpClients={summary.follow_up_clients} followUpAccumulated={summary.follow_up_accumulated} />
                 </Section>
             )}
 
@@ -315,7 +316,7 @@ const EDUCATION_CARD_ORDER = [
 const VISA_OUTCOMES = ["Approved Visa", "Declined Visa"];
 const EDUCATION_CARD_LABELS = { "New Lead": "New Leads", "Endorsed to Immigration": "Endorsed for Visa Process" };
 
-function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActive, contacts, noteActivity }) {
+function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActive, contacts, contactAccumulated, followUpClients, followUpAccumulated }) {
     const keys = Object.keys(DEPT_META).filter((k) => departments[k]);
     const [openStage, setOpenStage] = useState(null);
     const dept = departments[activeKey] || { total: 0, event_count: 0, stages: [] };
@@ -324,13 +325,14 @@ function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActiv
         && !["Contact Attempted", "Contacted", "Contacted for Booking"].includes(stage));
     const isEducation = activeKey === "education";
     const stagesByName = new Map(studentStages.map((stage) => [stage.stage, stage]));
-    const getStage = (stage) => stagesByName.get(stage) || { stage, count: 0, clients: [] };
+    const getStage = (stage) => stagesByName.get(stage) || { stage, count: 0, accumulated: 0, clients: [] };
     const contactStages = Object.fromEntries([["Contact Attempted", "Contact Attempted"], ["Contacted for Booking", "Contacted"]].map(([stage, key]) => {
         const clients = contacts?.[key];
-        return [stage, { stage, leadStatus: true, count: clients?.length, clients }];
+        return [stage, { stage, leadStatus: true, count: clients?.length, accumulated: contactAccumulated?.[key], clients }];
     }));
-    const followUps = noteActivity?.counts?.follow_up?.events;
-    const stages = isEducation ? EDUCATION_CARD_ORDER.map((stage) => contactStages[stage] || getStage(stage)) : studentStages;
+    const followUpStage = { stage: "Followed-up", followUp: true, count: followUpClients?.length, accumulated: followUpAccumulated, clients: followUpClients };
+    const stages = isEducation ? EDUCATION_CARD_ORDER.map((stage) =>
+        stage === followUpStage.stage ? followUpStage : contactStages[stage] || getStage(stage)) : studentStages;
     const additionalStages = isEducation
         ? studentStages.filter(({ stage }) => !EDUCATION_CARD_ORDER.includes(stage) && !VISA_OUTCOMES.includes(stage))
         : [];
@@ -378,9 +380,12 @@ function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActiv
             </div>
 
             <p className="text-[11px] leading-relaxed text-gray-500">
-                {range.all ? "All shows the current register, including records with missing dates or stages." : `Student cards count distinct students who entered each stage during ${fmtDate(range.from)} – ${fmtDate(range.to)}. A student can appear in multiple stages; the tab total counts each student once. Missing dates are excluded.`}
-
+                {range.all ? "Student stage cards show the current register, including records with missing dates or stages." : `Student cards count distinct students who entered each stage during ${fmtDate(range.from)} – ${fmtDate(range.to)}. A student can appear in multiple stages; the tab total counts each student once. Missing dates are excluded.`}
+                {isEducation && " Followed-up counts distinct Education clients with a recorded follow-up in the selected period."}
             </p>
+            {!range.all && range.from && <p className="text-xs text-gray-600">
+                Small figures are accumulated through {range.preset === "today" ? "yesterday" : `the day before ${fmtDate(range.from)}`}. Large figures cover the selected dates.
+            </p>}
 
             {/* Status cards on the left; the client list opens as a panel on the
                 right when a card is clicked (matching the pipeline position). */}
@@ -397,24 +402,25 @@ function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActiv
                                     return <div key={s.stage} className={cardClass}>
                                         <p className="text-[12.5px] font-bold text-gray-900">Visa Outcome (Approved / Declined)</p>
                                         <div className="mt-2 flex flex-wrap gap-2">
-                                            {VISA_OUTCOMES.map((stage) => (
-                                                <button key={stage} type="button" aria-pressed={openStage === stage}
+                                            {VISA_OUTCOMES.map((stage) => {
+                                                const outcome = getStage(stage);
+                                                const name = stage.replace(" Visa", "");
+                                                return <button key={stage} type="button" aria-pressed={openStage === stage}
+                                                    aria-label={`${name}: ${outcome.count}`}
+                                                    aria-description={range.all ? undefined : `Accumulated: ${outcome.accumulated ?? "unavailable"}`}
                                                     onClick={() => setOpenStage(openStage === stage ? null : stage)}
-                                                    className="rounded border border-gray-200 px-2 py-1 text-xs font-semibold">
-                                                    {stage.replace(" Visa", "")}: {getStage(stage).count}
-                                                </button>
-                                            ))}
+                                                    className="min-w-20 rounded border border-gray-200 px-2 py-1 text-xs font-semibold">
+                                                    {!range.all && <AccumulatedCount value={outcome.accumulated} />}
+                                                    <span className="block text-right text-xl font-black tabular-nums">{outcome.count}</span>
+                                                    <span className="block text-left">{name}</span>
+                                                </button>;
+                                            })}
                                         </div>
                                     </div>;
                                 }
-                                if (isEducation && s.stage === "Followed-up" && followUps != null) {
-                                    return <a key={s.stage} className={cardClass} href="#education-note-activity">
-                                        <span className="block text-right text-3xl font-black tabular-nums">{followUps}</span>
-                                        <p className="mt-2 text-[12.5px] font-bold">Followed-up</p>
-                                    </a>;
-                                }
-                                if (isEducation && ((s.stage === "Arrived in NZ" && !stagesByName.has(s.stage)) || s.stage === "Followed-up" || s.count == null)) {
+                                if (isEducation && ((s.stage === "Arrived in NZ" && !stagesByName.has(s.stage)) || s.count == null)) {
                                     return <div key={s.stage} className={cardClass}>
+                                        {!range.all && <AccumulatedCount />}
                                         <span className="block text-right text-3xl text-gray-400">—</span>
                                         <p className="mt-2 text-[12.5px] font-bold">{label}</p>
                                         <p className="text-[11px] text-gray-500">No report data available</p>
@@ -424,12 +430,14 @@ function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActiv
                                 const people = s.leadStatus ? "leads" : "students";
                                 return (
                                     <button key={s.stage} type="button" onClick={() => setOpenStage(selected ? null : s.stage)}
-                                        title={s.leadStatus ? "Click to see your recorded contact changes" : range.all ? `Click to see current ${people} at this stage` : `Click to see ${people} with a recorded entry during these dates`}
+                                        title={s.followUp ? "Click to see clients with recorded follow-ups" : s.leadStatus ? "Click to see your recorded contact changes" : range.all ? `Click to see current ${people} at this stage` : `Click to see ${people} with a recorded entry during these dates`}
                                         aria-pressed={selected}
-                                        aria-label={`${label}: ${s.count} ${s.leadStatus ? "leads with recorded contact changes" : range.all ? `current ${people}` : `${people} with recorded entries`}`}
+                                        aria-description={range.all ? undefined : `Accumulated: ${s.accumulated ?? "unavailable"}`}
+                                        aria-label={`${label}: ${s.count} ${s.followUp ? "clients with recorded follow-ups" : s.leadStatus ? "leads with recorded contact changes" : range.all ? `current ${people}` : `${people} with recorded entries`}`}
                                         className={`text-left rounded-2xl border shadow-sm p-4 bg-white transition-all ${selected ? `ring-2 ${meta.ring} ring-offset-1 border-transparent` : "border-gray-100 hover:border-gray-300 hover:shadow-md"}`}>
+                                        {!range.all && <AccumulatedCount value={s.accumulated} />}
                                         <div className="flex items-center justify-between">
-                                            {range.all && !s.leadStatus && <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${meta.chip}`}>Current</span>}
+                                            {range.all && !s.leadStatus && !s.followUp && <span className={`text-[11px] font-bold rounded-full px-2 py-0.5 ${meta.chip}`}>Current</span>}
                                             <span className="ml-auto text-3xl font-black tabular-nums leading-none text-gray-900">{s.count}</span>
                                         </div>
                                         <p className="text-[12.5px] font-bold mt-2 text-gray-900">{label}</p>
@@ -442,9 +450,11 @@ function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActiv
                         <summary className="cursor-pointer text-xs font-semibold text-gray-600">Other Education stages</summary>
                         <div className="mt-3 flex flex-wrap gap-2">
                             {additionalStages.map(stage => <button key={stage.stage} type="button"
+                                aria-description={range.all ? undefined : `Accumulated: ${stage.accumulated ?? "unavailable"}`}
                                 aria-pressed={openStage === stage.stage} aria-label={`${stage.stage}: ${stage.count} ${range.all ? 'current students' : 'students with recorded entries'}`}
                                 onClick={() => setOpenStage(openStage === stage.stage ? null : stage.stage)}
                                 className="rounded-lg border border-gray-200 px-3 py-2 text-left text-xs text-gray-700 hover:border-gray-400">
+                                {!range.all && <AccumulatedCount value={stage.accumulated} />}
                                 {stage.stage} <strong className="ml-2 tabular-nums">{stage.count}</strong>
                             </button>)}
                         </div>
@@ -461,6 +471,12 @@ function DepartmentBreakdown({ departments = {}, range = {}, activeKey, setActiv
             </div>
         </div>
     );
+}
+
+function AccumulatedCount({ value }) {
+    return <span className="mb-1 block text-right text-xs font-semibold tabular-nums text-gray-600">
+        Accumulated {value ?? "—"}
+    </span>;
 }
 
 function StageCard({ stage, rows = [], onClose, headClass = "bg-blue-700", singleCol = false, fill = false }) {

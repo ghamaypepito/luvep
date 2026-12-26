@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Contracts\SmsProvider;
+use App\Mail\PortalCredentialsMessage;
 use App\Mail\ReviewedCaseInvoiceMail;
 use App\Mail\TemplatedMessage;
 use App\Models\Lead;
@@ -73,6 +74,7 @@ class CommunicationService
     private function dispatch(MessageTemplate $template, Lead $lead, array $extraContext, array $attachments = [], ?string $extraCc = null): array
     {
         $result = ['email' => null, 'sms' => null];
+        $sensitive = $template->key === 'send_portal_credentials';
 
         $channels = $template->channels ?? [];
         if (empty($channels)) {
@@ -104,12 +106,13 @@ class CommunicationService
                 filled($template->design_json),
                 $template->reply_to_email,
                 $template->reply_to_name,
+                $sensitive,
             );
         }
 
         if (in_array('sms', $channels, true) && ! empty($lead->phone)) {
             $body = $this->substitute((string) $template->sms_body, $context, false);
-            $result['sms'] = $this->sendSms($lead, $body, $template->key);
+            $result['sms'] = $this->sendSms($lead, $body, $template->key, $sensitive);
         }
 
         return $result;
@@ -206,10 +209,23 @@ class CommunicationService
     /**
      * Substitute and send a raw subject/body to a lead as part of a bulk
      * campaign, logging the row against that campaign. Optional banner/footer/
-     * from carry the campaign template's branding so bulk emails match the
-     * template exactly. Returns true on a successful queue.
+     * From and Reply-To values come from the campaign template. Returns true
+     * on a successful queue.
      */
-    public function sendCampaignEmail(Lead $lead, string $subject, string $body, int $campaignId, array $extraContext = [], ?string $bannerImage = null, ?string $footerImage = null, ?string $fromEmail = null, ?string $fromName = null): bool
+    public function sendCampaignEmail(
+        Lead $lead,
+        string $subject,
+        string $body,
+        int $campaignId,
+        array $extraContext = [],
+        ?string $bannerImage = null,
+        ?string $footerImage = null,
+        ?string $fromEmail = null,
+        ?string $fromName = null,
+        ?string $replyToEmail = null,
+        ?string $replyToName = null,
+        ?string $branding = null,
+    ): bool
     {
         if (empty($lead->email)) {
             $this->log([
@@ -226,7 +242,12 @@ class CommunicationService
         $sub = $this->substitute($subject, $context, false);
         $bod = $this->substitute($body, $context, true);
 
-        $log = $this->sendEmail($lead, $sub, $bod, null, [], $campaignId, $bannerImage, $footerImage, $fromEmail, $fromName);
+        $log = $this->sendEmail(
+            $lead, $sub, $bod, null, [], $campaignId, $bannerImage, $footerImage, $fromEmail, $fromName,
+            branding: $branding,
+            replyToEmail: $replyToEmail,
+            replyToName: $replyToName,
+        );
 
         return $log->status !== MessageLog::STATUS_FAILED;
     }
@@ -272,7 +293,7 @@ class CommunicationService
      * the caller. Tags the message log with the relevant Compose workflow.
      * $rawHtml=true sends a self-contained builder email (no branded shell).
      */
-    public function sendComposedEmail(string|array $address, ?string $subject, string $body, array $attachments = [], bool $rawHtml = false, ?int $leadId = null, ?string $toExtra = null, ?string $cc = null, ?string $bcc = null, bool $afterCommit = false, ?int $partnerId = null, ?array $accommodation = null, ?int $schoolId = null): MessageLog
+    public function sendComposedEmail(string|array $address, ?string $subject, string $body, array $attachments = [], bool $rawHtml = false, ?int $leadId = null, ?string $toExtra = null, ?string $cc = null, ?string $bcc = null, bool $afterCommit = false, ?int $partnerId = null, ?array $accommodation = null, ?int $schoolId = null, ?MessageTemplate $brandingTemplate = null): MessageLog
     {
         // Primary To address(es) plus any template "To — also send to" extras,
         // lower-cased and deduped. Accepts a single address or a list (a staff
@@ -315,13 +336,14 @@ class CommunicationService
         }
 
         $replyToEmail = $accommodation['reply_to_email'] ?? null;
-        $enqueue = function () use ($recipients, $subject, $body, $attachments, $log, $cc, $bcc, $rawHtml, $fromEmail, $fromName, $replyToEmail): void {
+        $enqueue = function () use ($recipients, $subject, $body, $attachments, $log, $cc, $bcc, $rawHtml, $fromEmail, $fromName, $replyToEmail, $brandingTemplate): void {
             // Cc/Bcc ride along via TemplatedMessage's envelope, same as the
             // templated client path — so a staff notice honours the template's
             // configured Cc/Bcc, not just the resolved role address.
             try {
                 Mail::to($recipients)->queue(
-                    new TemplatedMessage($subject ?? '', $body, $attachments, null, null, $log->id, $fromEmail, $fromName, $cc, $bcc, null, $rawHtml, $replyToEmail)
+                    new TemplatedMessage($subject ?? '', $body, $attachments, $brandingTemplate?->banner_image, $brandingTemplate?->footer_image,
+                        $log->id, $fromEmail, $fromName, $cc, $bcc, $brandingTemplate?->branding, $rawHtml, $replyToEmail)
                 );
             } catch (\Throwable $e) {
                 Log::error('Composed email failed', ['address' => implode(', ', $recipients), 'error' => $e->getMessage()]);
@@ -337,13 +359,15 @@ class CommunicationService
         return $log;
     }
 
-    private function sendEmail(Lead $lead, string $subject, string $body, ?string $key, array $attachments = [], ?int $campaignId = null, ?string $bannerImage = null, ?string $footerImage = null, ?string $fromEmail = null, ?string $fromName = null, ?string $cc = null, ?string $bcc = null, ?string $branding = null, ?string $toExtra = null, bool $raw = false, ?string $replyToEmail = null, ?string $replyToName = null): MessageLog
+    private function sendEmail(Lead $lead, string $subject, string $body, ?string $key, array $attachments = [], ?int $campaignId = null, ?string $bannerImage = null, ?string $footerImage = null, ?string $fromEmail = null, ?string $fromName = null, ?string $cc = null, ?string $bcc = null, ?string $branding = null, ?string $toExtra = null, bool $raw = false, ?string $replyToEmail = null, ?string $replyToName = null, bool $sensitive = false): MessageLog
     {
+        $logSubject = $sensitive ? 'Portal login credentials' : $subject;
+        $logBody = $sensitive ? '[Portal credentials omitted]' : $body;
         if (empty($lead->email)) {
             return $this->log([
                 'template_key' => $key, 'campaign_id' => $campaignId, 'channel' => MessageLog::CHANNEL_EMAIL,
                 'recipient_id' => $lead->id, 'recipient_address' => '',
-                'subject' => $subject, 'body' => $body, 'status' => MessageLog::STATUS_FAILED,
+                'subject' => $logSubject, 'body' => $logBody, 'status' => MessageLog::STATUS_FAILED,
                 'error_message' => 'Lead has no email address.', 'failed_at' => now(),
             ]);
         }
@@ -354,7 +378,7 @@ class CommunicationService
         $log = $this->log([
             'template_key' => $key, 'campaign_id' => $campaignId, 'channel' => MessageLog::CHANNEL_EMAIL,
             'recipient_id' => $lead->id, 'recipient_address' => (string) $lead->email,
-            'subject' => $subject, 'body' => $body, 'status' => MessageLog::STATUS_QUEUED,
+            'subject' => $logSubject, 'body' => $logBody, 'status' => MessageLog::STATUS_QUEUED,
         ]);
 
         // The lead is always the primary recipient; a template's optional "To
@@ -365,19 +389,22 @@ class CommunicationService
             ->map(fn ($e) => strtolower(trim((string) $e)))
             ->filter()->unique()->values()->all();
 
-        $mailable = array_filter($attachments, fn ($attachment) => isset($attachment['pdf_bytes']))
-            ? ReviewedCaseInvoiceMail::class
-            : TemplatedMessage::class;
+        $mailable = match (true) {
+            $sensitive => PortalCredentialsMessage::class,
+            (bool) array_filter($attachments, fn ($attachment) => isset($attachment['pdf_bytes'])) => ReviewedCaseInvoiceMail::class,
+            default => TemplatedMessage::class,
+        };
 
         try {
             Mail::to($recipients)->queue(
                 new $mailable($subject, $body, $attachments, $bannerImage, $footerImage, $log->id, $fromEmail, $fromName, $cc, $bcc, $branding, $raw, $replyToEmail, $replyToName)
             );
         } catch (\Throwable $e) {
-            Log::error('CommunicationService email failed', ['lead_id' => $lead->id, 'error' => $e->getMessage()]);
+            $error = $sensitive ? 'The credentials email could not be queued.' : $e->getMessage();
+            Log::error('CommunicationService email failed', ['lead_id' => $lead->id, 'error' => $error]);
             $log->update([
                 'status' => MessageLog::STATUS_FAILED,
-                'error_message' => $e->getMessage(),
+                'error_message' => $error,
                 'failed_at' => now(),
             ]);
         }
@@ -412,15 +439,16 @@ class CommunicationService
             ->values()->all();
     }
 
-    private function sendSms(Lead $lead, string $body, ?string $key): MessageLog
+    private function sendSms(Lead $lead, string $body, ?string $key, bool $sensitive = false): MessageLog
     {
+        $logBody = $sensitive ? '[Portal credentials omitted]' : $body;
         $to = $this->normalizePhone((string) $lead->phone);
 
         if (! $to) {
             return $this->log([
                 'template_key' => $key, 'channel' => MessageLog::CHANNEL_SMS,
                 'recipient_id' => $lead->id, 'recipient_address' => (string) $lead->phone,
-                'body' => $body, 'status' => MessageLog::STATUS_FAILED,
+                'body' => $logBody, 'status' => MessageLog::STATUS_FAILED,
                 'error_message' => 'Invalid phone number — could not normalize to E.164.', 'failed_at' => now(),
             ]);
         }
@@ -429,10 +457,10 @@ class CommunicationService
 
         return $this->log([
             'template_key' => $key, 'channel' => MessageLog::CHANNEL_SMS,
-            'recipient_id' => $lead->id, 'recipient_address' => $to, 'body' => $body,
+            'recipient_id' => $lead->id, 'recipient_address' => $to, 'body' => $logBody,
             'status' => $res['ok'] ? MessageLog::STATUS_QUEUED : MessageLog::STATUS_FAILED,
             'provider_message_id' => $res['message_id'] ?? null,
-            'error_message' => $res['ok'] ? null : ($res['error'] ?? 'SMS send failed.'),
+            'error_message' => $res['ok'] ? null : ($sensitive ? 'The credentials SMS could not be sent.' : ($res['error'] ?? 'SMS send failed.')),
             'failed_at' => $res['ok'] ? null : now(),
         ]);
     }

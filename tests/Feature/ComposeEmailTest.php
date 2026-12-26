@@ -3,12 +3,14 @@
 namespace Tests\Feature;
 
 use App\Mail\TemplatedMessage;
+use App\Models\EmailBranding;
 use App\Models\Lead;
 use App\Models\MessageLog;
 use App\Models\MessageTemplate;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class ComposeEmailTest extends TestCase
@@ -143,6 +145,68 @@ class ComposeEmailTest extends TestCase
             Mail::assertQueued(TemplatedMessage::class, fn ($mail) => $mail->hasTo($to)
                 && array_column($mail->envelope()->cc, 'address') === ['copy@example.test', 'extra@example.test']);
         }
+    }
+
+    public function test_education_compose_transports_to_only_and_cc_mail_with_template_branding(): void
+    {
+        config(['mail.default' => 'array', 'queue.default' => 'sync']);
+        Storage::fake('public');
+        $disk = Storage::disk('public');
+        $brand = EmailBranding::resolveAssets('education');
+        $disk->put('qa/custom-banner.png', file_get_contents(public_path('images/email/team-header.png')));
+        $disk->put('qa/custom-cta.png', file_get_contents($brand['footerPath']));
+        $mail = Mail::mailer('array')->getSymfonyTransport();
+
+        $this->actingAs(User::factory()->create(['role' => 'education']));
+        $url = '/portal/education/compose/send';
+        $template = MessageTemplate::create([
+            'name' => 'January trip email to schools', 'department' => 'education', 'channels' => ['email'],
+            'email_body' => '<p>January trip</p>', 'branding' => 'education', 'is_active' => true,
+        ]);
+        $custom = MessageTemplate::create([
+            'name' => 'Education update', 'department' => 'education', 'channels' => ['email'],
+            'email_body' => '<p>Updates</p>', 'branding' => 'education', 'is_active' => true,
+            'banner_image' => 'qa/custom-banner.png', 'footer_image' => 'qa/custom-cta.png',
+            'cc' => 'template-copy@example.test',
+        ]);
+
+        foreach ([$template, $custom] as $selected) {
+            foreach ([[], ['copy@example.test']] as $cc) {
+                $subject = $selected->name.($cc ? ' with copy' : ' To only');
+                $payload = [
+                    'emails' => ['recipient@example.test'], 'subject' => $subject,
+                    'template_id' => $selected->id, 'body' => '<p>Edited draft body</p>',
+                ];
+                // Multipart Compose omits the CC field entirely when blank.
+                $this->post($url, $payload + ($cc ? ['cc' => $cc] : []))
+                    ->assertRedirect()->assertSessionHasNoErrors()
+                    ->assertSessionHas('success', 'Email submitted for delivery to 1 recipient.');
+
+                $sent = $mail->messages()->last();
+                $message = $sent->getOriginalMessage();
+                $this->assertSame($subject, $message->getSubject());
+                $this->assertSame(['recipient@example.test'], array_map(fn ($address) => $address->getAddress(), $message->getTo()));
+                $this->assertSame($cc, array_map(fn ($address) => $address->getAddress(), $message->getCc()));
+                $body = $message->getHtmlBody();
+                $this->assertStringContainsString('Edited draft body', $body);
+                $this->assertStringContainsString($selected->is($custom) ? '/storage/qa/custom-banner.png' : $brand['bannerUrl'], $body);
+                $footerPath = $selected->is($custom) ? $disk->path('qa/custom-cta.png') : $brand['footerPath'];
+                $footer = app(\App\Services\EmailFooterComposer::class)->composeUrl($footerPath, 'BOOK NOW',
+                    $brand['callNumber'] ? 'CALL '.$brand['callNumber'] : null);
+                $this->assertNotNull($footer);
+                $this->assertStringContainsString($footer, $body);
+                $this->assertDatabaseHas('message_logs', [
+                    'subject' => $subject, 'status' => MessageLog::STATUS_SENT, 'provider_message_id' => $sent->getMessageId(),
+                ]);
+            }
+        }
+        $this->assertCount(4, $mail->messages());
+
+        $template->update(['is_active' => false]);
+        $this->post($url, [
+            'emails' => ['recipient@example.test'], 'body' => '<p>Stale draft</p>', 'template_id' => $template->id,
+        ])->assertInvalid('template_id');
+        $this->assertCount(4, $mail->messages());
     }
 
     public function test_compose_requires_at_least_one_recipient(): void

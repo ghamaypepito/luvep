@@ -50,6 +50,10 @@ return [
             'description' => 'Allow an individually authorized Immigration manager to correct applicant and dependant names. No case archiving, role changes or other Admin access.',
             'admin_default' => true,
         ],
+        'marketing_portal' => [
+            'label' => 'Marketing portal',
+            'description' => 'Open the Marketing dashboard as an administrator with Social & Marketing access. Publishing permissions are managed separately.',
+        ],
         'social_marketing' => [
             'label' => 'Social & Marketing — Digital team',
             'description' => 'Create social drafts, use Content Planner and access the private Social Drive. Admins can approve social posts. Publishing requires the separate Social Post Publishing permission.',

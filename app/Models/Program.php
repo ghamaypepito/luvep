@@ -199,4 +199,29 @@ class Program extends Model
 
         return $slug;
     }
+
+    /** Lowest structured/legacy tuition amount as a number, else null. */
+    public function verificationFee(): ?float
+    {
+        $rows = is_array($this->tuition_fees) && count($this->tuition_fees) > 0
+            ? $this->tuition_fees
+            : ($this->tuition_fee ? [['amount' => $this->tuition_fee]] : []);
+
+        $amounts = collect($rows)
+            ->map(fn ($r) => (float) ($r['amount'] ?? 0))
+            ->filter(fn ($n) => $n > 0);
+
+        if ($amounts->isNotEmpty()) {
+            return (float) $amounts->min();
+        }
+
+        // Fall back to a bare number embedded in price_text ("$180,000" → 180000).
+        if ($this->price_text && preg_match('/[\d,]+(?:\.\d+)?/', str_replace(' ', '', $this->price_text), $m)) {
+            $n = (float) str_replace(',', '', $m[0]);
+
+            return $n > 0 ? $n : null;
+        }
+
+        return null;
+    }
 }

@@ -2,6 +2,11 @@ name: Deploy to Production
 
 on:
   workflow_dispatch:
+    inputs:
+      use_x64:
+        description: Use the x64 runner pool if the ARM runner cannot reach production
+        type: boolean
+        default: false
   push:
     branches:
       - main
@@ -16,9 +21,23 @@ concurrency:
 jobs:
   deploy:
     if: github.repository == 'ghamaypepito/luvep' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.use_x64 && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}
 
     steps:
+      - name: Check production SSH availability before building
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          install -d -m 700 ~/.ssh
+          # Request just one key type. Never load a deploy key on an unreachable runner.
+          for attempt in 1 2; do
+            if ssh-keyscan -H -T 12 -t ed25519 "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null; then
+              exit 0
+            fi
+          done
+          echo "::error::No production SSH host key received. Check VPS connectivity or dispatch on the other runner pool."
+          exit 1
+
       - name: Checkout code
         uses: actions/checkout@v4
 
@@ -52,15 +71,35 @@ jobs:
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
 
-      - name: Add VPS to known hosts (best-effort)
+      - name: Connect to production over SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
         run: |
-          mkdir -p ~/.ssh
-          ssh-keyscan -T 20 ${{ secrets.VPS_HOST }} >> ~/.ssh/known_hosts 2>/dev/null || true
+          # Authenticate once instead of opening several parallel keyscan connections.
+          # Reuse the verified connection for both rsync and the release commands.
+          cat > ~/.ssh/config <<EOF
+          Host luvep-production
+            HostName $VPS_HOST
+            User $VPS_USER
+            BatchMode yes
+            ConnectTimeout 15
+            ConnectionAttempts 2
+            ServerAliveInterval 15
+            ServerAliveCountMax 4
+            ControlMaster auto
+            ControlPath $RUNNER_TEMP/luvep-ssh
+            ControlPersist 10m
+            StrictHostKeyChecking yes
+          EOF
+          chmod 600 ~/.ssh/config
+          ssh luvep-production 'test -d /var/www/epathways-production'
+          ssh -O check luvep-production
 
       - name: Rsync code to VPS
         run: |
           sync_to_vps() {
-            rsync -rlptvz -e "ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4" --delete --no-owner --no-group \
+            rsync -rlptvz -e ssh --delete --no-owner --no-group \
               --filter='P /public/build/assets/***' \
               --filter='P /.deployment-*.json' \
               --exclude='.git' \
@@ -80,19 +119,22 @@ jobs:
               --exclude='storage/app/google' \
               --exclude='storage/app/inz-forms' \
               --exclude='storage/app/inz-generated' \
-              ./ ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/var/www/epathways-production/
+              ./ luvep-production:/var/www/epathways-production/
           }
           for attempt in 1 2 3; do
             echo "rsync attempt $attempt/3..."
             sync_to_vps && exit 0
-            echo "rsync attempt $attempt failed (SSH/network); retrying in 20s..." && sleep 20
+            if [ "$attempt" -lt 3 ]; then
+              echo "rsync attempt $attempt failed; retrying in 20s..."
+              sleep 20
+            fi
           done
-          echo "rsync failed after 3 attempts — VPS unreachable on port 22" >&2
+          echo "rsync failed after 3 attempts. Check the transfer errors above." >&2
           exit 1
 
       - name: Run post-deploy commands on VPS
         run: |
-          ssh -o StrictHostKeyChecking=accept-new ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} '
+          ssh luvep-production '
             cd /var/www/epathways-production &&
             bash scripts/install-social-workspace.sh &&
             sudo chown -R deploy:www-data storage bootstrap/cache &&
@@ -109,6 +151,10 @@ jobs:
             php artisan queue:restart &&
             printf "%s\n" "{\"repository\":\"ghamaypepito/luvep\",\"commit\":\"${{ github.sha }}\",\"run_id\":\"${{ github.run_id }}\"}" > .deployment-source.json
           '
+
+      - name: Close production SSH connection
+        if: always()
+        run: ssh -O exit luvep-production || true
 
       - name: Verify live website
         run: |

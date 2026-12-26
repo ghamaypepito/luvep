@@ -2,7 +2,7 @@
 
 namespace App\Services\Immigration;
 
-use App\Models\{Assessment, FamilyIntake, Lead, ResidentIntake, VisaType};
+use App\Models\{Assessment, FamilyIntake, Lead, ResidentIntake, StudentIntake, VisaType, VisitorIntake, WorkIntake};
 use Illuminate\Support\Str;
 
 class CaseAssessmentDraft
@@ -12,6 +12,22 @@ class CaseAssessmentDraft
     public static function isPartnerWorker(?VisaType $visa): bool
     {
         return $visa !== null && strcasecmp(trim($visa->name), self::PARTNER_WORKER_VISA) === 0;
+    }
+
+    public static function intakeClass(?VisaType $visa, ?string $visaName): ?string
+    {
+        return match (true) {
+            self::isPartnerWorker($visa),
+            \App\Support\AssessmentFormSchema::isNzPartnerResidence($visa, $visaName) => FamilyIntake::class,
+            default => match (strtolower($visa?->category ?? '')) {
+                'resident' => ResidentIntake::class,
+                'work' => WorkIntake::class,
+                'student' => StudentIntake::class,
+                'visitor' => VisitorIntake::class,
+                'family', 'partnership' => FamilyIntake::class,
+                default => null,
+            },
+        };
     }
 
     /** The caller holds the case row lock and has checked its existing assessment link. */

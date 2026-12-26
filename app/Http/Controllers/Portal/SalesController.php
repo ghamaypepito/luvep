@@ -312,6 +312,8 @@ class SalesController extends Controller
                 'location' => $agent->location,
                 'avatar_url' => $agent->avatar_url,
                 'leads_count' => $leads->count(),
+                'portal_access' => in_array($portalBase, ['/portal/education', '/portal/sales'], true)
+                    ? $agent->affiliateApplication?->portalAccessStatus($agent) : null,
             ],
             'leads' => $leads,
             'statuses' => self::LEAD_STATUSES,
@@ -624,6 +626,7 @@ class SalesController extends Controller
                 'english_100' => 'With English · 100,000',
                 'offshore' => 'Standard · Offshore',
                 'offshore_zero' => 'Standard · Offshore — Zero fees',
+                'offshore_arp' => 'Standard Offshore ARP',
                 'onshore' => 'Onshore Engagement',
                 default => 'Consultancy Agreement',
             };
@@ -655,7 +658,7 @@ class SalesController extends Controller
     {
         $type = $this->variantToFeeType($checklistKey, $variant);
 
-        return in_array($type, ['consultancy_offshore', 'consultancy_offshore_zero', ...\App\Services\ConsultancyReviewService::ENGLISH_NZD_TYPES], true)
+        return in_array($type, ['consultancy_offshore', 'consultancy_offshore_zero', \App\Services\ArpOffshoreDocuments::AGREEMENT, ...\App\Services\ConsultancyReviewService::ENGLISH_NZD_TYPES], true)
             ? 'NZ$'
             : 'Php';
     }
@@ -760,7 +763,7 @@ class SalesController extends Controller
                         // scenario's default fee total.
                         'total_amount' => $this->agreementTotal($review, $d->checklist_key, $d->source_variant),
                         'currency_symbol' => isset($review['currency'])
-                            ? ($review['currency'] === 'nzd' ? 'NZ$' : 'Php')
+                            ? \App\Services\ConsultancyReviewService::currencySymbol($review['currency'])
                             : $this->agreementCurrencySymbol($d->checklist_key, $d->source_variant),
                         // True when this doc's agreement was approved in the
                         // verification queue — the Agreements tab shows "Sent"
@@ -839,7 +842,7 @@ class SalesController extends Controller
                                 'pending_verification' => true,
                                 'verification_status' => $review['status'],
                                 'total_amount' => \App\Services\ConsultancyReviewService::totalAmount($review),
-                                'currency_symbol' => ($review['currency'] ?? 'php') === 'nzd' ? 'NZ$' : 'Php',
+                                'currency_symbol' => \App\Services\ConsultancyReviewService::currencySymbol($review['currency'] ?? null),
                             ];
                         })->values();
 
@@ -1112,6 +1115,8 @@ class SalesController extends Controller
                 'proposals' => $proposals,
                 'agreements' => $agreements,
                 'picker' => $picker,
+                'arpBank' => \App\Services\ArpOffshoreDocuments::BANK,
+                'arpContactReady' => \App\Services\ArpOffshoreDocuments::contact() !== null,
                 // Program catalogue for the Proposal picker in the New modal.
                 'programs' => $programCatalog->map(fn ($p) => [
                     'id' => $p->id,

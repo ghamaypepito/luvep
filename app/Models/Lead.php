@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Attributes\ObservedBy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Str;
 
 #[ObservedBy([LeadObserver::class])]
 class Lead extends Model
@@ -52,7 +53,7 @@ class Lead extends Model
     ];
 
     /** Default stage a newly-converted education student starts on. */
-    public const EDUCATION_STAGE_DEFAULT = 'School Enrolment';
+    public const EDUCATION_STAGE_DEFAULT = 'New Lead';
 
     /**
      * Subset of EDUCATION_STAGES that hand the lead off to the Immigration
@@ -252,7 +253,7 @@ class Lead extends Model
         return $status === 'approved' || $status === null;
     }
 
-    public function pushStageHistory(string $department, ?string $stage, ?string $assignee = null, bool $pathwayIntake = false): void
+    public function pushStageHistory(string $department, ?string $stage, ?string $assignee = null, bool $pathwayIntake = false, bool $selectedAtIntake = false): void
     {
         $history = $this->stage_history ?? [];
         $user = auth()->user();
@@ -264,7 +265,7 @@ class Lead extends Model
             'at' => now()->toIso8601String(),
             'by_id' => $user?->id,
             'by_name' => $user?->name,
-        ] + ($pathwayIntake ? ['pathway_intake' => true] : []);
+        ] + ($pathwayIntake ? ['pathway_intake' => true] : []) + ($selectedAtIntake ? ['selected_at_intake' => true] : []);
 
         $this->stage_history = $history;
     }
@@ -626,6 +627,11 @@ class Lead extends Model
      */
     protected $appends = ['age'];
 
+    public function familyAssessmentUser()
+    {
+        return $this->belongsTo(User::class, 'family_assessment_user_id');
+    }
+
     /** Portal account (User row with role='lead'), if one exists. */
     public function portalUser()
     {
@@ -703,6 +709,11 @@ class Lead extends Model
     }
 
     /** Dependants (children / partner) included in this immigration case. */
+    public function assessment()
+    {
+        return $this->belongsTo(Assessment::class);
+    }
+
     public function dependents()
     {
         return $this->hasMany(CaseDependent::class);
@@ -849,6 +860,19 @@ class Lead extends Model
             if ($lead->isDirty(['original_affiliate_id', 'referred_at'])) {
                 throw \Illuminate\Validation\ValidationException::withMessages([
                     'original_affiliate_id' => 'Original Affiliate Partner attribution cannot be changed.',
+                ]);
+            }
+        });
+
+        static::updating(function (Lead $lead) {
+            if ($lead->family_assessment_user_id && $lead->isDirty('email')
+                && Str::lower(trim((string) $lead->getOriginal('email'))) !== Str::lower(trim((string) $lead->email))) {
+                // A previously approved family link must not revive when an old address is restored.
+                $lead->forceFill([
+                    'family_assessment_user_id' => null,
+                    'portal_invitation_status' => 'revoked',
+                    'portal_invitation_token' => null,
+                    'portal_invitation_expires_at' => null,
                 ]);
             }
         });
@@ -1112,6 +1136,17 @@ class Lead extends Model
             ->latest();
     }
 
+    /** Only the principal applicant's photo may represent the contact in the CRM. */
+    public function crmAvatar()
+    {
+        return $this->faceImage()
+            ->whereNull('dependent_id')
+            ->whereIn('checklist_key', ['face_image', 'face_image_jpg'])
+            ->whereIn('mime', ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'])
+            ->where('file_path', '!=', '')
+            ->orderByDesc('id');
+    }
+
     /**
      * Public URL of the applicant's Face image, or null when none uploaded.
      * Prefers an eager-loaded relation; falls back to a query otherwise.
@@ -1149,6 +1184,11 @@ class Lead extends Model
     public function educationExps(): HasMany
     {
         return $this->hasMany(LeadEducationExp::class);
+    }
+
+    public function educationPathwayProgram(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Program::class, 'education_pathway_program_id');
     }
 
     public function studyPlans(): HasMany

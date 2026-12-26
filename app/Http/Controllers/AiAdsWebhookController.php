@@ -366,7 +366,7 @@ class AiAdsWebhookController extends Controller
             return $this->zernioJson(fn () => $z->listConversations());
         }
 
-        return response()->json(['conversations' => []]);
+        return response()->json(['conversations' => [], 'warning' => 'The social inbox provider is not configured.']);
     }
 
     /** GET /webhook/social/inbox-messages?conversationId=&accountId= */

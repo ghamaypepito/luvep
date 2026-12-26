@@ -4,8 +4,9 @@ namespace App\Http\Controllers\Immigration;
 
 use App\Http\Controllers\Controller;
 use App\Mail\CaseAssessmentInvitation;
-use App\Models\{Assessment, FamilyIntake, Lead, ResidentIntake, StudentIntake, User, VisaType, VisitorIntake, WorkIntake};
+use App\Models\{Assessment, Lead, User, VisaType};
 use App\Services\Immigration\CaseAssessmentDraft;
+use App\Services\Immigration\FamilyAssessmentAccess;
 use App\Support\AssessmentFormSchema;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\{DB, Mail};
@@ -26,6 +27,12 @@ class CaseAssessmentInvitationController extends Controller
             $this->require((bool) filter_var($lead->email, FILTER_VALIDATE_EMAIL), 'Add a valid client email before requesting an assessment.');
             $this->require((bool) $lead->first_name && (bool) $lead->last_name, 'Add the client first and last names before requesting an assessment.');
             $client = $lead->portalUser;
+            if ($lead->family_assessment_user_id) {
+                $account = User::find($lead->family_assessment_user_id);
+                $this->require($account?->lead && app(FamilyAssessmentAccess::class)->sharedCases($account, $account->lead)->contains($lead), 'Review this case’s shared portal access before requesting an assessment.');
+
+                return 'This client can open their assessment from Forms on the shared family login.';
+            }
             if ($status === 'accepted') {
                 $this->require($client && $client->role === User::ROLE_LEAD && $client->is_active, 'The linked client portal account must be active before sending an assessment.');
             }
@@ -36,18 +43,7 @@ class CaseAssessmentInvitationController extends Controller
                 $this->require(! Lead::withTrashed()->where('assessment_id', $assessment->id)->whereKeyNot($lead->id)->exists(), 'This assessment is linked to another case. Review the case link first.');
             } else {
                 $visa = VisaType::where('name', $lead->inz_visa_type)->first();
-                $class = match (true) {
-                    CaseAssessmentDraft::isPartnerWorker($visa) => FamilyIntake::class,
-                    AssessmentFormSchema::isNzPartnerResidence($visa, $lead->inz_visa_type) => FamilyIntake::class,
-                    default => match (strtolower($visa?->category ?? '')) {
-                        'resident' => ResidentIntake::class,
-                        'work' => WorkIntake::class,
-                        'student' => StudentIntake::class,
-                        'visitor' => VisitorIntake::class,
-                        'family', 'partnership' => FamilyIntake::class,
-                        default => null,
-                    },
-                };
+                $class = CaseAssessmentDraft::intakeClass($visa, $lead->inz_visa_type);
                 $this->require($visa !== null && $class !== null, 'Choose a visa type with a supported assessment category before sending the form.');
                 $assessment = app(CaseAssessmentDraft::class)->create($lead, $visa, $class);
             }

@@ -74,6 +74,10 @@ class AdminTaskController extends Controller
             $recentlyDone = (clone $base)->where('completed', true)->where('completed_at', '>=', $now->copy()->subDays(7))->orderByDesc('completed_at')->limit(100)->get()->map($serialize);
 
             return inertia('admin/Tasks', [
+                'workspaceLayout' => $request->user()->isAdmin() && $request->user()->is_active
+                    ? (\Illuminate\Support\Facades\Schema::hasTable('admin_task_workspace')
+                        ? (\Illuminate\Support\Facades\DB::table('admin_task_workspace')->where('key','layout-'.$userId)->value('payload') ?? 'classic')
+                        : null) : null,
                 'portal'        => 'admin',
                 'scope'         => $scope,
                 'all_tasks'     => $allTasks,

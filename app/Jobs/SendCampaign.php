@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\EmailBranding;
 use App\Models\EmailCampaign;
 use App\Models\Lead;
 use App\Services\CommunicationService;
@@ -9,6 +10,7 @@ use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
 
@@ -26,6 +28,11 @@ class SendCampaign implements ShouldQueue
 
     public function __construct(public int $campaignId) {}
 
+    public function middleware(): array
+    {
+        return [(new WithoutOverlapping("bulk-campaign:{$this->campaignId}"))->releaseAfter(30)->expireAfter(660)];
+    }
+
     public function handle(CommunicationService $comms): void
     {
         $campaign = EmailCampaign::find($this->campaignId);
@@ -40,8 +47,7 @@ class SendCampaign implements ShouldQueue
         $skipped = 0;
         $isSms = $campaign->channel === EmailCampaign::CHANNEL_SMS;
 
-        // Carry the source template's branding (banner/footer/sender) so bulk
-        // emails match the template exactly, not the default shell.
+        // Use the campaign template's images and email headers for every recipient.
         $template = $campaign->template;
         $banner = $template?->banner_image;
         $footer = $template?->footer_image;
@@ -49,10 +55,23 @@ class SendCampaign implements ShouldQueue
         $fromName = $template?->from_name;
 
         foreach (array_chunk($campaign->recipient_lead_ids ?? [], 200) as $chunk) {
+            // A retried fan-out must not enqueue recipients it already handed off.
+            if (! $isSms) {
+                $handled = $campaign->logs()->whereIn('recipient_id', $chunk)->get(['recipient_id', 'status'])
+                    ->unique('recipient_id')->keyBy('recipient_id');
+                foreach ($handled as $log) {
+                    match ($log->status) {
+                        'skipped' => $skipped++,
+                        'failed', 'bounced', 'blocked' => $failed++,
+                        default => $sent++,
+                    };
+                }
+                $chunk = array_diff($chunk, $handled->keys()->all());
+            }
             $leads = Lead::whereIn('id', $chunk)
                 ->when($campaign->new_leads_only, fn ($query) => $query->inNewLeads())
                 ->get();
-            if ($campaign->new_leads_only) {
+            if ($campaign->new_leads_only || ! $isSms) {
                 foreach (array_diff($chunk, $leads->modelKeys()) as $leadId) {
                     $campaign->logs()->firstOrCreate(
                         ['recipient_type' => 'lead', 'recipient_id' => $leadId, 'status' => 'skipped'],
@@ -60,7 +79,9 @@ class SendCampaign implements ShouldQueue
                             'channel' => $campaign->channel,
                             'recipient_address' => '',
                             'subject' => $campaign->subject,
-                            'error_message' => 'Lead was no longer in New Leads when the campaign ran.',
+                            'error_message' => $campaign->new_leads_only
+                                ? 'Lead was no longer in New Leads when the campaign ran.'
+                                : 'Lead was unavailable when the campaign ran.',
                             'triggered_by_user_id' => $campaign->created_by,
                         ],
                     );
@@ -70,7 +91,19 @@ class SendCampaign implements ShouldQueue
             foreach ($leads as $lead) {
                 $ok = $isSms
                     ? $comms->sendCampaignSms($lead, $campaign->body, $campaign->id)
-                    : $comms->sendCampaignEmail($lead, $campaign->subject, $campaign->body, $campaign->id, [], $banner, $footer, $fromEmail, $fromName);
+                    : $comms->sendCampaignEmail(
+                        $lead,
+                        $campaign->subject,
+                        $campaign->body,
+                        $campaign->id,
+                        bannerImage: $banner,
+                        footerImage: $footer,
+                        fromEmail: $fromEmail,
+                        fromName: $fromName,
+                        replyToEmail: $template?->reply_to_email,
+                        replyToName: $template?->reply_to_name,
+                        branding: $template?->branding === EmailBranding::NONE ? EmailBranding::NONE : null,
+                    );
                 $ok ? $sent++ : $failed++;
             }
         }

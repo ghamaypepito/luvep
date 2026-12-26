@@ -50,6 +50,26 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        if (\App\Support\UnifiedCrmAccess::enabled() || $this->app->environment('testing')) {
+            \App\Models\User::saved(function ($user) {
+                if ($user->highlevel_sender_email || ! ($user->wasRecentlyCreated || $user->wasChanged(['role', 'is_active', 'deleted_at']))
+                    || ! \App\Services\Ghl\UnifiedCrmConnection::personalOnly()) {
+                    return;
+                }
+                // Staff created without an explicit active flag use the database default.
+                if ($user->is_active === null) {
+                    $user->refresh();
+                }
+                if (\App\Support\UnifiedCrmAccess::staff($user)) {
+                    app(\App\Services\Ghl\UnifiedCrmConnection::class)->assignStaffSender($user);
+                }
+            });
+
+            foreach ([\App\Models\LeadDocument::class, \App\Models\Agreement::class] as $model) {
+                $model::updated(fn ($record) => app(\App\Services\UnifiedCrmLeadActivity::class)->recordSignature($record));
+            }
+        }
+
         // Flip a MessageLog from 'queued' to 'sent' once the email actually
         // reaches the mail server (fires on the queue worker).
         Event::listen(MessageSent::class, \App\Listeners\MarkMessageLogSent::class);
@@ -74,6 +94,7 @@ class AppServiceProvider extends ServiceProvider
         Password::defaults(fn () => Password::min(8)->letters()->mixedCase()->numbers());
 
         Gate::define('administer-accounts', fn (\App\Models\User $user) => $user->isAdmin());
+        Gate::define('manage-affiliates', fn (\App\Models\User $user) => $user->canManageAffiliates());
         RateLimiter::for('affiliate-applications', fn (Request $request) => [
             Limit::perMinute(10)->by('ip:'.$request->ip()),
             Limit::perHour(6)->by('email:'.hash('sha256', mb_strtolower(trim(is_string($request->email) ? $request->email : '')))),

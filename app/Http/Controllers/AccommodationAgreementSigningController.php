@@ -8,11 +8,13 @@ use App\Services\Accommodation\AgreementEmail;
 use App\Services\OnboardingTransitionService;
 use App\Services\PdfGenerator;
 use App\Support\OnboardingPipeline;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\Str;
+use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
  * Public, tokenised e-signing surface for accommodation agreements — mirrors the
@@ -30,7 +32,14 @@ class AccommodationAgreementSigningController extends Controller
 
     public function show(string $token)
     {
-        [$agreement, $assignedIndex] = AccommodationAgreement::resolveSigningCredential($token);
+        try {
+            [$agreement, $assignedIndex] = AccommodationAgreement::resolveSigningCredential($token);
+        } catch (ModelNotFoundException|NotFoundHttpException) {
+            return response()->view('errors.404', ['agreementLinkUnavailable' => true], 404)
+                ->header('Referrer-Policy', 'no-referrer')
+                ->header('Cache-Control', 'no-store');
+        }
+
         if ($assignedIndex !== null && $agreement->status === AccommodationAgreement::STATUS_SIGNED) {
             return redirect()->route('agreement.sign.signed', $token);
         }

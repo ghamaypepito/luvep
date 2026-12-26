@@ -4,6 +4,7 @@ namespace Tests\Feature\Communication;
 
 use App\Jobs\SendCampaign;
 use App\Mail\TemplatedMessage;
+use App\Models\EmailBranding;
 use App\Models\EmailCampaign;
 use App\Models\Lead;
 use App\Models\MessageTemplate;
@@ -284,6 +285,99 @@ class BulkEmailTest extends TestCase
         $this->assertSame('scheduled', EmailCampaign::where('name', 'Future')->first()->status);
     }
 
+    public function test_campaign_emails_keep_each_templates_reply_to_or_use_the_existing_fallback(): void
+    {
+        Mail::fake();
+        config(['services.contact.reply_to' => 'shared@example.com']);
+        $lead = $this->lead();
+        $replyHeaders = [
+            ['Luv, eP', 'holiday@example.com'],
+            ['Education Team', 'education@example.com'],
+            [null, null],
+        ];
+
+        foreach ($replyHeaders as $index => [$name, $address]) {
+            $template = $this->tmpl([
+                'key' => 'reply-to-check-'.$index,
+                'from_email' => 'verified-sender@example.com',
+                'from_name' => 'eP Team',
+                'reply_to_email' => $address,
+                'reply_to_name' => $name,
+            ]);
+            $campaign = EmailCampaign::create([
+                'name' => 'Reply-To check', 'department' => 'sales', 'template_id' => $template->id,
+                'subject' => $template->email_subject, 'body' => $template->email_body,
+                'status' => 'sending', 'total_recipients' => 1, 'recipient_lead_ids' => [$lead->id],
+            ]);
+
+            (new SendCampaign($campaign->id))->handle(app(CommunicationService::class));
+        }
+
+        Mail::assertQueued(TemplatedMessage::class, 3);
+        foreach (Mail::queued(TemplatedMessage::class)->values() as $index => $mail) {
+            [$name, $address] = $replyHeaders[$index];
+            $envelope = $mail->envelope();
+            $this->assertCount(1, $envelope->replyTo);
+            $this->assertSame($address ?? 'shared@example.com', $envelope->replyTo[0]->address);
+            $this->assertSame($name, $envelope->replyTo[0]->name);
+            $this->assertSame('verified-sender@example.com', $envelope->from->address);
+            $this->assertSame('eP Team', $envelope->from->name);
+        }
+    }
+
+    public function test_bulk_email_restart_preserves_already_accepted_recipients_and_reports_queued_separately(): void
+    {
+        Mail::fake();
+        $accepted = $this->lead(['email' => 'accepted@example.test']);
+        $queued = $this->lead(['email' => 'queued@example.test']);
+        $campaign = EmailCampaign::create([
+            'name' => 'Retry test', 'department' => 'sales', 'subject' => 'Hello',
+            'body' => 'Bulk email', 'status' => 'sending',
+            'total_recipients' => 2, 'recipient_lead_ids' => [$accepted->id, $queued->id],
+        ]);
+        $campaign->logs()->create([
+            'channel' => 'email', 'status' => 'sent', 'recipient_type' => 'lead',
+            'recipient_id' => $accepted->id, 'recipient_address' => $accepted->email,
+        ]);
+
+        (new SendCampaign($campaign->id))->handle(app(CommunicationService::class));
+
+        Mail::assertQueued(TemplatedMessage::class, 1);
+        $this->assertSame(2, $campaign->logs()->count());
+        $this->actingAs($this->sales())->get("/portal/sales/bulk-email/{$campaign->id}")
+            ->assertOk()->assertInertia(fn ($page) => $page->where('campaign.accepted', 1)->where('campaign.queued', 1));
+    }
+
+    public function test_bulk_email_reconciles_brevo_events_without_overwriting_sent_mail_from_other_features(): void
+    {
+        config([
+            'services.brevo.sms_key' => 'synthetic-provider-key',
+            'mail.default' => 'smtp',
+            'mail.mailers.smtp' => ['transport' => 'smtp', 'host' => 'smtp-relay.brevo.com', 'port' => 587],
+        ]);
+        \Illuminate\Support\Facades\Http::fake([
+            'api.brevo.com/v3/smtp/statistics/events*' => \Illuminate\Support\Facades\Http::response(['events' => [
+                ['event' => 'delivered', 'messageId' => '<mail-1@example.test>', 'email' => 'client@example.test'],
+                ['event' => 'deferred', 'messageId' => '<mail-1@example.test>', 'email' => 'client@example.test'],
+                ['event' => 'deferred', 'messageId' => 'mail-2@example.test', 'email' => 'client@example.test'],
+                ['event' => 'blocked', 'messageId' => 'mail-3@example.test', 'email' => 'client@example.test'],
+                ['event' => 'delivered', 'messageId' => 'mail-4@example.test', 'email' => 'different@example.test'],
+                ['event' => 'delivered', 'messageId' => 'mail-5@example.test', 'email' => 'client@example.test'],
+            ]]),
+        ]);
+        $campaign = EmailCampaign::create([
+            'name' => 'Delivery check', 'department' => 'sales', 'subject' => 'Hello', 'body' => 'Bulk email',
+        ]);
+        $logs = collect(range(1, 5))->map(fn ($id) => \App\Models\MessageLog::create([
+            'campaign_id' => $id === 5 ? null : $campaign->id,
+            'channel' => 'email', 'status' => 'sent', 'recipient_address' => 'client@example.test',
+            'provider_message_id' => "mail-{$id}@example.test", 'sent_at' => now(),
+        ]));
+
+        $this->artisan('campaigns:sync-email-delivery')->assertSuccessful();
+        $this->assertSame(['delivered', 'deferred', 'blocked', 'sent', 'sent'], $logs->map(fn ($log) => $log->fresh()->status)->all());
+    }
+
     public function test_job_sends_personalised_emails_and_tallies(): void
     {
         Mail::fake();
@@ -292,12 +386,14 @@ class BulkEmailTest extends TestCase
 
         $campaign = EmailCampaign::create([
             'name' => 'Run', 'department' => 'sales', 'subject' => 'Hi {{first_name}}',
+            'template_id' => $this->tmpl(['branding' => EmailBranding::NONE])->id,
             'body' => 'Hello {{first_name}}', 'status' => 'sending',
             'total_recipients' => 2, 'recipient_lead_ids' => [$a->id, $b->id],
         ]);
 
         (new SendCampaign($campaign->id))->handle(app(CommunicationService::class));
 
+        Mail::assertQueued(TemplatedMessage::class, fn (TemplatedMessage $mail) => $mail->branding === EmailBranding::NONE);
         Mail::assertQueued(TemplatedMessage::class, 2);
         $campaign->refresh();
         $this->assertSame('sent', $campaign->status);

@@ -51,7 +51,7 @@ function Input(props) {
 
 const blankUser = () => ({
     name: '', email: '', phone: '', location: '', role: '', password: '', avatar: null,
-    parent_agent_id: '',
+    parent_agent_id: '', highlevel_access: true,
     iaa_licence_number: '', iaa_licence_type: '', iaa_licence_expiry: '', iaa_licence_verified_at: '',
 });
 
@@ -60,7 +60,17 @@ const blankUser = () => ({
 const IMMIGRATION_ROLES = ['immigration', 'immigration_manager', 'immigration_adviser'];
 const dateOnly = (v) => (v ? String(v).slice(0, 10) : '');
 
-function UserModal({ open, onClose, editing, roles, agents = [] }) {
+const HIGHLEVEL_STATUS = {
+    active: 'HighLevel access confirmed',
+    revoked: 'HighLevel access removed',
+    pending: 'Waiting for HighLevel confirmation',
+    needs_connection: 'HighLevel staff connection required',
+    needs_review: 'HighLevel sync needs review',
+    removal_required: 'HighLevel access still active · Only location',
+    deletion_pending: 'HighLevel removal pending · Access not yet verified',
+};
+
+function UserModal({ open, onClose, editing, roles, agents = [], highLevelStaffSync }) {
     const isEdit = !!editing;
     const [preview, setPreview] = useState(null);
     const [showPassword, setShowPassword] = useState(false);
@@ -85,6 +95,7 @@ function UserModal({ open, onClose, editing, roles, agents = [] }) {
             password: '',
             avatar: null,
             parent_agent_id: editing.parent_agent_id ?? '',
+            highlevel_access: Boolean(editing.highlevel_access),
             iaa_licence_number: editing.iaa_licence_number ?? '',
             iaa_licence_type: editing.iaa_licence_type ?? '',
             iaa_licence_expiry: dateOnly(editing.iaa_licence_expiry),
@@ -228,6 +239,20 @@ function UserModal({ open, onClose, editing, roles, agents = [] }) {
                             </p>
                         </div>
 
+                        {highLevelStaffSync && !['agent', 'sub_agent'].includes(data.role) && (
+                            <div className="rounded-xl border border-gray-200 p-3 text-sm">
+                                <label className="flex items-center gap-2 font-medium">
+                                    <input type="checkbox" checked={data.highlevel_access}
+                                        onChange={event => setField('highlevel_access', event.target.checked)} />
+                                    HighLevel access
+                                </label>
+                                <p className="mt-1 text-xs text-gray-600">Create or match this staff member in the Luvep HighLevel sub-account when the account is saved.</p>
+                                {editing?.highlevel_sync_status && <p className="mt-1 text-xs text-gray-700">
+                                    {HIGHLEVEL_STATUS[editing.highlevel_sync_status]}
+                                </p>}
+                            </div>
+                        )}
+
                         {data.role === 'sub_agent' && (
                             <div className="rounded-xl border border-purple-200 bg-purple-50/40 p-3.5 space-y-2">
                                 <Label required>Works under Affiliate Partner</Label>
@@ -364,7 +389,40 @@ function UserModal({ open, onClose, editing, roles, agents = [] }) {
     );
 }
 
-export default function Users({ users = [], deletedUsers = [], agents = [], roles = [], leads = [], students = [], cases = [] }) {
+function HighLevelRemoval({ user, busy, onCancel, onConfirm }) {
+    const ref = React.useRef(null);
+    useEffect(() => {
+        const dialog = ref.current;
+        dialog.showModal();
+        return () => dialog.close();
+    }, []);
+    return (
+        <dialog ref={ref} aria-labelledby="remove-hl-title" aria-describedby="remove-hl-info"
+            onCancel={event => { event.preventDefault(); if (!busy) onCancel(); }}
+            className="m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-white p-6 shadow-2xl backdrop:bg-slate-950/40 backdrop:backdrop-blur-sm">
+            <div className="flex items-center gap-3">
+                <span className="rounded-xl bg-red-50 p-2.5 text-red-700"><AlertTriangle size={21}/></span>
+                <h2 id="remove-hl-title" className="text-lg font-bold text-slate-950">Delete HighLevel account?</h2>
+            </div>
+            <div className="my-4 rounded-xl bg-slate-50 px-4 py-3 text-sm">
+                <strong className="block text-slate-900">{user.name}</strong>
+                <span className="break-all text-slate-600">{user.email}</span>
+            </div>
+            <p id="remove-hl-info" className="text-sm leading-6 text-slate-700">
+                Luvep access is disabled. This is their only HighLevel location. Removing access requires deleting their HighLevel account, which may be permanent.
+            </p>
+            <p className="mt-2 text-sm text-slate-600">If you cancel, they’ll still have HighLevel access.</p>
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+                <button autoFocus disabled={busy} onClick={onCancel} className="rounded-xl px-4 py-2.5 text-sm font-semibold hover:bg-gray-100">Cancel</button>
+                <button disabled={busy} onClick={onConfirm} className="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-60">
+                    {busy ? 'Requesting deletion…' : 'Delete HighLevel account'}
+                </button>
+            </div>
+        </dialog>
+    );
+}
+
+export default function Users({ users = [], deletedUsers = [], agents = [], roles = [], leads = [], students = [], cases = [], highLevelStaffSync = false }) {
     const { props } = usePage();
     const currentUserId = props.auth?.user?.id;
 
@@ -469,16 +527,53 @@ export default function Users({ users = [], deletedUsers = [], agents = [], role
         setActiveDropdown(null);
         router.post('/admin/users/' + user.id + '/restore', { expected: 'archived' }, accountOptions);
     };
+    const [removal, setRemoval] = useState(null);
+    const [submittingRemoval, setSubmittingRemoval] = useState(false);
+    const reviewAccess = (page, id) => {
+        const staff = page.props.users?.find(item => item.id === id);
+        if (staff?.account_state === 'disabled' && staff.highlevel_sync_status === 'removal_required') {
+            setRemoval(staff);
+        }
+    };
+    const verifyAccess = (id, attempt = 0) => {
+        router.post('/admin/users/' + id + '/highlevel-sync', {}, {
+            ...accountOptions,
+            onSuccess: page => {
+                const updated = page.props.users?.find(item => item.id === id);
+                if (updated?.highlevel_sync_status === 'deletion_pending' && attempt < 3) {
+                    scheduleCheck(id, attempt + 1);
+                } else reviewAccess(page, id);
+            },
+        });
+    };
+    const checks = React.useRef(new Map());
+    useEffect(() => () => checks.current.forEach(clearTimeout), []);
+    function scheduleCheck(id, attempt = 0) {
+        clearTimeout(checks.current.get(id));
+        checks.current.set(id, setTimeout(() => verifyAccess(id, attempt), 3000 * 2 ** attempt));
+    }
+    const confirmRemoval = () => {
+        if (!removal || submittingRemoval) return;
+        setSubmittingRemoval(true);
+        router.post('/admin/users/' + removal.id + '/highlevel-delete', {
+            confirm: true, email: removal.email, remoteId: removal.highlevel_user_id,
+        }, {
+            ...accountOptions,
+            onSuccess: () => scheduleCheck(removal.id),
+            onFinish: () => { setSubmittingRemoval(false); setRemoval(null); },
+        });
+    };
     const toggleActive = (user) => {
         setActiveDropdown(null);
         router.post('/admin/users/' + user.id + '/toggle-active', {
             action: user.account_state === 'active' ? 'disable' : 'activate', expected: user.account_state,
-        }, accountOptions);
+        }, { ...accountOptions, onSuccess: page => reviewAccess(page, user.id) });
     };
 
     return (
         <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
             <Head title="User Management" />
+            {props.highLevelAttention && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{props.highLevelAttention}</p>}
             {accountError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{accountError}</p>}
 
             <div className="hidden lg:flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
@@ -597,6 +692,19 @@ export default function Users({ users = [], deletedUsers = [], agents = [], role
                                                 <Mail size={13} className="text-gray-400" />
                                                 {user.email}
                                             </div>
+                                            {highLevelStaffSync && user.highlevel_sync_status && (
+                                                <div className={user.highlevel_sync_status === 'removal_required' ? 'mt-1 text-xs font-semibold text-red-700' : 'mt-1 text-xs text-gray-600'}>
+                                                    {HIGHLEVEL_STATUS[user.highlevel_sync_status]}
+                                                    {user.highlevel_sync_status === 'removal_required' && user.account_state === 'disabled' && (
+                                                        <button className="ml-2 underline" onClick={() => setRemoval(user)}>Review deletion</button>
+                                                    )}
+                                                    {['pending', 'needs_connection', 'needs_review', 'removal_required', 'deletion_pending'].includes(user.highlevel_sync_status) && (
+                                                        <button className="ml-2 underline" onClick={() => verifyAccess(user.id)}>
+                                                            {['removal_required', 'deletion_pending'].includes(user.highlevel_sync_status) ? 'Check access' : 'Retry HighLevel sync'}
+                                                        </button>
+                                                    )}
+                                                </div>
+                                            )}
                                         </td>
                                         <td className="px-6 py-4">
                                             <div className="flex items-center gap-1.5">
@@ -606,7 +714,7 @@ export default function Users({ users = [], deletedUsers = [], agents = [], role
                                                 {showDeleted ? (
                                                     <span className="inline-flex px-2 py-1 rounded-full text-[10px] font-bold border bg-rose-50 text-rose-600 border-rose-200">Deleted</span>
                                                 ) : user.is_active === false ? (
-                                                    <span className="inline-flex px-2 py-1 rounded-full text-[10px] font-bold border bg-amber-50 text-amber-700 border-amber-200">{user.account_state === 'awaiting_signatures' ? 'Awaiting signatures' : 'Inactive'}</span>
+                                                    <span className="inline-flex px-2 py-1 rounded-full text-[10px] font-bold border bg-amber-50 text-amber-700 border-amber-200">{({ awaiting_signatures: "Awaiting signatures", awaiting_portal_approval: "Awaiting portal approval" })[user.account_state] || "Inactive"}</span>
                                                 ) : null}
                                             </div>
                                         </td>
@@ -639,8 +747,8 @@ export default function Users({ users = [], deletedUsers = [], agents = [], role
                                                                 </button>
                                                                 <button
                                                                     onClick={() => toggleActive(user)}
-                                                                    disabled={isSelf || user.account_state === 'awaiting_signatures'}
-                                                                    title={user.account_state === "awaiting_signatures" ? "Both signatures are required for activation" : isSelf ? "You can't deactivate your own account" : undefined}
+                                                                    disabled={isSelf || ["awaiting_signatures", "awaiting_portal_approval"].includes(user.account_state)}
+                                                                    title={["awaiting_signatures", "awaiting_portal_approval"].includes(user.account_state) ? "Complete onboarding and approve access in Portal Invitations" : isSelf ? "You can't deactivate your own account" : undefined}
                                                                     className="flex w-full items-center gap-3 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent"
                                                                 >
                                                                     {user.is_active === false
@@ -728,7 +836,10 @@ export default function Users({ users = [], deletedUsers = [], agents = [], role
 
             </>)}
 
-            <UserModal open={showModal} onClose={closeModal} editing={editing} roles={roles} agents={agents} />
+            <UserModal open={showModal} onClose={closeModal} editing={editing} roles={roles} agents={agents} highLevelStaffSync={highLevelStaffSync} />
+
+            {removal && <HighLevelRemoval user={removal} busy={submittingRemoval}
+                onCancel={() => setRemoval(null)} onConfirm={confirmRemoval} />}
 
             {deleteTarget && (
                 <>
@@ -745,7 +856,7 @@ export default function Users({ users = [], deletedUsers = [], agents = [], role
                                         Move{' '}
                                         <span className="font-semibold text-gray-900">"{deleteTarget.name}"</span> ({deleteTarget.email}) to Deleted?
                                         They will lose access immediately. You can restore this account from the Deleted list.
-                                        {deleteTarget.account_state === 'awaiting_signatures' && ' The current invitation will close. After restore, issue a new agreement for both parties to sign.'}
+                                        {["awaiting_signatures", "awaiting_portal_approval"].includes(deleteTarget.account_state) && ' The current invitation will close. After restore, issue a new agreement for both parties to sign.'}
                                     </p>
                                 </div>
                                 <button onClick={cancelDelete} disabled={isDeleting} className="p-1 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50" aria-label="Close">

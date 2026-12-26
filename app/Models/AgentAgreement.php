@@ -14,6 +14,7 @@ class AgentAgreement extends Model
     protected $fillable = [
         'agent_id',
         'fields',
+        'template_key',
         'version',
         'rendered_html',
         'issued_file_path',

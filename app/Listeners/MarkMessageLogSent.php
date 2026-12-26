@@ -30,7 +30,11 @@ class MarkMessageLogSent
 
             $updated = MessageLog::where('id', $id)
                 ->where('status', MessageLog::STATUS_QUEUED)
-                ->update(['status' => MessageLog::STATUS_SENT, 'sent_at' => now()]);
+                ->update([
+                    'status' => MessageLog::STATUS_SENT,
+                    'sent_at' => now(),
+                    'provider_message_id' => \Illuminate\Support\Str::limit($event->sent->getMessageId(), 255, ''),
+                ]);
             if ($updated && ($log = MessageLog::find($id)) && ! empty($log->compose_details['onboarding'])) {
                 app(OnboardingEmailMilestones::class)->sent($log, app(OnboardingTransitionService::class));
             }

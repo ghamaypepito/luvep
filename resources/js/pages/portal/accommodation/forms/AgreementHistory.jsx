@@ -8,7 +8,7 @@ const labels = {
     client_copy: "Completed PDF to client",
     exalt_copy: "Completed PDF to Exalt",
 };
-const states = { queued: "Queued", sent: "Sent", failed: "Failed" };
+const states = { queued: "Queued", sent: "Accepted by mail server", failed: "Failed", superseded: "Link no longer current" };
 const dateTime = new Intl.DateTimeFormat("en-NZ", {
     dateStyle: "medium", timeStyle: "short", timeZone: "Pacific/Auckland",
 });
@@ -66,7 +66,8 @@ export default function AgreementHistory({ agreement, emails, signers = [], revi
                 <table className="w-full text-left text-sm">
                     <thead><tr><th scope="col">Email</th><th scope="col">Status</th><th scope="col">Updated (NZ time)</th></tr></thead>
                     <tbody className="divide-y">{emails.map((email) => <tr key={email.id}>
-                        <td className="py-2">{labels[email.kind]}</td><td>{states[email.status]}</td>
+                        <td className="py-2">{labels[email.kind]}</td>
+                        <td>{states[email.status]}{email.transportMessageId && <div className="break-all text-xs text-gray-500">Message ID {email.transportMessageId}</div>}</td>
                         <td>{email.at ? format(email.at) : "—"}</td>
                     </tr>)}</tbody>
                 </table>}

@@ -102,9 +102,14 @@ class EducationPersonalReportTest extends TestCase
         $this->statusLog($nova, $other, 'Contact Attempted');
         $this->statusLog($emma, $student, 'Contact Attempted');
         $this->statusLog($emma, $own, 'Contacted for Booking');
+        $this->statusLog($emma, $own, 'Contact Attempted', '2026-11-08 10:59:59');
+        $this->statusLog($emma, $own, 'Contact Attempted', '2026-11-08 10:00:00');
+        $this->statusLog($nova, $other, 'Contacted', '2026-11-08 10:00:00');
         ActivityLog::create(['action' => 'lead.updated', 'properties' => ['subject_type' => 'Lead',
             'subject_id' => $other->id, 'changes' => ['status' => ['old' => 'New Leads', 'new' => 'Contact Attempted']]]]);
-        $contacts = $this->report($emma)['personalReport']['contacts'];
+        $personal = $this->report($emma)['personalReport'];
+        $contacts = $personal['contacts'];
+        $this->assertSame(['Contact Attempted' => 1, 'Contacted' => 0], $personal['contact_accumulated']);
         $this->assertSame([$own->id], array_column($contacts['Contact Attempted'], 'id'));
         $this->assertSame([$own->id], array_column($contacts['Contacted'], 'id'));
         $this->assertSame([$other->id], array_column($this->report($nova)['personalReport']['contacts']['Contact Attempted'], 'id'));

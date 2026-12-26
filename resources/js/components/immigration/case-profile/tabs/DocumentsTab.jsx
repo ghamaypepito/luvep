@@ -112,6 +112,8 @@ export default function DocumentsTab({
     threads = [],
     caseStaff = [],
     vif = null,
+    submittedAssessmentVifs = [],
+    submittedAssessmentNeedsReview = false,
     engagement = {},
 }) {
     // Build 12 phase 6 — document-anchored threads render on their document's
@@ -244,6 +246,7 @@ export default function DocumentsTab({
             category: item.category || (hasCategoryPrefix ? split[0] : categoryFromKey(item.key)) || "Other",
             required: !! item.required,
             hidden:   !! item.hidden,
+            assessmentSubmitted: vif?.checklist_key === item.key && item.status === "Submitted",
             // The latest upload drives status/notes/threads; all files display.
             document: (docsByKey.get(item.key) || []).slice(-1)[0] || null,
             documents: docsByKey.get(item.key) || [],
@@ -370,7 +373,7 @@ export default function DocumentsTab({
         if (s === "Checked") return "adviser";
         if (s === "Submitted" || s === "UnderReview" || s === "StaffShared") return "submitted";
         if (s === "Rejected") return "needs";
-        if (! row.document) return "needs";
+        if (! row.document) return row.assessmentSubmitted ? "submitted" : "needs";
         return "submitted";
     };
     const counts = { needs: 0, submitted: 0, adviser: 0, approved: 0 };
@@ -389,10 +392,21 @@ export default function DocumentsTab({
             .map(([cat, rs]) => [cat, rs.filter((r) => bucketOf(r) === filter)])
             .filter(([, rs]) => rs.length > 0);
 
+    const submittedAssessments = (
+        <>
+            {submittedAssessmentNeedsReview && (
+                <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    An assessment link needs review. Check the applicant and case in Visa Assessment before using that form.
+                </p>
+            )}
+            {submittedAssessmentVifs.map((form) => <VifCard key={`${form.type}:${form.id}`} vif={form} />)}
+        </>
+    );
+
     if (allRows.length === 0) {
         return (
             <div className="space-y-4">
-                {vif && <VifCard vif={vif} />}
+                {submittedAssessments}
                 <div className="text-center py-12 border border-dashed border-gray-200 rounded-xl bg-gray-50/50">
                     <FileText size={32} className="mx-auto text-gray-300" />
                     <p className="mt-3 text-sm font-semibold text-gray-700">
@@ -416,13 +430,9 @@ export default function DocumentsTab({
     const reqApproved = checklistProgress.required_approved ?? 0;
     const pct = reqTotal > 0 ? Math.round((reqApproved / reqTotal) * 100) : 0;
 
-    // The VIF generator lives inline on the "Visa Information Form" checklist
-    // row; only fall back to the standalone card when no such row exists.
-    const hasVifRow = !! vif && allRows.some((r) => r.kind === "checklist" && isVifLabel(r.label));
-
     return (
         <div className="space-y-4">
-            {vif && ! hasVifRow && <VifCard vif={vif} />}
+            {submittedAssessments}
             <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div className="min-w-0">
                     <h2 className="text-lg font-bold text-gray-900">Document checklist</h2>
@@ -597,7 +607,7 @@ export default function DocumentsTab({
                                                 keyThreads={threadsByKey.get(row.key) || []}
                                                 reviewerReplies={row.document ? (reviewerRepliesByDoc.get(row.document.id) || []) : []}
                                                 caseStaff={caseStaff}
-                                                vif={isVifLabel(row.label) ? vif : null}
+                                                vif={vif?.checklist_key === row.key ? vif : null}
                                                 engagementSent={!! engagement.sent}
                                                 engagementSentAt={engagement.sent_at}
                                                 engagementSigned={!! engagement.signed}
@@ -875,6 +885,7 @@ function Row({ row, leadId, docThreads = [], threadsByDoc = new Map(), keyThread
             <td className="px-4 py-3">
                 {vif && (
                     <div className="mb-2">
+                        <p className="mb-1 text-xs text-gray-600"><VifSource vif={vif} /></p>
                         <VifButtons vif={vif} leadId={leadId} checklistKey={row.key} keyThreads={keyThreads} />
                     </div>
                 )}
@@ -984,7 +995,7 @@ function Row({ row, leadId, docThreads = [], threadsByDoc = new Map(), keyThread
                 ) : (
                     <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-gray-500">
                         <span className="w-2 h-2 rounded-full bg-gray-300" />
-                        Not submitted
+                        {row.assessmentSubmitted ? "Submitted via Visa Assessment" : "Not submitted"}
                     </span>
                 )}
             </td>
@@ -2410,7 +2421,7 @@ function VifButtons({ vif, leadId = null, checklistKey = null, keyThreads = [] }
             ]} />
             {open && (
                 <IntakeViewModal
-                    intake={{ visa_type: vif.type, id: vif.id, can_convert: false }}
+                    intake={{ visa_type: vif.type, id: vif.id, data_url: vif.data_url, can_convert: false }}
                     onClose={() => setOpen(false)}
                     notesOverride={canThread ? caseNotes : undefined}
                     onPostNote={postToThread}
@@ -2482,6 +2493,10 @@ const isVifLabel = (label) => /visa information form/i.test(label || "");
 
 // Standalone fallback card — only shown when the checklist has no VIF row to
 // host the generator (e.g. a visa type whose checklist omits it).
+function VifSource({ vif }) {
+    return <>{vif.source_label}{vif.reference && ` · ${vif.reference}`}{vif.submitted_at && ` · Submitted ${formatDate(vif.submitted_at)}`}</>;
+}
+
 function VifCard({ vif }) {
     return (
         <div className="rounded-xl border border-[#009688]/25 bg-[#009688]/5 p-4 flex items-center gap-3 flex-wrap">
@@ -2490,7 +2505,7 @@ function VifCard({ vif }) {
             </div>
             <div className="min-w-0 flex-1">
                 <div className="text-sm font-bold text-gray-900">Visa Information Form (Assessment)</div>
-                <p className="text-[12px] text-gray-500">Official EP VIF, filled from this case's visa assessment.</p>
+                <p className="text-[12px] text-gray-500"><VifSource vif={vif} /></p>
             </div>
             <VifButtons vif={vif} />
         </div>

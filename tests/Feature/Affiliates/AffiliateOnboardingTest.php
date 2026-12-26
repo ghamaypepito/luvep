@@ -4,6 +4,7 @@ namespace Tests\Feature\Affiliates;
 
 use App\Mail\AffiliateAgreementInvitation;
 use App\Mail\AffiliateApplicationMail;
+use App\Mail\AffiliatePortalSetup;
 use App\Models\ActivityLog;
 use App\Models\AffiliateApplication;
 use App\Models\AgentAgreement;
@@ -21,6 +22,74 @@ class AffiliateOnboardingTest extends TestCase
     use RefreshDatabase;
 
     private const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAC0lEQVQImWNgQAYAAA4AAbGa6gYAAAAASUVORK5CYII=';
+
+    public function test_company_type_and_name_survive_draft_resume_and_approval(): void
+    {
+        Mail::fake();
+        $input = ['applicant_type' => 'company', 'email' => 'company@example.test', 'consent' => 1, 'intent' => 'save'];
+        $this->post('/affiliate/apply', $input + ['name' => ''])->assertSessionHasErrors('name');
+        $this->post('/affiliate/apply', $input + ['name' => 'Harbour Education'])->assertRedirect()->assertSessionHasNoErrors();
+        $draft = AffiliateApplication::sole();
+        $this->assertSame('company', $draft->applicant_type);
+        $this->assertSame('Harbour Education', $draft->company);
+        $this->post($this->signed($draft, 'verify'))->assertRedirect();
+        $this->get($this->signed($draft, 'status'))->assertInertia(fn ($page) => $page
+            ->where('draft.name', 'Harbour Education')->where('draft.applicant_type', 'company'));
+        $this->post($this->signed($draft, 'save'), [
+            'intent' => 'submit', 'draft_version' => 0, 'name' => 'Harbour Education Ltd',
+            'phone' => '0210000000', 'location' => 'Auckland',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('Harbour Education Ltd', $draft->fresh()->company);
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->post("/admin/agents/applications/{$draft->id}/approve")->assertRedirect()->assertSessionHasNoErrors();
+        $partner = $draft->fresh()->user;
+        $this->assertSame('Harbour Education Ltd', $partner->name);
+        $this->assertFalse($partner->is_active);
+        $this->get("/admin/agents/{$partner->id}")->assertInertia(fn ($page) => $page
+            ->where('agent.name', 'Harbour Education Ltd')->where('agent.applicant_type', 'company'));
+    }
+
+    public function test_application_list_reuses_partner_lifecycle_and_keeps_archived_records_viewable(): void
+    {
+        Mail::fake();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $application = $this->application();
+        $partner = $this->approve($application, $admin);
+        $partner->update(['is_active' => true]);
+        $application->update(['activated_at' => now()]);
+        $lead = Lead::create(['first_name' => 'Existing', 'last_name' => 'Referral', 'email' => 'referral@example.test', 'agent_id' => $partner->id]);
+        $list = '/admin/agents/applications';
+        $lifecycle = "/admin/agents/{$partner->id}/lifecycle";
+
+        $this->get($list)->assertInertia(fn ($page) => $page
+            ->where('applications.data.0.applicant_type', 'individual')
+            ->where('applications.data.0.account_actions.0', 'disable')
+            ->where('applications.data.0.account_actions.1', 'archive')
+            ->where('applications.data.0.archive_url', null));
+        $this->post("{$list}/{$application->id}/archive")->assertSessionHasErrors('application');
+        $this->from($list)->post($lifecycle, ['action' => 'disable', 'expected' => 'active'])->assertRedirect($list)->assertSessionHasNoErrors();
+        $this->get($list)->assertInertia(fn ($page) => $page->where('applications.data.0.status', 'Disabled'));
+        $this->from($list)->post($lifecycle, ['action' => 'archive', 'expected' => 'disabled'])->assertRedirect($list)->assertSessionHasNoErrors();
+        $this->get($list)->assertInertia(fn ($page) => $page->has('applications.data', 0));
+        $this->get($list.'?archived=1')->assertInertia(fn ($page) => $page->where('applications.data.0.status', 'Archived'));
+        $this->assertSame($partner->id, $lead->fresh()->agent_id);
+        $this->get("{$list}/{$application->id}")->assertOk();
+
+        $this->post('/affiliate/apply', [
+            'name' => 'Unlinked applicant', 'email' => 'unlinked@example.test', 'intent' => 'save', 'consent' => 1,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $draft = AffiliateApplication::where('email', 'unlinked@example.test')->sole();
+        $this->post($this->signed($draft, 'verify'))->assertRedirect();
+        $archiveDraft = "{$list}/{$draft->id}/archive";
+        $this->actingAs(User::factory()->create(['role' => 'education']))->post($archiveDraft)->assertForbidden();
+        $this->actingAs($admin)->from($list)->post($archiveDraft)->assertRedirect($list)->assertSessionHasNoErrors();
+        $this->assertNotNull($draft->fresh()->archived_at);
+        $this->get("{$list}/{$draft->id}")->assertInertia(fn ($page) => $page
+            ->where('application.status', 'Archived')->where('application.approve_url', null));
+        $this->get($this->signed($draft, 'status'))->assertInertia(fn ($page) => $page
+            ->where('application.status', 'Archived')->where('draft', null)->where('verifyUrl', null));
+        $this->post($this->signed($draft, 'save'), ['intent' => 'save', 'draft_version' => 0, 'name' => 'Changed'])->assertSessionHasErrors('application');
+    }
 
     public function test_draft_can_be_saved_resumed_and_submitted_only_by_its_verified_owner(): void
     {
@@ -56,7 +125,78 @@ class AffiliateOnboardingTest extends TestCase
         $this->assertSame('Awaiting review', $draft->fresh()->status());
         $this->actingAs($admin)->post("/admin/agents/applications/{$draft->id}/approve")->assertRedirect();
         $this->assertFalse($draft->fresh()->user->is_active);
+        $this->get('/admin/agents/applications?search=draft%40example.test')->assertInertia(fn ($page) => $page
+            ->where('applications.data.0.email', 'draft@example.test')
+            ->where('applications.data.0.status', 'Awaiting signatures'));
+        $this->get('/admin/agents?account_state=awaiting_signatures')->assertInertia(fn ($page) => $page
+            ->where('agents.0.email', 'draft@example.test')->where('agents.0.account_state', 'awaiting_signatures'));
         $this->assertDatabaseCount('leads', 0);
+    }
+
+    public function test_admin_can_grant_early_access_without_an_agreement_and_later_collect_signatures(): void
+    {
+        Mail::fake();
+        Storage::fake('local');
+        $application = $this->application();
+        $admin = User::factory()->create(['role' => 'admin', 'name' => 'Approving Admin']);
+        $partner = $this->approve($application, $admin);
+        $staff = User::factory()->create(['role' => 'education', 'portal_access' => ['admin'], 'module_permissions' => ['portal_invitation']]);
+        $list = '/admin/portal-invitations/affiliates';
+        $endpoint = "{$list}/{$partner->id}/grant-early-access";
+        $reason = 'Partner onboarding is time-sensitive.';
+
+        $this->post($endpoint, ['reason' => $reason])->assertSessionHasErrors('error');
+        $this->actingAs($staff)->post("/affiliate-partners/{$partner->id}/portal-invitation")->assertRedirect()->assertSessionHasNoErrors();
+        $this->post($endpoint, ['reason' => $reason])->assertForbidden();
+        $this->get($list)->assertForbidden();
+        $this->actingAs($admin)->post($endpoint, ['reason' => '   '])->assertSessionHasErrors('reason');
+        $this->post("{$list}/{$partner->id}/approve")->assertSessionHasErrors('error');
+        $this->get($list)->assertInertia(fn ($page) => $page
+            ->where('invitations.data.0.status', 'Awaiting signatures')
+            ->where('invitations.data.0.approve_url', null)
+            ->where('invitations.data.0.early_access_url', route('admin.portal-invitations.affiliates.grant-early-access', $partner)));
+        Mail::assertNotSent(AffiliatePortalSetup::class);
+
+        $this->post($endpoint, ['reason' => $reason])->assertRedirect()->assertSessionHasNoErrors();
+        $this->post($endpoint, ['reason' => 'Do not overwrite.'])->assertSessionHasErrors('error');
+        Mail::assertSent(AffiliatePortalSetup::class, 1);
+        Mail::assertSent(AffiliatePortalSetup::class, fn ($mail) => $mail->hasTo($application->email));
+        $this->assertTrue($partner->fresh()->is_active);
+        $this->assertNotNull($application->fresh()->activated_at);
+        $this->assertNull($application->fresh()->agreement_id);
+        $this->assertNull($application->fresh()->agreement_signed_at);
+        $this->assertSame('Early access granted', $application->fresh()->status());
+        $log = ActivityLog::where('action', 'affiliate.portal_access.early_granted')->sole();
+        $this->assertSame($admin->id, $log->user_id);
+        $this->assertEquals($application->id, $log->entity_id);
+        $this->assertSame($reason, $log->properties['reason']);
+        $this->assertNotNull($log->created_at);
+        $this->get($list)->assertInertia(fn ($page) => $page
+            ->where('invitations.data.0.approved_by', $admin->name)
+            ->where('invitations.data.0.approved_at', $application->fresh()->activated_at->toIso8601String())
+            ->where('invitations.data.0.early_access_reason', $reason)
+            ->where('invitations.data.0.agreement_pending', true)
+            ->where('invitations.data.0.early_access_url', null));
+
+        $this->post("/admin/agents/{$partner->id}/agreement/generate")->assertRedirect()->assertSessionHasNoErrors();
+        $agreement = AgentAgreement::sole();
+        $this->assertEquals($agreement->id, $application->fresh()->agreement_id);
+        $this->post("/admin/agents/{$partner->id}/agreement/send?agreement={$agreement->id}")->assertRedirect()->assertSessionHasNoErrors();
+        $this->post("/admin/agents/{$partner->id}/agreement/sign?agreement={$agreement->id}", [
+            'signer_name' => 'EP', 'signature_data' => self::PNG,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        Auth::logout();
+        $page = $this->get($this->signed($application, 'status', $agreement))->assertOk()->viewData('page')['props'];
+        $this->assertNotEmpty($page['agreement']['sign_url']);
+        $this->assertArrayNotHasKey('early_access_reason', $page['application']);
+        $this->post($page['agreement']['sign_url'], [
+            'signer_name' => 'Applicant', 'signature_data' => self::PNG,
+            'agreement_id' => $agreement->id, 'terms_accepted' => 1,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertNotNull($application->fresh()->agreement_signed_at);
+        $this->assertSame('Activated', $application->fresh()->status());
+        $this->assertSame($reason, $application->fresh()->portal_access_early_reason);
+        Mail::assertSent(AffiliatePortalSetup::class, 1);
     }
 
     public function test_private_agreement_review_is_inline_and_selected_version_only(): void
@@ -160,13 +300,49 @@ class AffiliateOnboardingTest extends TestCase
         $doSign($first)->assertRedirect();
         $this->assertFalse($user->fresh()->is_active);
         $this->assertNull($app->fresh()->activated_at);
+        $staff = User::factory()->create(['role' => 'education']);
+        $request = "/affiliate-partners/{$user->id}/portal-invitation";
+        $invitation = "/admin/portal-invitations/affiliates/{$user->id}";
+        $this->actingAs($staff)->post($request)->assertRedirect()->assertSessionHasNoErrors();
+        $this->post($request)->assertRedirect();
+        $this->assertSame(1, ActivityLog::where('action', 'affiliate.portal_access.requested')->count());
+        $this->post($invitation.'/approve')->assertForbidden();
+        $this->actingAs($admin)->post($invitation.'/approve')->assertSessionHasErrors('error');
         $doSign($first === 'agent' ? 'company' : 'agent')->assertRedirect();
+        $this->assertFalse($user->fresh()->is_active);
+        $this->assertSame('Awaiting portal approval', $app->fresh()->status());
+        Mail::assertNotSent(AffiliatePortalSetup::class);
+        $this->actingAs($admin)->get('/admin/portal-invitations/affiliates')->assertInertia(fn ($page) => $page
+            ->where('invitations.data.0.status', 'Pending approval')
+            ->where('invitations.data.0.sign_in_url', null));
+        $this->post($invitation.'/approve')->assertRedirect()->assertSessionHasNoErrors();
+        $this->post($invitation.'/approve')->assertSessionHasErrors('error');
+        Mail::assertSent(AffiliatePortalSetup::class, 1);
+        $this->travel(61)->minutes();
+        $this->post($invitation.'/resend')->assertRedirect()->assertSessionHasNoErrors();
+        Mail::assertSent(AffiliatePortalSetup::class, 2);
+        $setup = Mail::sent(AffiliatePortalSetup::class)->last();
+        $this->assertTrue($setup->hasTo($app->email));
+        parse_str(parse_url($setup->setupUrl, PHP_URL_QUERY), $setupQuery);
+        $this->assertSame($app->email, $setupQuery['email']);
+        Auth::logout();
+        $reset = [
+            'email' => $app->email,
+            'token' => basename(parse_url($setup->setupUrl, PHP_URL_PATH)),
+            'password' => 'NewSyntheticPassword34!',
+            'password_confirmation' => 'NewSyntheticPassword34!',
+        ];
+        $this->post('/reset-password', $reset)->assertRedirect('/login');
+        $this->post('/reset-password', $reset)->assertSessionHasErrors('email');
+        $this->post('/login', ['email' => $app->email, 'password' => $reset['password']])->assertRedirect('/portal/agent/dashboard');
+        $this->get('/portal/agent/leads')->assertOk();
         $this->assertTrue($user->fresh()->is_active);
         $this->assertNotNull($app->fresh()->activated_at);
         $this->get($this->signed($app, 'document', $agreement))->assertOk();
         $this->assertSame(1, ActivityLog::where('action', 'affiliate.application.activated')->count());
         $this->actingAs($admin)->post("/admin/agents/{$user->id}/lifecycle", ['action' => 'disable', 'expected' => 'active'])->assertRedirect();
-        $doSign('agent')->assertUnprocessable();
+        Auth::logout();
+        $this->post($this->signed($app, 'sign', $agreement), $payload)->assertUnprocessable();
         $this->assertFalse($user->fresh()->is_active);
         $this->assertSame(1, ActivityLog::where('action', 'affiliate.application.activated')->count());
     }
@@ -456,6 +632,9 @@ class AffiliateOnboardingTest extends TestCase
         Auth::logout();
         $sign = $this->get($newLink)->viewData('page')['props']['agreement']['sign_url'];
         $this->post($sign, $payload + ['agreement_id' => $issued->id])->assertRedirect();
+        $this->assertFalse($partner->fresh()->is_active);
+        $this->actingAs($admin)->post("/affiliate-partners/{$partner->id}/portal-invitation")->assertRedirect()->assertSessionHasNoErrors();
+        $this->post("/admin/portal-invitations/affiliates/{$partner->id}/approve")->assertRedirect()->assertSessionHasNoErrors();
         $this->assertTrue($partner->fresh()->is_active);
         $this->actingAs($admin)->delete($directory, ['expected' => 'awaiting_signatures'])->assertSessionHasErrors('user');
         $this->assertFalse($partner->fresh()->trashed());

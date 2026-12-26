@@ -1,3 +1,6 @@
+import { manilaDate, manilaTime, manilaDeadline } from "./manilaTime";
+import { DEPARTMENT_LABEL, ALL_DEPARTMENTS } from "./departments";
+import { selectTaskAttachments, TASK_ATTACHMENT_MAX_MB } from "./attachmentSize";
 import { postTaskComment } from "@/lib/taskComments";
 import { format } from "date-fns";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -17,16 +20,7 @@ import Avatar from "@/components/ui/Avatar";
 // Save PATCHes /api/tasks/{id}; new attachments POST to /api/tasks/{id}/
 // attachments via the separate attach endpoint.
 
-const DEPARTMENT_LABEL = {
-    sales:         "Sales",
-    education:     "Education",
-    immigration:   "Immigration",
-    accommodation: "Accommodation",
-    finance:       "Finance",
-    admin:         "Admin",
-};
 
-const ALL_DEPARTMENTS = ["sales", "education", "immigration", "accommodation", "finance", "admin"];
 
 const TYPE_OPTIONS = [
     ["call",      "Call"],
@@ -96,7 +90,9 @@ const splitCategory = (saved, options) => {
     return { dropdown: "Other", custom: saved };
 };
 
-export default function TaskDetailModal({ task, onClose }) {
+export default function TaskDetailModal({ task, onClose, useManilaTime = false }) {
+    const originalDate = useManilaTime && task?.due_at ? manilaDate(task.due_at) : isoDate(task?.due_at);
+    const originalTime = useManilaTime && task?.due_at ? manilaTime(task.due_at) : isoTime(task?.due_at);
     const { props: pageProps } = usePage();
     const staffOptions = pageProps?.staffOptions || [];
     const currentUser  = pageProps?.auth?.user || null;
@@ -136,6 +132,7 @@ export default function TaskDetailModal({ task, onClose }) {
     // chip. Hydrated on open from task.lead + task.additional_lead_ids.
     const [relatedRecords, setRelatedRecords] = useState([]);
     const [newFiles,    setNewFiles]    = useState([]);     // File[]
+    const [attachmentError, setAttachmentError] = useState("");
     const [newPreviews, setNewPreviews] = useState([]);     // matching object URLs (null for non-image)
     const [saving,      setSaving]      = useState(false);
     const [error,       setError]       = useState(null);
@@ -159,8 +156,8 @@ export default function TaskDetailModal({ task, onClose }) {
         setStatus(task.status || (task.completed ? "completed" : "not_started"));
         setPriority(task.priority || "normal");
         setType(task.type || "other");
-        setDueDate(isoDate(task.due_at));
-        setDueTime(isoTime(task.due_at));
+        setDueDate(originalDate);
+        setDueTime(originalTime);
         setProgress(Number(task.progress || 0));
         setAssigneeIds(initialAssigneeIds);
         setDepartment(task.department || "");
@@ -170,6 +167,7 @@ export default function TaskDetailModal({ task, onClose }) {
         setShowOtherDepts(true);
         setNewPreviews((prev) => { prev.forEach((u) => u && URL.revokeObjectURL(u)); return []; });
         setNewFiles([]);
+        setAttachmentError("");
         setSaving(false);
         setError(null);
 
@@ -248,7 +246,8 @@ export default function TaskDetailModal({ task, onClose }) {
     }, [staffOptions, showOtherDepts, department]);
 
     const addFiles = (selected) => {
-        const list = Array.from(selected || []);
+        const { accepted: list, error } = selectTaskAttachments(selected);
+        setAttachmentError(error);
         if (list.length === 0) return;
         const previews = list.map((f) =>
             f.type.startsWith("image/") ? URL.createObjectURL(f) : null
@@ -280,8 +279,9 @@ export default function TaskDetailModal({ task, onClose }) {
         setError(null);
 
         const tags = tagsInput.split(",").map((s) => s.trim()).filter(Boolean);
-        const unchangedDeadline = dueDate === isoDate(task.due_at) && dueTime === isoTime(task.due_at);
+        const unchangedDeadline = dueDate === originalDate && dueTime === originalTime;
         const dueAt = !dueDate ? null : unchangedDeadline ? task.due_at
+            : useManilaTime ? manilaDeadline(dueDate, dueTime)
             : new Date(`${dueDate}T${dueTime || "17:00"}:00`).toISOString();
 
         const resolvedCategory = isLinked
@@ -444,7 +444,7 @@ export default function TaskDetailModal({ task, onClose }) {
                             />
                         </PropertyRow>
 
-                        <PropertyRow icon={<Calendar size={13} className="text-gray-400" />} label="Due date">
+                        <PropertyRow icon={<Calendar size={13} className="text-gray-400" />} label={useManilaTime ? "Due date (Manila)" : "Due date"}>
                             <div className="flex items-center gap-3 text-[13px] text-gray-800">
                                 <input
                                     type="date"
@@ -598,6 +598,7 @@ export default function TaskDetailModal({ task, onClose }) {
                                 >
                                     <input
                                         type="file"
+                                        aria-label="Add attachment"
                                         multiple
                                         onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }}
                                         className="sr-only"
@@ -606,6 +607,8 @@ export default function TaskDetailModal({ task, onClose }) {
                                 </label>
                             )}
                         </div>
+                        <p className="mt-1 text-[11px] text-gray-500">Up to {TASK_ATTACHMENT_MAX_MB} MB per file · max 8 per upload</p>
+                        {attachmentError && <p role="alert" className="mt-1 text-[11px] text-red-600">{attachmentError}</p>}
                     </div>
 
                     {/* ── Tabs — Comments + Activity inline at the bottom

@@ -63,14 +63,14 @@ export default function AgentAgreement({ agreement = null, agreements = [], affi
                             ) : (
                                 <div className="flex items-start gap-2 text-[12px] text-gray-500">
                                     <FileText size={14} className="mt-0.5 shrink-0 text-gray-400" />
-                                    <span>Your turn: fill in your bank &amp; contact details below, then sign to complete your partnership with EP.</span>
+                                    <span>{agreement.template_key ? "Review and sign your agreement to complete your partnership with EP." : "Fill in your bank and contact details below, then sign to complete your partnership with EP."}</span>
                                 </div>
                             )}
                         </div>
                     </div>
 
                     {/* Schedule B — the agent fills their own bank + contact details. */}
-                    {agreement.can_edit && <DetailsCard key={agreement.id} agreementId={agreement.id} fields={affiliateFields} values={affiliateValues} />}
+                    {agreement.can_edit && affiliateFields.length > 0 && <DetailsCard key={agreement.id} agreementId={agreement.id} fields={affiliateFields} values={affiliateValues} template={agreement.template_key} />}
                     {!agreement.can_edit && <p className="text-sm text-gray-600">{agreement.legacy ? "This existing agreement is preserved as issued. Ask EP to create a new version for further signing." : "This agreement’s details are locked. Corrections require a new version."}</p>}
                 </>
             ) : (
@@ -106,7 +106,7 @@ export default function AgentAgreement({ agreement = null, agreements = [], affi
                     reviewUrl={agreement.view_url}
                     extraFields={agreement.can_edit ? affiliateFields : []}
                     extraInitial={affiliateValues}
-                    extraTitle="Your bank account & contact details"
+                    extraTitle={agreement.template_key ? "Your contact details" : "Your bank account & contact details"}
                     previewUrl={agreement.preview_url}
                     onClose={() => setSignOpen(false)}
                 />
@@ -125,7 +125,7 @@ export default function AgentAgreement({ agreement = null, agreements = [], affi
 }
 
 // ── Schedule B — bank account & contact details, filled by the agent. ──
-function DetailsCard({ agreementId, fields, values }) {
+function DetailsCard({ agreementId, fields, values, template }) {
     const [form, setForm] = useState(() => {
         const seed = {};
         fields.forEach((f) => { seed[f.key] = values[f.key] ?? ""; });
@@ -149,8 +149,8 @@ function DetailsCard({ agreementId, fields, values }) {
                     <Landmark size={18} />
                 </div>
                 <div>
-                    <h2 className="text-sm font-bold text-gray-900">Your bank &amp; contact details</h2>
-                    <p className="text-[12px] text-gray-500 mt-0.5">Schedule B — where your commission is paid. Saved into your agreement.</p>
+                    <h2 className="text-sm font-bold text-gray-900">{template ? "Your contact details" : "Your bank & contact details"}</h2>
+                    <p className="text-[12px] text-gray-500 mt-0.5">{template ? "Saved into your agreement." : "Schedule B — where your commission is paid. Saved into your agreement."}</p>
                 </div>
             </div>
 

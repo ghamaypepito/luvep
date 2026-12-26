@@ -91,8 +91,14 @@ class AgentAgreementService
      *
      * @return array<int, array{key:string,label:string,placeholder:string,type?:string}>
      */
-    public static function affiliateFields(): array
+    public static function affiliateFields(?string $template = null): array
     {
+        if ($template !== null) {
+            return $template === 'affiliate-india' ? [
+                ['key' => 'affiliate_email', 'label' => 'Email', 'placeholder' => 'you@example.com'],
+            ] : [];
+        }
+
         return [
             ['key' => 'bank_name', 'label' => 'Bank name', 'placeholder' => 'Your bank'],
             ['key' => 'account_holder', 'label' => 'Account holder name', 'placeholder' => 'As registered with the bank'],
@@ -105,9 +111,9 @@ class AgentAgreementService
     }
 
     /** Flat list of every editable field key (for validation). */
-    public static function fieldKeys(): array
+    public static function fieldKeys(?string $template = null): array
     {
-        return collect(self::fieldGroups())
+        return collect($template === null ? self::fieldGroups() : AffiliateAgreementTemplates::fields($template))
             ->flatMap(fn ($g) => collect($g['fields'])->flatMap(function ($f) {
                 // A "pair" field carries two sub-keys (percentage | amount).
                 if (($f['type'] ?? null) === 'pair') {
@@ -116,6 +122,20 @@ class AgentAgreementService
 
                 return [$f['key']];
             }))
+            ->all();
+    }
+
+    private static function fieldLimit(?string $template, string $key): int
+    {
+        return $template === AffiliateAgreementTemplates::CORPORATE && $key === 'commission_and_payment'
+            ? AffiliateAgreementTemplates::CORPORATE_COMMISSION_LIMIT
+            : 500;
+    }
+
+    public static function fieldRules(?string $template): array
+    {
+        return collect(self::fieldKeys($template))
+            ->mapWithKeys(fn ($key) => [$key => ['nullable', 'string', 'max:'.self::fieldLimit($template, $key)]])
             ->all();
     }
 
@@ -164,12 +184,14 @@ class AgentAgreementService
     }
 
     /** Merge caller-supplied field values onto defaults, keeping only known keys. */
-    private function normaliseFields(User $agent, array $fields): array
+    private function normaliseFields(User $agent, array $fields, ?string $template): array
     {
-        $out = $this->defaultFields($agent);
-        foreach (self::fieldKeys() as $key) {
-            if (array_key_exists($key, $fields) && is_string($fields[$key])) {
-                $out[$key] = mb_substr(trim($fields[$key]), 0, 500);
+        $out = $template === null ? $this->defaultFields($agent) : AffiliateAgreementTemplates::defaults($template, $agent);
+        foreach (self::fieldKeys($template) as $key) {
+            if (isset($fields[$key]) && is_string($fields[$key])) {
+                $out[$key] = mb_substr(trim($fields[$key]), 0, self::fieldLimit($template, $key));
+            } elseif ($template === AffiliateAgreementTemplates::CORPORATE && array_key_exists($key, $fields) && $fields[$key] === null) {
+                $out[$key] = '';
             }
         }
 
@@ -204,7 +226,7 @@ class AgentAgreementService
         abort_unless($agreement->rendered_html !== null, 422, 'Generate a new version before editing or signing this legacy agreement.');
         $html = $agreement->rendered_html;
         if ($agreement->canEditDetails()) {
-            foreach (self::affiliateFields() as $field) {
+            foreach (self::affiliateFields($agreement->template_key) as $field) {
                 $key = $field['key'];
                 if (isset($override[$key]) && is_string($override[$key])) {
                     $html = $this->replaceSlot($html, 'field:'.$key, e(mb_substr(trim($override[$key]), 0, 500)));
@@ -236,7 +258,7 @@ class AgentAgreementService
     private function applyDetails(AgentAgreement $agreement, array $partial): void
     {
         $fields = $agreement->fields ?? [];
-        foreach (self::affiliateFields() as $field) {
+        foreach (self::affiliateFields($agreement->template_key) as $field) {
             $key = $field['key'];
             if (! array_key_exists($key, $partial)) {
                 continue;
@@ -288,35 +310,52 @@ class AgentAgreementService
     }
 
     /** Render the agreement as HTML for the live preview (no dompdf). */
-    public function renderHtml(User $agent, array $fields): string
+    public function renderHtml(User $agent, array $fields, ?string $template = null): string
     {
-        $payload = $this->payload($agent, $this->normaliseFields($agent, $fields));
-        $payload['preview'] = true;
+        return $this->renderAgreement($agent, $this->normaliseFields($agent, $fields, $template), $template, true);
+    }
 
-        return view('agreements.agent-referral', $payload)->render();
+    public function renderPdfPreview(User $agent, array $fields, ?string $template): string
+    {
+        $html = $this->renderAgreement($agent, $this->normaliseFields($agent, $fields, $template), $template);
+
+        return Pdf::loadHTML($html)->setPaper('a4')->output();
+    }
+
+    private function renderAgreement(User $agent, array $fields, ?string $template, bool $preview = false): string
+    {
+        if ($template === null) {
+            return view('agreements.agent-referral', $this->payload($agent, $fields) + ['preview' => $preview])->render();
+        }
+
+        $guides = collect(AffiliateAgreementTemplates::fields($template))->pluck('fields')->collapse()->pluck('label', 'key');
+
+        return view('agreements.affiliate-agreement', compact('fields', 'template', 'preview', 'guides'))->render();
     }
 
     /** Save a new version; the partner account lock allocates versions across concurrent requests. */
-    public function generate(User $agent, array $fields, bool $draft = false, ?int $draftId = null, ?string $expiresOn = null): AgentAgreement
+    public function generate(User $agent, array $fields, bool $draft = false, ?int $draftId = null, ?string $expiresOn = null, ?string $template = null): AgentAgreement
     {
-        return DB::transaction(function () use ($agent, $fields, $draft, $draftId, $expiresOn) {
+        return DB::transaction(function () use ($agent, $fields, $draft, $draftId, $expiresOn, $template) {
             User::whereKey($agent->id)->lockForUpdate()->firstOrFail();
-            $normalised = $this->normaliseFields($agent, $fields);
-            $html = view('agreements.agent-referral', $this->payload($agent, $normalised))->render();
             $version = (int) AgentAgreement::where('agent_id', $agent->id)->max('version') + 1;
             $agreement = $draftId
                 ? AgentAgreement::where('agent_id', $agent->id)->where('is_draft', true)->lockForUpdate()->findOrFail($draftId)
                 : new AgentAgreement(['agent_id' => $agent->id, 'version' => $version]);
+            $template ??= $agreement->template_key;
+            $normalised = $this->normaliseFields($agent, $fields, $template);
+            $html = $this->renderAgreement($agent, $normalised, $template);
             if ($draftId && ! $draft && AgentAgreement::where('agent_id', $agent->id)->where('version', '>', $agreement->version)->exists()) {
                 $agreement->version = $version;
             }
             $agreement->fill([
                 'fields' => $normalised,
+                'template_key' => $template,
                 'rendered_html' => $html,
                 'is_draft' => $draft,
                 'expires_on' => $expiresOn,
                 'generated_at' => $draft ? null : now(),
-                'original_name' => 'Affiliate-Partner-Agreement-'.Str::slug($agent->name ?: 'Partner').'-v'.$agreement->version.'.pdf',
+                'original_name' => str_replace(' ', '-', AffiliateAgreementTemplates::OPTIONS[$template] ?? 'Affiliate Partner Agreement').'-'.Str::slug($agent->name ?: 'Partner').'-v'.$agreement->version.'.pdf',
                 'mime' => 'application/pdf',
                 'generated_by' => Auth::id(),
             ]);
@@ -375,7 +414,7 @@ class AgentAgreementService
             $locked->rendered_html = $this->replaceSlot($locked->rendered_html, 'signature:'.$side, $signatureHtml);
             $locked->rendered_html = $this->replaceSlot($locked->rendered_html, 'date:'.$side, e(now()->format('j M Y')));
             $this->writeDocument($locked);
-            $onboarding->activateWhenSigned($partner, $locked, $application);
+            $onboarding->recordCompletedSignatures($locked, $application);
             ActivityLog::record('affiliate.agreement.'.$side.'_signed', ['properties' => ['agreement_id' => $locked->id, 'version' => $locked->version]]);
 
             return $locked;

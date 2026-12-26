@@ -3,15 +3,20 @@
 namespace App\Http\Controllers;
 
 use App\Mail\LeadPortalInvitation;
+use App\Models\ActivityLog;
 use App\Models\Lead;
 use App\Models\User;
+use App\Services\Immigration\FamilyAssessmentAccess;
+use App\Services\PortalPassphrase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Two-step Lead Portal access gate:
@@ -31,7 +36,7 @@ class LeadPortalInvitationController extends Controller
     public function adminIndex()
     {
         $invitations = Lead::whereIn('portal_invitation_status', ['pending', 'sent', 'accepted', 'revoked'])
-            ->with(['portalUser:id,lead_id,email,last_login_at'])
+            ->with(['portalUser:id,lead_id,email,last_login_at,role,is_active'])
             ->orderByRaw("FIELD(portal_invitation_status, 'pending', 'sent', 'accepted', 'revoked')")
             ->orderByDesc('portal_invitation_requested_at')
             ->get()
@@ -48,6 +53,8 @@ class LeadPortalInvitationController extends Controller
                 'accepted_at' => $l->portal_invitation_accepted_at,
                 'expires_at' => $l->portal_invitation_expires_at,
                 'has_account' => (bool) $l->portalUser,
+                'shared_assessment_access' => $l->family_assessment_user_id !== null,
+                'has_active_account' => $l->portalUser?->role === User::ROLE_LEAD && (bool) $l->portalUser?->is_active,
                 // Which pipeline the person belongs to, for the page tabs. A
                 // converted immigration case takes priority over a student
                 // conversion; otherwise it's still a plain lead.
@@ -56,7 +63,22 @@ class LeadPortalInvitationController extends Controller
 
         return inertia('admin/PortalInvitations', [
             'invitations' => $invitations,
+            'canReviewFamilyAccess' => Gate::allows('administer-accounts'),
         ]);
+    }
+
+    public function loginDetails(int $id)
+    {
+        $lead = Lead::findOrFail($id);
+        abort_if($lead->family_assessment_user_id, 404);
+        $account = $lead->portalUser()->whereIn('role', [User::ROLE_LEAD, User::ROLE_REVOKED_LEAD])->firstOrFail();
+
+        return response()->json([
+            'name' => $account->name,
+            'email' => $account->email,
+            'login_url' => route('login'),
+            'active' => $account->role === User::ROLE_LEAD && $account->is_active,
+        ])->header('Cache-Control', 'private, no-store');
     }
 
     // ── Sales: request portal access for a lead ─────────────────────────────
@@ -162,19 +184,25 @@ class LeadPortalInvitationController extends Controller
         }
 
         DB::transaction(function () use ($lead) {
+            $lead = Lead::with('portalUser')->whereKey($lead->id)->lockForUpdate()->firstOrFail();
             // Soft-disable the User by clearing password & changing role so
             // they can't re-authenticate, but keep history intact.
             if ($lead->portalUser) {
+                Lead::where('family_assessment_user_id', $lead->portalUser->id)->update([
+                    'family_assessment_user_id' => null,
+                    'portal_invitation_status' => 'revoked',
+                ]);
                 $lead->portalUser->update([
                     'password' => Hash::make(Str::random(64)),
                     'role' => User::ROLE_REVOKED_LEAD,
                 ]);
             }
-            $lead->update([
+            $lead->forceFill([
+                'family_assessment_user_id' => null,
                 'portal_invitation_status' => 'revoked',
                 'portal_invitation_token' => null,
                 'portal_invitation_expires_at' => null,
-            ]);
+            ])->save();
         });
 
         return back()->with('success', 'Portal access revoked.');
@@ -251,55 +279,120 @@ class LeadPortalInvitationController extends Controller
     // credentials to the lead via WhatsApp / phone. The plain password is
     // returned ONCE via flash — never recoverable after that.
 
-    public function generateCredentials(Request $request, $id)
+    public function reviewFamilyCases(int $id, FamilyAssessmentAccess $access)
     {
-        $lead = Lead::with('portalUser')->findOrFail($id);
+        $lead = Lead::immigrationCase()->with('portalUser')->findOrFail($id);
+        abort_unless(! $lead->family_assessment_user_id
+            && in_array($lead->portal_invitation_status, ['pending', 'revoked', 'accepted'], true), 422, 'This case is not eligible for family access review.');
+        abort_unless(filter_var($access->email($lead->email), FILTER_VALIDATE_EMAIL), 422, 'Add a valid case email before reviewing family access.');
 
-        // No valid email → no login can exist (email is the username) and there's
-        // nowhere to send the credentials, so block it outright.
-        if (! filter_var($lead->email, FILTER_VALIDATE_EMAIL)) {
-            return back()->withErrors(['error' => 'This lead has no valid email on file — credentials can’t be generated or emailed. Add an email first.']);
+        if ($lead->portal_invitation_status === 'accepted') {
+            $account = $lead->portalUser;
+            abort_unless($account?->role === User::ROLE_LEAD && $account->is_active
+                && $access->email($account->email) === $access->email($lead->email), 422,
+                'The case email must match the active portal login. Verify the login before approving family access.');
         }
 
-        $existing = $lead->portalUser;
-        // A previously-revoked account is stored as role 'revoked_lead'. Generate
-        // should reactivate it in place (new password + re-enable login) rather
-        // than fail — so revoke → request again → generate works end to end.
-        $isRevoked = $existing && $existing->role === User::ROLE_REVOKED_LEAD;
+        return response()->json($access->review($lead));
+    }
 
-        if ($existing && ! $isRevoked) {
-            return back()->withErrors(['error' => 'This lead already has an active account. Use Reset password instead.']);
-        }
-        // Prevent collision with a *different* account using the same email. When
-        // reactivating the lead's own revoked account this is skipped, since that
-        // row legitimately owns the address.
-        if (! $existing && User::where('email', $lead->email)->exists()) {
-            return back()->withErrors(['error' => "A user with email {$lead->email} already exists in the system. It isn’t linked to this lead, so it must be removed or reassigned first."]);
-        }
+    public function grantFamilyCases(Request $request, int $id, FamilyAssessmentAccess $access)
+    {
+        $ids = $this->familyCaseIds($request);
+        $reviewed = $request->validate(['reviewed_email' => ['sometimes', 'email']])['reviewed_email'] ?? null;
+        DB::transaction(function () use ($id, $ids, $access, $reviewed) {
+            $lead = Lead::whereKey($id)->lockForUpdate()->firstOrFail();
+            $this->validateReviewedEmail($reviewed, $access->email($lead->email));
+            $account = $lead->portalUser()->lockForUpdate()->firstOrFail();
+            $access->grant($account, $lead, $ids, Auth::id());
+        }, 3);
 
-        // Generated login password = first name + last 4 digits of the
-        // reference (e.g. "Maria1234"). Easy to relay; the credentials email
-        // still asks the client to change it after first login.
-        $plainPassword = $this->credentialPassword($lead);
+        return back()->with('success', 'The selected family assessments are available on the shared login.');
+    }
+
+    private function familyCaseIds(Request $request): array
+    {
+        return $request->validate([
+            'family_case_ids' => ['sometimes', 'array', 'max:30'],
+            'family_case_ids.*' => ['integer', 'distinct'],
+        ])['family_case_ids'] ?? [];
+    }
+
+    private function validateReviewedEmail(?string $reviewedEmail, string $email): void
+    {
+        if ($reviewedEmail !== null && $reviewedEmail !== $email) {
+            throw ValidationException::withMessages(['error' => 'The case email changed after review. Reopen family access and check the current email.']);
+        }
+    }
+
+    private function checkCaseEmailAvailability(Lead $lead, FamilyAssessmentAccess $access, ?int $formerCaseId): void
+    {
+        $collision = $access->emailCollision($lead, lock: true);
+        if ($formerCaseId !== null) {
+            if (! $collision || (int) $collision->lead_id !== $formerCaseId) {
+                throw ValidationException::withMessages(['error' => 'The email owner changed. Reopen family access and review the current account.']);
+            }
+            $access->releaseRevokedEmail($collision, $lead, $formerCaseId);
+            $collision = $access->emailCollision($lead, lock: true);
+        }
+        if ($collision) {
+            throw ValidationException::withMessages(['error' => $collision->role === User::ROLE_REVOKED_LEAD
+                ? 'A revoked login still holds this email. Review the former account before releasing the address.'
+                : 'An active or unrelated account already uses this email. Verify the account before granting access.']);
+        }
+    }
+
+    public function generateCredentials(Request $request, $id, FamilyAssessmentAccess $access, PortalPassphrase $passphrases)
+    {
+        $ids = $this->familyCaseIds($request);
+        $review = $request->validate([
+            'reviewed_email' => ['required_with:release_revoked_case_id', 'email'],
+            'release_revoked_case_id' => ['sometimes', 'integer', 'min:1'],
+        ]);
+        if ($ids || isset($review['release_revoked_case_id'])) {
+            Gate::authorize('administer-accounts');
+        }
 
         try {
-            DB::transaction(function () use ($lead, $plainPassword, $existing) {
+            [$lead, $plainPassword, $loginEmail] = DB::transaction(function () use ($id, $ids, $review, $access, $passphrases) {
+                $lead = Lead::whereKey($id)->lockForUpdate()->firstOrFail();
+                abort_if(isset($review['release_revoked_case_id']) && ! $lead->is_immigration_case, 422);
+                if ($lead->family_assessment_user_id) {
+                    throw ValidationException::withMessages(['error' => 'This case already uses a shared family login.']);
+                }
+                $email = $lead->is_immigration_case ? $access->email($lead->email) : (string) $lead->email;
+                if (! filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    throw ValidationException::withMessages(['error' => 'Add a valid case email before generating credentials.']);
+                }
+                $this->validateReviewedEmail($review['reviewed_email'] ?? null, $email);
+                $existing = $lead->portalUser()->lockForUpdate()->first();
+                if ($existing && $existing->role !== User::ROLE_REVOKED_LEAD) {
+                    throw ValidationException::withMessages(['error' => 'This lead already has an active account. Use Reset password instead.']);
+                }
+
+                if ($lead->is_immigration_case) {
+                    if (! in_array($lead->portal_invitation_status, ['pending', 'revoked'], true)) {
+                        throw ValidationException::withMessages(['error' => 'Request portal access for this case before generating credentials.']);
+                    }
+                    $this->checkCaseEmailAvailability($lead, $access, $review['release_revoked_case_id'] ?? null);
+                } elseif (! $existing && User::where('email', $email)->exists()) {
+                    throw ValidationException::withMessages(['error' => 'This email belongs to another portal account. Verify the existing account before granting access.']);
+                }
+
+                $plainPassword = $passphrases->generate();
+                $attributes = [
+                    'name' => trim("{$lead->first_name} {$lead->last_name}") ?: 'Lead',
+                    'password' => $plainPassword,
+                    'role' => User::ROLE_LEAD,
+                ];
                 if ($existing) {
-                    // Reactivate the revoked account in place — keeps history and
-                    // any linked records tied to the same User id.
-                    $existing->update([
-                        'name' => trim("{$lead->first_name} {$lead->last_name}") ?: 'Lead',
-                        'password' => $plainPassword, // cast as hashed on save
-                        'role' => User::ROLE_LEAD,
-                    ]);
+                    if ($lead->is_immigration_case) {
+                        $access->removeDatabaseSessions($existing);
+                        $attributes += ['email' => $email, 'remember_token' => null, 'is_active' => true];
+                    }
+                    $existing->forceFill($attributes)->save();
                 } else {
-                    User::create([
-                        'name' => trim("{$lead->first_name} {$lead->last_name}") ?: 'Lead',
-                        'email' => $lead->email,
-                        'password' => $plainPassword, // cast as hashed on save
-                        'role' => User::ROLE_LEAD,
-                        'lead_id' => $lead->id,
-                    ]);
+                    $existing = User::create($attributes + ['email' => $email, 'lead_id' => $lead->id]);
                 }
 
                 $lead->update([
@@ -310,11 +403,16 @@ class LeadPortalInvitationController extends Controller
                     'portal_invitation_expires_at' => null,
                     'portal_invitation_accepted_at' => now(),
                 ]);
-            });
-        } catch (\Throwable $e) {
-            Log::error('Lead portal generateCredentials failed', ['lead_id' => $id, 'error' => $e->getMessage()]);
+                $access->grant($existing->refresh(), $lead, $ids, Auth::id());
 
-            return back()->withErrors(['error' => 'Could not generate credentials. Please try again.']);
+                return [$lead, $plainPassword, $existing->email];
+            }, 3);
+        } catch (ValidationException|\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            throw $e;
+        } catch (\Throwable $e) {
+            Log::error('Lead portal generateCredentials failed', ['lead_id' => $id, 'exception' => $e::class]);
+
+            throw ValidationException::withMessages(['error' => 'Could not generate credentials. Please try again.']);
         }
 
         // Email the client their login details using the team-editable
@@ -329,7 +427,7 @@ class LeadPortalInvitationController extends Controller
             $result = app(\App\Services\CommunicationService::class)->sendTemplated(
                 'send_portal_credentials',
                 $lead,
-                ['portal_username' => $lead->email, 'password' => $plainPassword],
+                ['portal_username' => $loginEmail, 'password' => $plainPassword],
                 'immigration',
             );
             $log = $result['email'] ?? null;
@@ -341,142 +439,87 @@ class LeadPortalInvitationController extends Controller
                 $emailState = 'sent';
             }
         } catch (\Throwable $e) {
-            Log::warning('Lead portal credentials email failed', ['lead_id' => $lead->id, 'error' => $e->getMessage()]);
+            Log::warning('Lead portal credentials email failed', ['lead_id' => $lead->id, 'exception' => $e::class]);
         }
 
         $emailSent = $emailState === 'sent';
         $notice = match ($emailState) {
-            'sent' => "Login details emailed to {$lead->email}. Copy the password below too — it won't be shown again.",
-            'no_template' => "Account created for {$lead->email}. The credentials email template (send_portal_credentials) isn't set up here, so copy the password below and send it manually.",
+            'sent' => "Login details emailed to {$loginEmail}. Copy the password below too — it won't be shown again.",
+            'no_template' => "Account created for {$loginEmail}. The credentials email template (send_portal_credentials) isn't set up here, so copy the password below and send it manually.",
             default => "Account created for {$lead->email}, but the email could not be sent. Copy the password below and send it to the client manually.",
         };
 
-        return back()->with([
-            'success' => $notice,
-            'generated_credentials' => [
-                'email' => $lead->email,
-                'password' => $plainPassword,
-                'lead_id' => $lead->lead_id,
-                'name' => trim("{$lead->first_name} {$lead->last_name}"),
-                'email_sent' => $emailSent,
-            ],
-        ]);
+        return $this->credentialResponse($lead, $loginEmail, $plainPassword, $notice, $emailSent);
     }
 
     // ── Admin: reset password on an existing lead account ───────────────────
 
-    public function resetPassword(Request $request, $id)
+    public function resetPassword(Request $request, $id, FamilyAssessmentAccess $access, PortalPassphrase $passphrases)
     {
-        $lead = Lead::with('portalUser')->findOrFail($id);
-
-        if (! $lead->portalUser) {
-            return back()->withErrors(['error' => 'No portal account exists for this lead yet.']);
-        }
-
-        // Reset to the same easy-to-relay format as Generate (full name + "@" +
-        // last 4 of the reference). Shown once in the admin modal; the client
-        // is prompted to change it after logging back in.
-        $plainPassword = $this->credentialPassword($lead);
-
         try {
-            $lead->portalUser->update([
-                'password' => $plainPassword, // cast as hashed on save
-                'role' => User::ROLE_LEAD, // re-enable if previously revoked
-            ]);
-
-            // If the account was revoked, mark it accepted again so it shows
-            // in the Active section instead of Revoked.
-            if ($lead->portal_invitation_status === 'revoked') {
-                $lead->update([
-                    'portal_invitation_status' => 'accepted',
-                    'portal_invitation_accepted_at' => now(),
+            [$lead, $loginEmail, $plainPassword] = DB::transaction(function () use ($id, $access, $passphrases, $request) {
+                $lead = Lead::whereKey($id)->lockForUpdate()->firstOrFail();
+                $account = $lead->portalUser()->lockForUpdate()->first();
+                if (! $account || ! in_array($account->role, [User::ROLE_LEAD, User::ROLE_REVOKED_LEAD], true)) {
+                    throw ValidationException::withMessages(['error' => 'No portal account exists for this lead yet.']);
+                }
+                if ($lead->family_assessment_user_id || ($lead->is_immigration_case
+                    && $account->role === User::ROLE_REVOKED_LEAD
+                    && $access->email($account->email) !== $access->email($lead->email))) {
+                    throw ValidationException::withMessages(['error' => 'Review the case’s current portal access before issuing new credentials.']);
+                }
+                if (! $request->boolean('confirm_reset')) {
+                    throw ValidationException::withMessages(['error' => 'Confirm before resetting this account’s password.']);
+                }
+                $reactivatingCase = $lead->is_immigration_case && $account->role === User::ROLE_REVOKED_LEAD;
+                $plainPassword = $passphrases->generate();
+                $updates = ['password' => $plainPassword, 'role' => User::ROLE_LEAD, 'remember_token' => null];
+                if ($reactivatingCase) {
+                    $updates['is_active'] = true;
+                }
+                $account->forceFill($updates)->save();
+                $access->removeDatabaseSessions($account);
+                ActivityLog::record('lead.portal_credentials.reset', [
+                    'entity_type' => Lead::class, 'entity_id' => $lead->id,
+                    'properties' => ['account_id' => $account->id, 'reactivated' => $reactivatingCase],
                 ]);
-            }
+
+                if ($lead->portal_invitation_status === 'revoked') {
+                    $lead->update([
+                        'portal_invitation_status' => 'accepted',
+                        'portal_invitation_accepted_at' => now(),
+                    ]);
+                }
+
+                return [$lead, $account->email, $plainPassword];
+            }, 3);
+        } catch (ValidationException|\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
+            throw $e;
         } catch (\Throwable $e) {
-            Log::error('Lead portal resetPassword failed', ['lead_id' => $id, 'error' => $e->getMessage()]);
+            Log::error('Lead portal resetPassword failed', ['lead_id' => $id, 'exception' => $e::class]);
 
-            return back()->withErrors(['error' => 'Could not reset the password. Please try again.']);
+            throw ValidationException::withMessages(['error' => 'Could not reset the password. Please try again.']);
         }
 
-        return back()->with([
-            'success' => "Password reset for {$lead->email}. Copy now — the new password will not be shown again.",
-            'generated_credentials' => [
-                'email' => $lead->email,
-                'password' => $plainPassword,
-                'lead_id' => $lead->lead_id,
-                'name' => trim("{$lead->first_name} {$lead->last_name}"),
-            ],
-        ]);
+        return $this->credentialResponse(
+            $lead, $loginEmail, $plainPassword,
+            "Password reset for {$loginEmail}. Copy the new passphrase before closing.",
+        );
     }
 
-    /**
-     * Deterministic login password that always satisfies the standard
-     * complexity rules — at least 8 characters with an uppercase letter, a
-     * lowercase letter, a digit and a symbol.
-     *
-     * Built from the client's full name (letters only, each part capitalised,
-     * no spaces) + "@" + the last 4 digits of their reference, e.g.
-     * "MariaSantos@1234". The trailing block guarantees every rule even for
-     * edge cases (blank, very short or all-caps names).
-     */
-    private function credentialPassword(Lead $lead): string
+    private function credentialResponse(Lead $lead, string $email, string $password, string $notice, ?bool $emailSent = null)
     {
-        $fullName = trim("{$lead->first_name} {$lead->last_name}");
-        $name = preg_replace('/[^A-Za-z]/', '', ucwords(strtolower($fullName)));
-        if ($name === '') {
-            $name = 'Client';
-        }
-
-        $digits = preg_replace('/\D/', '', (string) $lead->lead_id);
-        if ($digits === '') {
-            $digits = (string) $lead->id;
-        }
-        $last4 = substr(str_pad($digits, 4, '0', STR_PAD_LEFT), -4);
-
-        $password = $name.'@'.$last4;
-
-        // Guarantee each rule regardless of the input name (digit and symbol
-        // are always present via the reference block and "@").
-        if (! preg_match('/[a-z]/', $password)) {
-            $password .= 'a';
-        }
-        if (! preg_match('/[A-Z]/', $password)) {
-            $password .= 'A';
-        }
-        // Pad up to the 8-character minimum for very short names.
-        while (strlen($password) < 8) {
-            $password .= '0';
-        }
-
-        return $password;
-    }
-
-    /**
-     * Random 12-char password that's strong but readable when read aloud.
-     * Avoids visually-confusing chars (0/O, 1/l/I) and uses lowercase +
-     * uppercase + digits. Roughly 64 bits of entropy. Currently unused by the
-     * generate/reset flows (both use credentialPassword) — kept for callers
-     * that want a non-guessable one-shot secret.
-     */
-    private function generateReadablePassword(): string
-    {
-        $upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // no I, O
-        $lower = 'abcdefghjkmnpqrstuvwxyz';  // no i, l, o
-        $digits = '23456789';                 // no 0, 1
-        $alphabet = $upper.$lower.$digits;
-
-        // Guarantee at least one of each character class
-        $chars = [
-            $upper[random_int(0, strlen($upper) - 1)],
-            $lower[random_int(0, strlen($lower) - 1)],
-            $digits[random_int(0, strlen($digits) - 1)],
+        $credentials = [
+            'email' => $email,
+            'login_url' => route('login'),
+            'password' => $password,
+            'lead_id' => $lead->lead_id,
+            'name' => trim("{$lead->first_name} {$lead->last_name}"),
+            'email_sent' => $emailSent,
         ];
-        for ($i = count($chars); $i < 12; $i++) {
-            $chars[] = $alphabet[random_int(0, strlen($alphabet) - 1)];
-        }
-        shuffle($chars);
 
-        return implode('', $chars);
+        return response()->json(['credentials' => $credentials, 'message' => $notice])
+            ->header('Cache-Control', 'private, no-store');
     }
 
     /** Token is single-use, must exist, must not be expired. */

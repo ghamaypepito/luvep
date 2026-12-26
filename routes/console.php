@@ -26,6 +26,11 @@ Schedule::command('campaigns:dispatch-due')
     ->name('dispatch-due-campaigns')
     ->withoutOverlapping();
 
+Schedule::command('campaigns:sync-email-delivery')
+    ->everyTenMinutes()
+    ->name('sync-bulk-mail-delivery')
+    ->withoutOverlapping();
+
 // Fire any scheduled event email whose time has arrived.
 Schedule::command('events:dispatch-due-emails')
     ->everyMinute()
@@ -94,6 +99,8 @@ Schedule::command('personal-calendar:remind')
     ->dailyAt('08:00')
     ->timezone(\App\Models\PersonalCalendarTask::TIMEZONE)
     ->withoutOverlapping();
+
+Schedule::command('refunds:dispatch-alerts')->everyMinute()->withoutOverlapping();
 
 Schedule::command('hr:dispatch-notifications')->everyMinute()->withoutOverlapping();
 

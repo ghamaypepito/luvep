@@ -35,11 +35,12 @@ export default function Applications({ submissions = {}, options = {}, filters =
     const [search, setSearch] = useState(filters.search ?? "");
     const stage = filters.stage ?? "";
     const assignee = filters.assigned_to ?? "";
+    const leadType = filters.lead_type ?? "";
     const archived = filters.view === "archived";
     const team = options.team ?? [];
     const rows = submissions.data ?? [];
     const apply = (patch) => router.get(path, Object.fromEntries(
-        Object.entries({ search: search.trim(), stage, assigned_to: assignee, view: archived ? "archived" : "", ...patch }).filter(([, value]) => value !== ""),
+        Object.entries({ search: search.trim(), stage, assigned_to: assignee, lead_type: leadType, view: archived ? "archived" : "", ...patch }).filter(([, value]) => value !== ""),
     ), { preserveState: true, preserveScroll: true, replace: true });
 
     useEffect(() => {
@@ -47,12 +48,13 @@ export default function Applications({ submissions = {}, options = {}, filters =
             const timer = setTimeout(() => apply({ search: search.trim() }), 350);
             return () => clearTimeout(timer);
         }
-    }, [search, filters.search, stage, assignee, archived]);
+    }, [search, filters.search, stage, assignee, leadType, archived]);
 
     return (
         <main className="mx-auto max-w-7xl space-y-5 pb-10">
             <Head title="Accommodation Onboarding" />
             <h1 className="text-2xl font-bold text-gray-900">Onboarding</h1>
+            <Link href="/portal/accommodation/duplicate-review" className="text-sm font-semibold text-[#1F5A8B] underline">Review possible duplicates</Link>
             <nav aria-label="Onboarding records" className="flex gap-2">
                 <button type="button" aria-pressed={!archived} className={`${field} aria-pressed:bg-blue-50`}
                     onClick={() => apply({ view: "", stage: "" })}>Active</button>
@@ -69,6 +71,11 @@ export default function Applications({ submissions = {}, options = {}, filters =
                     <option value="">All stages{!archived && ` (${stageCounts.all ?? 0})`}</option>
                     {(options.stages ?? []).map(({ id, label }) => <option key={id} value={id}>{label}{!archived && ` (${stageCounts[id] ?? 0})`}</option>)}
                 </select>
+                <select aria-label="Lead type" value={leadType} className={field} onChange={(event) => apply({ lead_type: event.target.value })}>
+                    <option value="">All lead types</option>
+                    <option value="hot">Hot Lead</option>
+                    <option value="cold">Cold Lead</option>
+                </select>
                 <select aria-label="Assignee" value={assignee === "me" ? "" : assignee} className={field}
                     onChange={(event) => apply({ assigned_to: event.target.value })}>
                     <option value="">All assignees</option>
@@ -82,20 +89,25 @@ export default function Applications({ submissions = {}, options = {}, filters =
                 <table className="w-full text-left text-sm">
                     <thead><tr className="border-b border-gray-100 bg-gray-50 text-gray-700">
                         {stage && <th scope="col" className="px-4 py-3">#</th>}
-                        {["Applicant", "Property", "Assigned to", "Stage", "Submitted", "Actions"].map((name) => <th key={name} scope="col" className="px-4 py-3">{name}</th>)}
+                        {["Applicant", "Lead type", "Property", "Assigned to", "Stage", "Submitted", "Actions"].map((name) => <th key={name} scope="col" className="px-4 py-3">{name}</th>)}
                     </tr></thead>
                     <tbody className="divide-y divide-gray-100">
-                        {rows.map((row, index) => <tr key={row.id}>
+                        {rows.map((row, index) => <tr key={`${row.record_type ?? "registration"}-${row.id}`}>
                             {stage && <td className="px-4 py-3 tabular-nums">{(submissions.from ?? 1) + index}</td>}
                             <td className="px-4 py-3 font-semibold text-gray-900">{row.full_legal_name}</td>
-                            <td className="px-4 py-3">{row.property_label || "—"}</td>
-                            <td className="px-4 py-3">{archived ? row.assigned_to?.name || "Unassigned" : <OwnerSelect submission={row} team={team} />}</td>
+                            <td className="px-4 py-3">{row.lead_type === "hot"
+                                ? <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-semibold text-amber-900">Hot Lead</span>
+                                : row.lead_type === "cold"
+                                    ? <span className="rounded-full bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-900">Cold Lead</span>
+                                    : "—"}</td>
+                            <td className="px-4 py-3">{row.property_label || (row.record_type === "home_enquiry" ? "Not matched" : "—")}</td>
+                            <td className="px-4 py-3">{archived || row.record_type === "home_enquiry" ? row.assigned_to?.name || "Unassigned" : <OwnerSelect submission={row} team={team} />}</td>
                             <td className="px-4 py-3">{row.stage_label}</td>
                             <td className="whitespace-nowrap px-4 py-3">{new Date(row.created_at).toLocaleDateString("en-NZ", { timeZone: "Pacific/Auckland" })}</td>
-                            <td className="px-4 py-3"><Link href={`/portal/accommodation/applications/${row.id}`}
+                            <td className="px-4 py-3"><Link href={row.view_url ?? `/portal/accommodation/applications/${row.id}`}
                                 className="inline-block rounded-lg bg-[#1F5A8B] px-4 py-2 font-semibold text-white">View</Link></td>
                         </tr>)}
-                        {!rows.length && <tr><td colSpan={stage ? 7 : 6} className="px-4 py-12 text-center text-gray-600">No applicants match these filters.</td></tr>}
+                        {!rows.length && <tr><td colSpan={stage ? 8 : 7} className="px-4 py-12 text-center text-gray-600">No applicants match these filters.</td></tr>}
                     </tbody>
                 </table>
             </div>

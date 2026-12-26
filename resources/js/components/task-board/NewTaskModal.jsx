@@ -1,9 +1,12 @@
+import { manilaDeadline } from "./manilaTime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
 import { toast } from "sonner";
 import {
     X, Check, CheckCircle2, Search, Paperclip, FileText, Film, FileImage, Music,
 } from "lucide-react";
+import { DEPARTMENT_LABEL, ALL_DEPARTMENTS } from "./departments";
+import { selectTaskAttachments, TASK_ATTACHMENT_MAX_MB } from "./attachmentSize";
 import Avatar from "@/components/ui/Avatar";
 
 // New Task modal — used by every portal Task Board's "+ New Task" button and
@@ -43,7 +46,7 @@ const todayIso = () => new Date().toISOString().slice(0, 10);
 const isoPlus = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return d.toISOString().slice(0, 10); };
 
 // "Tue, 25 Aug at 5pm · today" — the human due-date preview line.
-const humanDue = (dateIso, timeStr) => {
+const humanDue = (dateIso, timeStr, manilaToday) => {
     if (!dateIso) return "";
     const d = new Date(`${dateIso}T${timeStr || "09:00"}`);
     if (Number.isNaN(d.getTime())) return "";
@@ -54,7 +57,7 @@ const humanDue = (dateIso, timeStr) => {
     const ampm = hr >= 12 ? "pm" : "am";
     hr = hr % 12 || 12;
     const t = min ? `${hr}:${String(min).padStart(2, "0")}${ampm}` : `${hr}${ampm}`;
-    const today = new Date(); today.setHours(0, 0, 0, 0);
+    const today = manilaToday ? new Date(manilaToday + "T00:00") : new Date(); today.setHours(0, 0, 0, 0);
     const target = new Date(`${dateIso}T00:00`);
     const diff = Math.round((target - today) / 86400000);
     const rel = diff === 0 ? "today" : diff === 1 ? "tomorrow" : diff > 1 ? `in ${diff} days` : diff === -1 ? "yesterday" : `${-diff} days ago`;
@@ -65,6 +68,7 @@ export default function NewTaskModal({
     open,
     onClose,
     department,          // current portal's department
+    manilaToday,
     staffOptions = [],   // [{id, name, role?, avatar_url?}]
     lockedRecord = null, // {id, lead_id, name, record_type} — from a record detail page
     onCreated,           // optional callback after a successful create
@@ -80,24 +84,26 @@ export default function NewTaskModal({
     const [description, setDescription] = useState("");
     const [priority, setPriority] = useState("normal");
     const [repeat, setRepeat] = useState("never");
-    const [dueDate, setDueDate] = useState(todayIso());
+    const [dueDate, setDueDate] = useState(manilaToday || todayIso());
     const [dueTime, setDueTime] = useState("17:00");
     const [assigneeIds, setAssigneeIds] = useState([]);
     const [relatedRecords, setRelatedRecords] = useState(lockedRecord ? [lockedRecord] : []);
     const [files, setFiles] = useState([]);
     const [filePreviews, setFilePreviews] = useState([]);
+    const [attachmentError, setAttachmentError] = useState("");
 
     // Reset on open so re-opening never shows stale state.
     useEffect(() => {
         if (!open) return;
         setSubmitting(false);
         setErrors({});
+        setAttachmentError("");
         setTaskDepartment(isAdminPortal ? "sales" : department);
         setTitle("");
         setDescription("");
         setPriority("normal");
         setRepeat("never");
-        setDueDate(todayIso());
+        setDueDate(manilaToday || todayIso());
         setDueTime("17:00");
         setAssigneeIds([]);
         setRelatedRecords(lockedRecord ? [lockedRecord] : []);
@@ -112,7 +118,8 @@ export default function NewTaskModal({
     }, []);
 
     const addFiles = (selected) => {
-        const list = Array.from(selected || []);
+        const { accepted: list, error } = selectTaskAttachments(selected);
+        setAttachmentError(error);
         if (list.length === 0) return;
         const newPreviews = list.map((f) => (f.type.startsWith("image/") ? URL.createObjectURL(f) : null));
         setFiles((prev) => [...prev, ...list].slice(0, 8));
@@ -134,7 +141,7 @@ export default function NewTaskModal({
     // ── Submit ────────────────────────────────────────────────────────────
     const buildPayload = () => {
         const isLinked = relatedRecords.length > 0;
-        const dueAt = `${dueDate} ${dueTime || "17:00"}:00`;
+        const dueAt = manilaToday && dueDate ? manilaDeadline(dueDate, dueTime) : `${dueDate} ${dueTime || "17:00"}:00`;
         const recurrence_config = repeat === "never" ? null : {
             frequency: repeat,
             day_of_week: repeat === "weekly" ? new Date(`${dueDate}T00:00`).toLocaleDateString(undefined, { weekday: "long" }) : null,
@@ -221,8 +228,8 @@ export default function NewTaskModal({
                                         onChange={(e) => setTaskDepartment(e.target.value)}
                                         className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-gray-900/10"
                                     >
-                                        {["sales", "education", "immigration", "accommodation", "finance", "admin"].map((d) => (
-                                            <option key={d} value={d}>{ROLE_LABEL[d] || d}</option>
+                                        {ALL_DEPARTMENTS.map((d) => (
+                                            <option key={d} value={d}>{DEPARTMENT_LABEL[d]}</option>
                                         ))}
                                     </select>
                                 </Field>
@@ -254,12 +261,12 @@ export default function NewTaskModal({
                                     <input
                                         type="date"
                                         value={dueDate}
-                                        min={todayIso()}
+                                        min={manilaToday || todayIso()}
                                         onChange={(e) => setDueDate(e.target.value)}
                                         className="w-full px-3 py-2 rounded-lg border border-gray-200 text-sm focus:outline-none focus:ring-2 focus:ring-gray-900/10"
                                     />
                                 </Field>
-                                <Field label="Time">
+                                <Field label={manilaToday ? "Time (Manila)" : "Time"}>
                                     <input
                                         type="time"
                                         value={dueTime}
@@ -272,7 +279,9 @@ export default function NewTaskModal({
                             {/* Quick date chips */}
                             <div className="flex flex-wrap gap-2 -mt-1">
                                 {[["Today", 0], ["Tomorrow", 1], ["Next week", 7]].map(([label, days]) => {
-                                    const iso = isoPlus(days);
+                                    const iso = manilaToday
+                                        ? new Date(Date.parse(manilaToday) + days * 86400000).toISOString().slice(0, 10)
+                                        : isoPlus(days);
                                     const active = dueDate === iso;
                                     return (
                                         <button
@@ -286,8 +295,8 @@ export default function NewTaskModal({
                                     );
                                 })}
                             </div>
-                            {humanDue(dueDate, dueTime) && (
-                                <p className="text-[11px] text-gray-400 -mt-2">{humanDue(dueDate, dueTime)}</p>
+                            {humanDue(dueDate, dueTime, manilaToday) && (
+                                <p className="text-[11px] text-gray-400 -mt-2">{humanDue(dueDate, dueTime, manilaToday)}</p>
                             )}
                             {errors.due_at && <p className="-mt-2 text-[11px] text-red-600">{errors.due_at}</p>}
 
@@ -351,7 +360,7 @@ export default function NewTaskModal({
                                         disabled={files.length >= 8}
                                     />
                                     <p className="text-sm font-semibold text-gray-600">Add file or drop it here</p>
-                                    <p className="text-[11px] text-gray-400 mt-0.5">image · video · pdf · doc — up to 20 MB, max 8</p>
+                                    <p className="text-[11px] text-gray-400 mt-0.5">JPG, PNG, PDF, Word, Excel, CSV, TXT · up to {TASK_ATTACHMENT_MAX_MB} MB per file · max 8</p>
                                 </label>
                                 {files.length > 0 && (
                                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-2">
@@ -360,9 +369,10 @@ export default function NewTaskModal({
                                         ))}
                                     </div>
                                 )}
-                                {(errors["attachments.0"] || errors.attachments) && (
-                                    <p className="mt-1 text-[11px] text-red-600">{errors["attachments.0"] || errors.attachments}</p>
-                                )}
+                                {attachmentError && <p role="alert" className="mt-1 text-[11px] text-red-600">{attachmentError}</p>}
+                                {Object.entries(errors).filter(([key]) => key === "attachments" || key.startsWith("attachments.")).map(([key, message]) => (
+                                    <p key={key} role="alert" className="mt-1 text-[11px] text-red-600">{message}</p>
+                                ))}
                             </div>
                         </div>
 

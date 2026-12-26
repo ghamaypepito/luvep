@@ -207,7 +207,7 @@ class AgentController extends Controller
         // + contact) so the agent's sign step is pre-seeded with anything staff
         // already entered or the agent previously provided.
         $storedFields = is_array($agreement?->fields) ? $agreement->fields : [];
-        $affiliateFields = AgentAgreementService::affiliateFields();
+        $affiliateFields = AgentAgreementService::affiliateFields($agreement?->template_key);
         $affiliateValues = collect($affiliateFields)
             ->mapWithKeys(fn ($f) => [$f['key'] => (string) ($storedFields[$f['key']] ?? '')])
             ->all();
@@ -222,6 +222,7 @@ class AgentController extends Controller
                 'can_edit' => $agreement->canEditDetails(),
                 'can_sign' => $agreement->canSign(),
                 'legacy' => $agreement->rendered_html === null,
+                'template_key' => $agreement->template_key,
                 'original_name' => $agreement->original_name,
                 'size' => $agreement->size,
                 'created_at' => optional($agreement->created_at)?->toIso8601String(),
@@ -245,7 +246,7 @@ class AgentController extends Controller
     {
         $agreement = $this->selectedAgreement($request);
 
-        $keys = collect(AgentAgreementService::affiliateFields())->pluck('key')->all();
+        $keys = collect(AgentAgreementService::affiliateFields($agreement->template_key))->pluck('key')->all();
         $override = collect($keys)
             ->filter(fn ($k) => $request->has($k))
             ->mapWithKeys(fn ($k) => [$k => (string) $request->query($k)])
@@ -276,14 +277,14 @@ class AgentController extends Controller
      *  independently of signing; re-renders the PDF (keeping any signatures). */
     public function updateAgreementDetails(Request $request, AgentAgreementService $service)
     {
-        $keys = collect(AgentAgreementService::affiliateFields())->pluck('key')->all();
+        $agreement = $this->selectedAgreement($request, true);
+        $keys = collect(AgentAgreementService::affiliateFields($agreement->template_key))->pluck('key')->all();
         $rules = [];
         foreach ($keys as $key) {
             $rules[$key] = ['nullable', 'string', 'max:500'];
         }
         $request->validate($rules);
 
-        $agreement = $this->selectedAgreement($request, true);
         $service->updateFields($agreement, $request->only($keys));
 
         return back()->with('success', 'Your details were saved.');
@@ -295,7 +296,8 @@ class AgentController extends Controller
     {
         // Signature + terms, plus the Affiliate-Partner-filled fields
         // (Schedule B bank account + their execution contact details).
-        $affiliateKeys = collect(AgentAgreementService::affiliateFields())->pluck('key')->all();
+        $agreement = $this->selectedAgreement($request, true);
+        $affiliateKeys = collect(AgentAgreementService::affiliateFields($agreement->template_key))->pluck('key')->all();
         $rules = [
             'signer_name' => ['required', 'string', 'max:200'],
             'signature_data' => ['required', 'string', 'max:5000000'],
@@ -305,8 +307,6 @@ class AgentController extends Controller
             $rules[$key] = ['nullable', 'string', 'max:500'];
         }
         $validated = $request->validate($rules);
-
-        $agreement = $this->selectedAgreement($request, true);
 
         $service->recordAgentSignature(
             $agreement,

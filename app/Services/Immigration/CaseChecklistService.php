@@ -305,9 +305,9 @@ class CaseChecklistService
      *
      * @return array<string, array<int, array<string, mixed>>>
      */
-    public function groupedByCategory(Lead $lead): array
+    public function groupedByCategory(Lead $lead, ?array $items = null): array
     {
-        $items = $this->withStatuses($lead);
+        $items ??= $this->withStatuses($lead);
         if (empty($items)) {
             return [];
         }

@@ -86,6 +86,7 @@ class ConsultancyReviewService
             'consultancy_english_100' => 'With English — 100,000',
             'consultancy_offshore' => 'Offshore',
             'consultancy_offshore_zero' => 'Offshore — Zero fees',
+            ArpOffshoreDocuments::AGREEMENT => 'Standard Offshore ARP',
             'consultancy_onshore' => 'Onshore engagement (free)',
             'english_engagement' => 'English — Offshore (Philippines)',
             'english_offshore' => 'English — Offshore',
@@ -127,6 +128,7 @@ class ConsultancyReviewService
             ],
             'consultancy_offshore' => [$item('package', $school ?? 3500)],
             'consultancy_offshore_zero' => [$item('package', $school ?? 0)],
+            ArpOffshoreDocuments::AGREEMENT => [$item('package', (int) ($overrides['school_enrolment_fee'] ?? 0))],
             // Onshore engagement is free — no fee items, just an overall review.
             'consultancy_onshore' => [],
             // English — Offshore (Philippines): English Review + PTE exam fee.
@@ -139,6 +141,15 @@ class ConsultancyReviewService
             // English — Offshore ($1,000): fuller package (unlimited mock + PTE fee).
             'english_offshore_1000', 'english_onshore_1000' => [$item('english_package', $englishFee ?? 1000)],
             default => [],
+        };
+    }
+
+    public static function currencySymbol(?string $currency): string
+    {
+        return match ($currency) {
+            'aed' => 'AED',
+            'nzd' => 'NZ$',
+            default => 'Php',
         };
     }
 
@@ -322,6 +333,9 @@ class ConsultancyReviewService
         } elseif (in_array($type, self::ENGLISH_NZD_TYPES, true)) {
             $payload = $g->buildEnglishOffshorePayload($lead, $overrides['currency'] ?? 'nzd', self::englishPackageOverrides($type, $overrides));
             $view = 'agreements.engagement-english-offshore';
+        } elseif ($type === ArpOffshoreDocuments::AGREEMENT) {
+            $payload = $g->buildArpAgreementPayload($lead, $overrides);
+            $view = 'agreements.consultancy-offshore';
         } elseif ($type === 'consultancy_offshore' || $type === 'consultancy_offshore_zero') {
             $payload = $g->buildOffshorePayload($lead, $type === 'consultancy_offshore_zero' ? array_merge($overrides, ['zero_fees' => true]) : $overrides);
             $view = 'agreements.consultancy-offshore';
@@ -344,6 +358,7 @@ class ConsultancyReviewService
                 $generator->englishOffshore($lead, $overrides['currency'] ?? 'nzd', self::englishPackageOverrides($type, $overrides)),
             'consultancy_offshore_zero' => $generator->consultancyOffshore($lead, array_merge($overrides, ['zero_fees' => true])),
             'consultancy_offshore' => $generator->consultancyOffshore($lead, $overrides),
+            ArpOffshoreDocuments::AGREEMENT => $generator->consultancyOffshore($lead, $overrides + ['arp_contact' => ArpOffshoreDocuments::requireContact()]),
             default => $generator->consultancy($lead, static::scenarioKey($type), $overrides),
         };
     }

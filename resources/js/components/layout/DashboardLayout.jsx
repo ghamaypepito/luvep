@@ -1,15 +1,17 @@
+import UnifiedCrmIntro from './UnifiedCrmIntro';
 import { UserViewButton } from '../admin/UserViewControls';
 import ProfileMenu from '../hr/ProfileMenu';
 import PreviewBanner from '../hr/PreviewBanner';
 import '../../../css/hr.css';
 import { Link, usePage, router } from "@inertiajs/react";
 import { useState, useEffect } from "react";
-import { Menu, X, Settings, LogOut, ChevronDown, Eye, ArrowLeft, Sparkles, LayoutGrid, GraduationCap, Languages, Globe, Building2, Building, Wallet, UserRound, Users, KeyRound, FolderOpen, BookOpen } from "lucide-react";
+import { Menu, X, Mail, Settings, LogOut, ChevronDown, Eye, ArrowLeft, Sparkles, LayoutGrid, GraduationCap, Languages, Globe, Building2, Building, Wallet, UserRound, UserCheck, Users, KeyRound, FolderOpen, BookOpen } from "lucide-react";
 
 // Admin-area restricted modules that, when granted via Module Management, should
 // surface as a sidebar link for a NON-admin staffer (admins already see them in
 // the admin sidebar). Keyed by the module key from config/modules.php.
 const MODULE_NAV = {
+    agents: { name: "Affiliate Partners", href: "/admin/agents", icon: <UserCheck size={20} /> },
     portal_invitation: { name: "Portal Invitations", href: "/admin/portal-invitations", icon: <KeyRound size={20} /> },
 };
 
@@ -61,6 +63,7 @@ export default function DashboardLayout({
 }) {
     const { hr } = usePage().props;
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    const [showUnifiedCrm, setShowUnifiedCrm] = useState(false);
     const { url, props } = usePage();
     const user = props.auth?.user;
     const isMediaDrive = url.split(/[?#]/)[0].endsWith('/media-drive') && user?.role !== 'lead';
@@ -78,7 +81,7 @@ export default function DashboardLayout({
     const moduleExtras = isPrivileged
         ? []
         : Object.entries(MODULE_NAV)
-            .filter(([key]) => grantedModules.includes(key))
+            .filter(([key]) => grantedModules.includes(key) && (key !== "agents" || props.auth?.can_manage_affiliates))
             .map(([, item]) => item);
 
     const epAgent = props.auth?.ep_agent;
@@ -101,10 +104,12 @@ export default function DashboardLayout({
     const driveRoles=['super_admin','admin','sales','education','english','immigration','immigration_manager','immigration_adviser','accommodation','finance','agent','sub_agent','lead'];
     const portalPath=url.match(/^\/portal\/([a-z-]+)\//)?.[1];
     const driveHref=user?.role==='lead'?'/portal/lead/media-drive':portalPath?`/portal/${portalPath}/media-drive`:'/admin/media-drive';
+    // Keep the main Admin Dashboard ahead of Media Drive even when a Super Dashboard precedes it.
+    const drivePosition = Math.max(1, nav.findIndex((item) => item.href === "/admin/dashboard") + 1);
     const navWithPortals = [
-        ...nav.slice(0,1),
+        ...nav.slice(0, drivePosition),
         ...(driveRoles.includes(user?.role)?[{name:user.role==='lead'?'Shared folders':'Media Drive',href:driveHref,icon:<FolderOpen size={20}/>}]:[]),
-        ...nav.slice(1),
+        ...nav.slice(drivePosition),
         ...(portalPath !== 'accommodation' && grantedModules.includes('accommodation_finance')
             ? [{ name: "Accommodation Finance", href: "/portal/accommodation/rent-utilities", icon: <Wallet size={20} /> }] : []),
         ...(hr?.enabled && (hr?.employee || Object.values(hr?.permissions || {}).some(Boolean)) ? [{name: "HR Portal", href: "/portal/hr/dashboard", icon: <LayoutGrid size={20} />}]: []),
@@ -166,8 +171,9 @@ export default function DashboardLayout({
         if (! item.children) return null;
         let best = null;
         for (const c of item.children) {
-            if (! isPathMatch(c.href)) continue;
-            if (! best || c.href.length > best.href.length) best = c;
+            const candidate = c.children ? activeChildFor(c) : c;
+            if (! candidate?.href || ! isPathMatch(candidate.href)) continue;
+            if (! best || candidate.href.length > best.href.length) best = candidate;
         }
         return best;
     };
@@ -179,30 +185,32 @@ export default function DashboardLayout({
     // menus. At rest only the group containing the current page is open.
     // The active group: a nav group whose child matches the URL, or the Portals
     // group whenever the user is anywhere inside one of their portals.
-    const activeGroupName = () => {
-        if (settingsGroup && isAccordionActive(settingsGroup)) return settingsGroup.name;
-        for (const item of navWithPortals) {
-            if (item.children && isAccordionActive(item)) return item.name;
+    const activeGroupPath = (items) => {
+        for (const item of items) {
+            if (item.children && isAccordionActive(item)) {
+                return [item.name, ...activeGroupPath(item.children)];
+            }
         }
-        if (portals.length > 1 && currentPortal) return "Portals";
-        return null;
+        return [];
     };
-
-    const [openAccordions, setOpenAccordions] = useState(() => {
-        const g = activeGroupName();
-        return g ? { [g]: true } : {};
-    });
+    const activeAccordions = () => {
+        const path = activeGroupPath([...(settingsGroup ? [settingsGroup] : []), ...navWithPortals]);
+        if (!path.length && portals.length > 1 && currentPortal) path.push("Portals");
+        return Object.fromEntries(path.map((_, index) => [path.slice(0, index + 1).join(">"), true]));
+    };
+    const [openAccordions, setOpenAccordions] = useState(activeAccordions);
 
     useEffect(() => {
-        // On navigation, open the active group and collapse every other one.
-        const g = activeGroupName();
-        setOpenAccordions(g ? { [g]: true } : {});
+        setOpenAccordions(activeAccordions());
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [url]);
 
-    // Opening a group closes the others (accordion behaviour).
-    const toggleAccordion = (name) =>
-        setOpenAccordions((prev) => (prev[name] ? {} : { [name]: true }));
+    // Keep the opened branch and its ancestors; close sibling branches.
+    const toggleAccordion = (path) => setOpenAccordions(previous => {
+        const key = path.join(">");
+        const opened = previous[key] ? path.slice(0, -1) : path;
+        return Object.fromEntries(opened.map((_, index) => [opened.slice(0, index + 1).join(">"), true]));
+    });
 
     const handleLogout = () => router.post("/logout");
 
@@ -219,24 +227,27 @@ export default function DashboardLayout({
         return "Dashboard";
     };
 
-    const renderNavGroup = (item) => {
-        const open = !!openAccordions[item.name];
+    const renderNavGroup = (item, ancestors = []) => {
+        const path = [...ancestors, item.name];
+        const key = path.join(">");
+        const open = !!openAccordions[key];
         const activeChild = activeChildFor(item);
         const groupActive = activeChild !== null;
         // Aggregate any child (or own) badge counts onto the group
         // header so a collapsed group still signals pending items.
-        const groupBadge = (Number(item.badge) || 0)
-            + item.children.reduce((s, c) => s + (Number(c.badge) || 0), 0);
-        const groupBadgeTone = [item, ...item.children].some((x) => x.badgeTone === "danger")
+        const descendants = (node) => [node, ...(node.children || []).flatMap(descendants)];
+        const groupItems = descendants(item);
+        const groupBadge = groupItems.reduce((sum, child) => sum + (Number(child.badge) || 0), 0);
+        const groupBadgeTone = groupItems.some((x) => x.badgeTone === "danger")
             ? "danger"
-            : [item, ...item.children].some((x) => x.badgeTone === "warning")
+            : groupItems.some((x) => x.badgeTone === "warning")
                 ? "warning"
                 : "default";
         return (
-            <div key={item.name} className="flex flex-col">
+            <div key={key} className="flex flex-col">
                 <button
                     type="button"
-                    onClick={() => toggleAccordion(item.name)}
+                    onClick={() => toggleAccordion(path)}
                     aria-expanded={open}
                     className={`flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-200 group w-full text-left ${
                         groupActive
@@ -263,8 +274,9 @@ export default function DashboardLayout({
                     }`}
                 >
                     <div className="overflow-hidden" inert={!open}>
-                        <div className="pl-4 pt-0.5 pb-0.5 flex flex-col gap-0.5 border-l border-gray-100 ml-6 mt-0.5">
+                        <div className={`pt-0.5 pb-0.5 flex flex-col gap-0.5 border-l border-gray-100 mt-0.5 ${ancestors.length ? "pl-2 ml-2" : "pl-4 ml-6"}`}>
                             {item.children.map((child) => {
+                                if (child.children) return renderNavGroup(child, path);
                                 const childActive = child === activeChild;
                                 return (
                                     <Link
@@ -383,6 +395,15 @@ export default function DashboardLayout({
                         </Link>
                     );
                 })}
+                {props.unifiedCrmPreview && (
+                    <button type="button" aria-haspopup="dialog" onClick={() => {
+                        setSidebarOpen(false);
+                        setShowUnifiedCrm(true);
+                    }} className="group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[13px] font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900">
+                        <LayoutGrid size={20} className="text-gray-500" aria-hidden="true"/>
+                        <span>Unified CRM</span>
+                    </button>
+                )}
             </div>
 
             <div className="px-3 py-3 mt-auto border-t border-gray-50 flex flex-col gap-0.5">
@@ -419,6 +440,9 @@ export default function DashboardLayout({
                     </Link>
                 )}
 
+                {props.staffEmailSettings && <a href="/portal/staff-email" className="flex items-center gap-3 px-3 py-2 text-[13px] font-medium text-gray-600 hover:bg-gray-50 rounded-lg">
+                    <Mail size={18} /> Email settings
+                </a>}
                 <button
                     onClick={handleLogout}
                     className="flex items-center gap-3 px-3 py-2 text-[13px] font-medium text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors w-full text-left group"
@@ -432,6 +456,7 @@ export default function DashboardLayout({
 
     return (
         <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${isMediaDrive ? "media-drive-workspace" : ""}`}>
+            {showUnifiedCrm && <UnifiedCrmIntro onClose={() => setShowUnifiedCrm(false)}/>}
             {/* Mobile Sidebar Overlay */}
             {sidebarOpen && (
                 <div

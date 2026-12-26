@@ -115,7 +115,9 @@ export default function RowMenu({ items = [], label = "More actions" }) {
                         return (
                             <React.Fragment key={it.key}>
                                 {showDivider && <div className="my-1 border-t border-gray-100" />}
-                                {it.href ? (
+                                {it.href && it.native ? (
+                                    <a href={it.href} onClick={() => setOpen(false)} className="block">{inner}</a>
+                                ) : it.href ? (
                                     <Link href={it.href} onClick={() => setOpen(false)} className="block">
                                         {inner}
                                     </Link>
