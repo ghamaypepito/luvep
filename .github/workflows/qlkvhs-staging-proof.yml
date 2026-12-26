@@ -1,15 +1,15 @@
-name: Verify staged Standard agreement and invoice totals
+name: Verify live Standard agreement and invoice totals
 on:
   push:
-    branches: [qa/tkt-qlkvhs-staging]
+    branches: [qa/tkt-qlkvhs-production]
 permissions:
   contents: read
 jobs:
   proof:
     runs-on: ubuntu-latest
     env:
-      STAGING_SSH_USER: ${{ secrets.VPS_USER }}
-      STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+      PRODUCTION_SSH_USER: ${{ secrets.VPS_USER }}
+      PRODUCTION_SSH_HOST: ${{ secrets.VPS_HOST }}
     steps:
       - uses: actions/checkout@v4
       - name: Install PDF inspection tools
@@ -17,12 +17,13 @@ jobs:
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
-      - name: Render PDFs using staged services and rolled-back synthetic fixtures
+      - name: Render PDFs using deployed services and rolled-back synthetic fixtures
         run: |
           set -euo pipefail
           mkdir -p proof
-          ssh -o StrictHostKeyChecking=accept-new "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
-            'cd /var/www/epathways-staging && php' < .github/staging-tests/qlkvhs.php > "$RUNNER_TEMP/qlkvhs.json"
+          ssh -o StrictHostKeyChecking=accept-new "$PRODUCTION_SSH_USER@$PRODUCTION_SSH_HOST" \
+            'cd /var/www/epathways-production && for attempt in $(seq 1 30); do if grep -Fq c3a336ef9538cd1b5f3188154a9e60fce177d9df .deployment-source.json; then exec php; fi; sleep 10; done; exit 1' \
+            < .github/staging-tests/qlkvhs.php > "$RUNNER_TEMP/qlkvhs.json"
           python - <<'PY'
           import json, base64, os
           from pathlib import Path
@@ -52,6 +53,6 @@ jobs:
           pdftoppm -f "$page" -l "$((page + 1))" -r 115 -png proof/agreement.pdf proof/agreement-packages
       - uses: actions/upload-artifact@v4
         with:
-          name: qlkvhs-staging-proof
+          name: qlkvhs-live-proof
           path: proof/
           retention-days: 14
