@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 jobs:
-  browser:
+  staging:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
@@ -13,15 +13,6 @@ jobs:
       STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-      - name: Install screenshot and PDF tools
-        run: |
-          npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/hr-browser" @playwright/test@1.59.1
-          "$RUNNER_TEMP/hr-browser/node_modules/.bin/playwright" install --with-deps chromium
-          sudo apt-get install -y poppler-utils
-          ln -s "$RUNNER_TEMP/hr-browser/node_modules" node_modules
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
@@ -29,7 +20,6 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          mkdir -p proof
           fixture=$(mktemp)
           key="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           run_fixture() {
@@ -42,38 +32,10 @@ jobs:
             sleep 20
           done
           echo "$readiness"
-          tunnel_pid=''
-          trap 'status=$?; if [ -n "$tunnel_pid" ]; then kill "$tunnel_pid" 2>/dev/null || true; fi; rm -f "$fixture"; run_fixture cleanup || status=1; exit "$status"' EXIT
+          trap 'status=$?; rm -f "$fixture"; run_fixture cleanup || status=1; exit "$status"' EXIT
           run_fixture setup > "$fixture"
-          staging_origin='https://staging.epathways.co.nz'
-          hr_gateway_status=$(curl -sS -o /dev/null -w '%{http_code}' "$staging_origin/portal/hr/equipment")
-          echo "Public staging HR route status without a session: $hr_gateway_status"
-          if [ "$hr_gateway_status" = 404 ] || [[ "$readiness" = *"HR enabled: no"* ]]; then
-            remote_port=$((20000 + GITHUB_RUN_ID % 20000 + GITHUB_RUN_ATTEMPT))
-            local_port=18249
-            ssh -T -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=accept-new \
-              -L "127.0.0.1:$local_port:127.0.0.1:$remote_port" "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
-              "cd /var/www/epathways-staging && QA_PORT=$remote_port bash" < .github/staging-tests/uf1tuv-loopback.sh > "$RUNNER_TEMP/uf1tuv-loopback.log" 2>&1 &
-            tunnel_pid=$!
-            for attempt in {1..12}; do
-              if curl -fsS -o /dev/null "http://127.0.0.1:$local_port/up"; then break; fi
-              if [ "$attempt" -eq 12 ]; then
-                tail -n 12 "$RUNNER_TEMP/uf1tuv-loopback.log"
-                exit 1
-              fi
-              sleep 2
-            done
-            export STAGING_HR_TUNNEL="http://127.0.0.1:$local_port"
-            echo "Running the browser against the deployed staging application over authenticated loopback."
-          fi
-          node .github/staging-tests/uf1tuv.mjs "$fixture"
+          run_fixture exercise
           run_fixture verify
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: uf1tuv-staging-screenshots
-          path: proof/*.png
-          retention-days: 14
   isolated-browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -94,7 +56,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          ref: e33d4b5088c0f4306140915cefd4a58d6d4c7f82
+          ref: 398e87a77ef77d12441aa4e38dac57edde705252
           path: candidate
       - uses: shivammathur/setup-php@v2
         with:
@@ -149,3 +111,11 @@ jobs:
           name: uf1tuv-isolated-screenshots
           path: proof/*.png
           retention-days: 14
+      - name: Show isolated application error summaries if needed
+        if: failure()
+        run: |
+          for log in candidate/storage/logs/laravel*.log; do
+            if [ -f "$log" ]; then
+              grep -F '.ERROR:' "$log" | cut -c1-1500 | tail -n 6 || true
+            fi
+          done

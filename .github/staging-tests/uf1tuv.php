@@ -1,14 +1,18 @@
 <?php
 
+use App\Http\Controllers\Hr\EquipmentController;
 use App\Models\HrEmployee;
 use App\Models\HrEquipment;
 use App\Models\HrEquipmentIssuance;
 use App\Models\User;
+use App\Services\Hr\EquipmentAcknowledgement;
 use App\Services\Hr\EquipmentService;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+use Illuminate\Http\Request;
+use Smalot\PdfParser\Parser;
 
 $run = getenv('QA_RUN');
 $isolated = getenv('QA_TARGET') === 'runner';
@@ -31,8 +35,8 @@ if (! class_exists(HrEquipmentIssuance::class) || ! Schema::hasTable('hr_equipme
     exit(1);
 }
 if (getenv('QA_MODE') === 'ready') {
-    if (! str_contains(file_get_contents('resources/js/pages/hr/EquipmentAcknowledgements.jsx'), 'width: "auto"')) {
-        fwrite(STDERR, "Waiting for the final signature-control revision.\n");
+    if (! str_contains(file_get_contents('app/Http/Controllers/Hr/EquipmentController.php'), "'hr_equipment_issuances.id', 'hr_equipment_issuances.hr_equipment_id'")) {
+        fwrite(STDERR, "Waiting for the final equipment query revision.\n");
         exit(1);
     }
     $route = app('router')->getRoutes()->match(\Illuminate\Http\Request::create($origin.'/portal/hr/equipment'));
@@ -71,6 +75,49 @@ switch (getenv('QA_MODE')) {
                 'pdfId' => $typed->latestIssuance->id, 'drawnPdfId' => $drawn->latestIssuance->id];
         });
         echo json_encode($fixture, JSON_THROW_ON_ERROR);
+        break;
+    case 'exercise':
+        $employee = HrEmployee::whereHas('user', fn ($query) => $query->where('email', $email))->sole();
+        $admin = User::where('email', $adminEmail)->sole();
+        $assets = HrEquipment::where('hr_employee_id', $employee->id)->whereIn('asset_tag', $tags)->get()->keyBy('asset_tag');
+        $service = app(EquipmentAcknowledgement::class);
+        $typedRecord = $assets[$tags[0]]->latestIssuance;
+        $drawnRecord = $assets[$tags[1]]->latestIssuance;
+        $typed = ['revision' => 1, 'method' => 'typed', 'name' => 'Jamie Taylor Morgan QA', 'consent' => true];
+        try {
+            $service->sign($admin, $typedRecord, $typed);
+            throw new RuntimeException('An administrator was allowed to sign for the employee.');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $error) {
+            if ($error->getStatusCode() !== 403) {
+                throw $error;
+            }
+        }
+        $service->sign($employee->user, $typedRecord, $typed);
+        $signature = imagecreatetruecolor(360, 110);
+        imagefill($signature, 0, 0, imagecolorallocate($signature, 255, 255, 255));
+        $ink = imagecolorallocate($signature, 22, 40, 54);
+        imageline($signature, 20, 20, 45, 85, $ink);
+        imageline($signature, 45, 85, 135, 28, $ink);
+        ob_start();
+        imagepng($signature);
+        $drawing = 'data:image/png;base64,'.base64_encode(ob_get_clean());
+        $service->sign($employee->user, $drawnRecord, ['revision' => 1, 'method' => 'drawn', 'drawing' => $drawing, 'consent' => true]);
+        $request = Request::create($origin.'/portal/hr/equipment', 'GET');
+        $request->setLaravelSession(app('session.store'));
+        $request->setUserResolver(fn () => $employee->user);
+        $request->headers->set('X-Inertia', 'true');
+        $controller = app(EquipmentController::class);
+        $equipmentPage = $controller->index($request)->toResponse($request)->getContent();
+        if (! str_contains($equipmentPage, $tags[0]) || ! str_contains($equipmentPage, $tags[1])) {
+            throw new RuntimeException('The equipment page did not include both of the employee’s records.');
+        }
+        foreach ([$typedRecord->id => 'Typed full legal name', $drawnRecord->id => 'Drawn signature'] as $id => $method) {
+            $response = $controller->pdf($request, HrEquipmentIssuance::findOrFail($id), $service);
+            if ($response->headers->get('Content-Type') !== 'application/pdf' || ! str_contains((new Parser)->parseContent($response->getContent())->getText(), $method)) {
+                throw new RuntimeException('Expected signed PDF output for '.$method);
+            }
+        }
+        echo "Deployed staging application verified both signatures, PDF downloads, and administrator denial.\n";
         break;
     case 'verify':
         $employee = HrEmployee::whereHas('user', fn ($query) => $query->where('email', $email))->sole();

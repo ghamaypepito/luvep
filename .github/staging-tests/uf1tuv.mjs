@@ -6,17 +6,7 @@ const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'));
 const expectedOrigin = process.env.QA_TARGET === 'runner' ? 'http://127.0.0.1:18419' : 'https://staging.epathways.co.nz';
 if (fixture.origin !== expectedOrigin) throw new Error('Unexpected test origin');
 const browser = await chromium.launch();
-const tunnel = process.env.STAGING_HR_TUNNEL;
-if (tunnel && !/^http:\/\/127\.0\.0\.1:\d+$/.test(tunnel)) throw new Error('Invalid staging tunnel');
-async function browserContext() {
-    const context = await browser.newContext({ viewport: { width: 1320, height: 1120 } });
-    if (tunnel) await context.route(fixture.origin + '/**', async (route) => {
-        const upstream = route.request().url().replace(fixture.origin, tunnel);
-        const response = await route.fetch({ url: upstream, maxRedirects: 0 });
-        await route.fulfill({ response });
-    });
-    return context;
-}
+const browserContext = () => browser.newContext({ viewport: { width: 1320, height: 1120 } });
 const context = await browserContext();
 const page = await context.newPage();
 const path = '/portal/hr/equipment';
@@ -56,7 +46,7 @@ async function download(record, method, tag, expectedName, expectedAccessory) {
 
 try {
     const anonymous = await browser.newContext();
-    const publicResponse = await anonymous.request.get((tunnel ?? fixture.origin) + path + '/issuances/' + fixture.pdfId + '/pdf', { maxRedirects: 0 });
+    const publicResponse = await anonymous.request.get(fixture.origin + path + '/issuances/' + fixture.pdfId + '/pdf', { maxRedirects: 0 });
     if (![302, 401, 403].includes(publicResponse.status())) throw new Error('Unexpected public signed PDF response');
     await anonymous.close();
 
