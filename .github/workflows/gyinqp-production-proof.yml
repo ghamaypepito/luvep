@@ -1,0 +1,30 @@
+name: Verify live task attachment limits
+on:
+  push:
+    branches: [qa/tkt-gyinqp-production]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Check the deployed task handlers with reversible synthetic records
+        run: |
+          set -euo pipefail
+          mkdir -p proof
+          ssh -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" \
+            'cd /var/www/epathways-production && for attempt in $(seq 1 30); do if grep -Fq 14a51a78bc1a7bb9a590a3508d1cc536c4fc35ca .deployment-source.json; then exec php; fi; sleep 10; done; exit 1' \
+            < .github/production-tests/gyinqp.php | tee proof/task-upload-check.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gyinqp-live-verification
+          path: proof/
+          retention-days: 14
