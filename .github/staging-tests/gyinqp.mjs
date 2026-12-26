@@ -4,7 +4,7 @@ import { chromium, expect } from '@playwright/test';
 const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'));
 if (fixture.origin !== 'https://staging.epathways.co.nz') throw new Error('Unexpected test origin');
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1500, height: 1060 } });
+const page = await browser.newPage({ viewport: { width: 1500, height: 1260 } });
 const modal = page.locator('div.fixed.inset-0.z-50').filter({ has: page.getByPlaceholder('What needs doing?') }).locator(':scope > div').first();
 const input = modal.locator('input[type=file]');
 
@@ -40,7 +40,7 @@ try {
         await modal.screenshot({ path: 'proof/create-over-limit.png' });
         await modal.getByRole('button', { name: 'Close', exact: true }).click();
         await showTask(fixture.createTitle);
-        const created = modal.getByText('create-20mb.pdf', { exact: true });
+        const created = modal.getByRole('link', { name: /create-20mb\.pdf.*20\.0 MB/ });
         await expect(created).toBeVisible();
         await created.scrollIntoViewIfNeeded();
         await modal.screenshot({ path: 'proof/create-20mb-saved.png' });
@@ -52,6 +52,10 @@ try {
     await modal.getByRole('button', { name: 'Close', exact: true }).click();
 
     await showTask(fixture.editTitle);
+    const edited = modal.getByRole('link', { name: /edit-20mb\.pdf.*20\.0 MB/ });
+    await expect(edited).toBeVisible();
+    await edited.scrollIntoViewIfNeeded();
+    await modal.screenshot({ path: fixture.candidate ? 'proof/edit-20mb-saved.png' : 'proof/baseline-edit-20mb-saved.png' });
     if (fixture.candidate) {
         await input.setInputFiles(pdf('edit-21mb.pdf', 21));
         const warning = modal.getByRole('alert');
@@ -59,10 +63,6 @@ try {
         await warning.scrollIntoViewIfNeeded();
         await modal.screenshot({ path: 'proof/edit-over-limit.png' });
     }
-    const edited = modal.getByText('edit-20mb.pdf', { exact: true });
-    await expect(edited).toBeVisible();
-    await edited.scrollIntoViewIfNeeded();
-    await modal.screenshot({ path: fixture.candidate ? 'proof/edit-20mb-saved.png' : 'proof/baseline-edit-20mb-saved.png' });
 } finally {
     await browser.close();
 }
