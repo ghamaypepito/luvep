@@ -12,11 +12,11 @@ use Illuminate\Validation\ValidationException;
 
 class EquipmentAcknowledgement
 {
-    public function create(User $actor, HrEmployee $employee, HrEquipment $asset): void
+    public function create(User $actor, HrEmployee $employee, HrEquipment $asset, array $files = [], bool $draft = false): void
     {
-        HrEquipmentIssuance::create([
+        $issuance = HrEquipmentIssuance::create([
             'hr_equipment_id' => $asset->id, 'hr_employee_id' => $employee->id, 'issued_by' => $actor->id,
-            'asset_version' => $asset->version, 'status' => 'pending',
+            'asset_version' => $asset->version, 'status' => $draft ? 'draft' : 'pending',
             'snapshot' => [
                 'employee' => $employee->user?->name, 'employee_number' => $employee->employee_number,
                 'department' => $employee->department, 'position' => $employee->position, 'issuer' => $actor->name,
@@ -26,6 +26,13 @@ class EquipmentAcknowledgement
             ],
             'declaration' => HrEquipmentIssuance::DECLARATION, 'consent' => HrEquipmentIssuance::CONSENT,
         ]);
+        foreach ($files as $file) {
+            $attributes = app(HrFile::class)->validate($file);
+            $issuance->files()->create([
+                'original_filename' => $attributes['original_filename'], 'mime' => $attributes['mime'],
+                'contents' => base64_encode(file_get_contents($file->getRealPath())),
+            ]);
+        }
     }
 
     public function owns(User $actor, HrEquipmentIssuance $issuance): bool
@@ -90,12 +97,35 @@ class EquipmentAcknowledgement
         });
     }
 
+    public function publish(User $actor, HrEquipmentIssuance $issuance, int $revision): void
+    {
+        abort_unless(app(EquipmentService::class)->canManage($actor), 403);
+        $this->updateCurrent($issuance, $revision, function (HrEquipmentIssuance $current, HrEquipment $asset) use ($actor) {
+            abort_unless($current->status === 'draft' && $asset->status === 'reserved', 409);
+            abort_unless($current->employee->status === 'active', 409, 'The employee must be active before equipment can be issued.');
+            $current->update(['status' => 'pending', 'revision' => $current->revision + 1]);
+            $asset->update(['status' => 'issued']);
+            app(EquipmentService::class)->recordIssue($actor, $asset);
+        });
+    }
+
+    public function cancel(User $actor, HrEquipmentIssuance $issuance, int $revision): void
+    {
+        abort_unless(app(EquipmentService::class)->canManage($actor), 403);
+        $this->updateCurrent($issuance, $revision, function (HrEquipmentIssuance $current, HrEquipment $asset) use ($actor) {
+            abort_unless($current->status === 'draft' && $asset->status === 'reserved', 409);
+            $current->update(['status' => 'cancelled_draft']);
+            $asset->update(['status' => 'available', 'hr_employee_id' => null, 'issued_at' => null, 'version' => $asset->version + 1]);
+            app(HrAudit::class)->record($actor, 'equipment.draft_cancelled', $current, ['version' => $current->revision]);
+        });
+    }
+
     private function updateCurrent(HrEquipmentIssuance $issuance, int $revision, callable $change): void
     {
         DB::transaction(function () use ($issuance, $revision, $change) {
             $asset = HrEquipment::whereKey($issuance->hr_equipment_id)->lockForUpdate()->firstOrFail();
             $current = HrEquipmentIssuance::whereKey($issuance->id)->lockForUpdate()->firstOrFail();
-            abort_unless(in_array($asset->status, ['issued', 'pending_return'], true) && $asset->latestIssuance?->id === $current->id
+            abort_unless(in_array($asset->status, ['issued', 'pending_return', 'reserved'], true) && $asset->latestIssuance()->value('hr_equipment_issuances.id') === $current->id
                 && (int) $current->revision === $revision, 409, 'This issuance changed. Reopen it to review the latest details.');
             $change($current, $asset);
         }, 3);

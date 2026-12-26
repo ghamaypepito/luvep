@@ -8,6 +8,8 @@ export const acknowledgementLabels = {
     issue_raised: "Concern reported",
     signed: "Signed",
     cancelled: "Closed on return",
+    draft: "Draft",
+    cancelled_draft: "Cancelled draft",
 };
 
 function SignaturePad({ canvas, onChange }) {
@@ -105,13 +107,15 @@ function ReviewAction({ record, action }) {
         concern: "Report a concern",
         reopen: "Correct details and reopen",
         remind: "Send reminder",
+        publish: "Issue and request signature",
+        cancel: "Cancel draft",
     };
     const submit = (event) => {
         event.preventDefault();
         form.post(hrPath(`/equipment/issuances/${record.id}/${action}`), { preserveScroll: true });
     };
-    if (action === "remind") {
-        return <form onSubmit={submit}>
+    if (["remind", "publish", "cancel"].includes(action)) {
+        return <form onSubmit={submit} style={{ marginBlock: 4 }}>
             <button className="hr-button-secondary" disabled={form.processing}>{labels[action]}</button>
         </form>;
     }
@@ -144,14 +148,22 @@ export default function EquipmentAcknowledgements({ issuances, manage }) {
                 <dl style={{ display: "grid", gridTemplateColumns: "minmax(100px, 1fr) 3fr", gap: "4px 12px" }}>
                     {Object.entries({
                         Employee: asset.employee, "Employee ID": asset.employee_number, Department: asset.department,
-                        Position: asset.position, "Issue date": asset.date_issued, Category: asset.category,
+                        Position: asset.position, "Issue date": asset.date_issued, "Issued by": asset.issuer, Category: asset.category,
                         "Serial number": asset.serial_number, "Condition at issue": asset.condition || "Unspecified",
-                        Accessories: asset.details.accessories || "Unspecified", "Expected return": asset.details.expected_return,
-                        Notes: asset.details.notes,
+                        Accessories: asset.details.accessories || "Unspecified", ...record.detail_values,
                     }).filter(([, value]) => value).map(([label, value]) => (
                         <div key={label} style={{ display: "contents" }}><dt>{label}</dt><dd style={{ margin: 0, whiteSpace: "pre-wrap" }}>{value}</dd></div>
                     ))}
                 </dl>
+                {record.files?.length > 0 && <ul>
+                    {record.files.map((file) => <li key={file.id}>
+                        <a className="hr-text-link" href={hrPath(`/equipment/issuances/${record.id}/files/${file.id}`)}>{file.original_filename}</a>
+                    </li>)}
+                </ul>}
+                {record.status === "draft" && manage && <>
+                    <ReviewAction record={record} action="publish" />
+                    <ReviewAction record={record} action="cancel" />
+                </>}
                 {record.status === "pending" && <p>{record.declaration}</p>}
                 {record.status === "pending" && record.can_sign && <><Sign record={record} /><ReviewAction record={record} action="concern" /></>}
                 {record.status === "pending" && manage && <ReviewAction record={record} action="remind" />}
