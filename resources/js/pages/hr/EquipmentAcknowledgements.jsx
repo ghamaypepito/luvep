@@ -79,11 +79,11 @@ function Sign({ record }) {
         <fieldset disabled={form.processing}>
             <legend>Signature method</legend>
             <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <input type="radio" name={`signature-${record.id}`} checked={form.data.method === "typed"} onChange={() => choose("typed")} />
+                <input style={{ width: "auto" }} type="radio" name={`signature-${record.id}`} checked={form.data.method === "typed"} onChange={() => choose("typed")} />
                 Type my full legal name
             </label>
             <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <input type="radio" name={`signature-${record.id}`} checked={form.data.method === "drawn"} onChange={() => choose("drawn")} />
+                <input style={{ width: "auto" }} type="radio" name={`signature-${record.id}`} checked={form.data.method === "drawn"} onChange={() => choose("drawn")} />
                 Draw my signature
             </label>
         </fieldset>
@@ -91,7 +91,7 @@ function Sign({ record }) {
             ? <label>Full legal name<input autoComplete="name" required maxLength={255} value={form.data.name} onChange={(event) => form.setData("name", event.target.value)} /></label>
             : <SignaturePad canvas={canvas} onChange={(drawing) => form.setData("drawing", drawing)} />}
         <label style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-            <input type="checkbox" required checked={form.data.consent} onChange={(event) => form.setData("consent", event.target.checked)} />
+            <input style={{ width: "auto" }} type="checkbox" required checked={form.data.consent} onChange={(event) => form.setData("consent", event.target.checked)} />
             <span>{record.consent}</span>
         </label>
         <div><button className="hr-button" disabled={form.processing || (form.data.method === "drawn" && !form.data.drawing)}>Sign acknowledgement</button></div>

@@ -43,7 +43,8 @@ class HrNotificationRecipients
                 ->filter(fn ($u) => app(HrAccess::class)->employee($u)?->id === $employee?->id)->values();
         }
         if ($event->type === 'equipment.concern_raised') {
-            return User::whereIn('id', $ids)->get()
+            return User::where(fn ($query) => $query->whereIn('id', $ids)->orWhereJsonContains('module_permissions', 'hr.operations.manage'))
+                ->where('id', '!=', $event->actor_id)->get()
                 ->filter(fn ($u) => app(EquipmentService::class)->canManage($u))->values();
         }
         if ($event->subject instanceof \App\Models\HrRequest) {
