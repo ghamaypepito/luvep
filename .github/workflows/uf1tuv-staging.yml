@@ -37,17 +37,18 @@ jobs:
               "cd /var/www/epathways-staging && QA_RUN=$key QA_MODE=$1 php" < .github/staging-tests/uf1tuv.php
           }
           for attempt in {1..18}; do
-            if run_fixture ready; then break; fi
+            if readiness=$(run_fixture ready); then break; fi
             test "$attempt" -lt 18
             sleep 20
           done
+          echo "$readiness"
           tunnel_pid=''
           trap 'status=$?; if [ -n "$tunnel_pid" ]; then kill "$tunnel_pid" 2>/dev/null || true; fi; rm -f "$fixture"; run_fixture cleanup || status=1; exit "$status"' EXIT
           run_fixture setup > "$fixture"
           staging_origin='https://staging.epathways.co.nz'
           hr_gateway_status=$(curl -sS -o /dev/null -w '%{http_code}' "$staging_origin/portal/hr/equipment")
           echo "Public staging HR route status without a session: $hr_gateway_status"
-          if [ "$hr_gateway_status" = 404 ]; then
+          if [ "$hr_gateway_status" = 404 ] || [[ "$readiness" = *"HR enabled: no"* ]]; then
             remote_port=$((20000 + GITHUB_RUN_ID % 20000 + GITHUB_RUN_ATTEMPT))
             local_port=18249
             ssh -T -o ExitOnForwardFailure=yes -o StrictHostKeyChecking=accept-new \

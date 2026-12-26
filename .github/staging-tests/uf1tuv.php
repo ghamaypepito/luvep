@@ -27,6 +27,10 @@ if (! class_exists(HrEquipmentIssuance::class) || ! Schema::hasTable('hr_equipme
     exit(1);
 }
 if (getenv('QA_MODE') === 'ready') {
+    if (! str_contains(file_get_contents('resources/js/pages/hr/EquipmentAcknowledgements.jsx'), 'width: "auto"')) {
+        fwrite(STDERR, "Waiting for the final signature-control revision.\n");
+        exit(1);
+    }
     $route = app('router')->getRoutes()->match(\Illuminate\Http\Request::create($origin.'/portal/hr/equipment'));
     echo 'Staging CLI route: '.$route->getName().'; HR enabled: '.(config('hr.enabled') ? 'yes' : 'no')."\n";
     exit;

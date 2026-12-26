@@ -32,6 +32,6 @@ $app->afterBootstrapping(\Illuminate\Foundation\Bootstrap\LoadConfiguration::cla
 $app->handleRequest(\Illuminate\Http\Request::capture());
 PHP
 cd public
-php -S "127.0.0.1:$QA_PORT" "$router" &
+timeout --signal=TERM 300 php -S "127.0.0.1:$QA_PORT" "$router" &
 php_pid=$!
 wait "$php_pid"
