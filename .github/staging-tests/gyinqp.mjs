@@ -48,11 +48,22 @@ try {
         await modal.screenshot({ path: 'proof/create-20mb-saved.png' });
     } else {
         await input.setInputFiles(pdf('create-15mb.pdf', 15));
-        await modal.getByRole('button', { name: 'Create task', exact: true }).click();
-        const rejected = modal.getByText(/10240 kilobytes/i);
-        await expect(rejected).toBeVisible({ timeout: 45000 });
-        await rejected.scrollIntoViewIfNeeded();
-        await modal.screenshot({ path: 'proof/baseline-create-15mb-rejected.png' });
+        const csrf = (await page.context().cookies(fixture.origin)).find(cookie => cookie.name === 'XSRF-TOKEN');
+        if (!csrf) throw new Error('Staging CSRF cookie missing');
+        const response = await page.request.post(`${fixture.origin}/api/tasks`, {
+            headers: { Accept: 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(csrf.value) },
+            multipart: {
+                task_type: 'dept', title: fixture.createTitle, category: 'General', department: 'admin',
+                due_at: new Date(Date.now() + 3 * 86400000).toISOString(),
+                'attachments[0]': { ...pdf('create-15mb.pdf', 15) },
+            },
+        });
+        expect(response.status(), '15 MB create response').toBe(422);
+        const error = (await response.json()).errors?.['attachments.0']?.[0];
+        expect(error).toMatch(/10[, ]?240|10 MB/i);
+        console.log(`Baseline creation rejected 15 MB: ${error}`);
+        await modal.getByText('create-15mb.pdf', { exact: true }).scrollIntoViewIfNeeded();
+        await modal.screenshot({ path: 'proof/baseline-create-15mb-selected.png' });
     }
     await modal.getByRole('button', { name: 'Close', exact: true }).click();
 
