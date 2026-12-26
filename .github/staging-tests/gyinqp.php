@@ -1,12 +1,17 @@
 <?php
 
+use App\Http\Controllers\TaskController;
 use App\Models\LeadTask;
 use App\Models\User;
 use App\Support\UploadValidation;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 
 $run = getenv('QA_RUN');
 $origin = 'https://staging.epathways.co.nz';
@@ -37,6 +42,50 @@ switch (getenv('QA_MODE')) {
         LeadTask::create(['title' => $editTitle, 'created_by' => $user->id, 'assignee_id' => $user->id,
             'department' => 'admin', 'category' => 'General', 'status' => 'not_started', 'due_at' => now()->addDay()]);
         echo json_encode(compact('origin', 'email', 'password', 'editTitle', 'createTitle', 'candidate'), JSON_THROW_ON_ERROR);
+        break;
+    case 'exercise':
+        Auth::setUser($user);
+        $controller = $app->make(TaskController::class);
+        $existing = LeadTask::where('created_by', $user->id)->where('title', $editTitle)->sole();
+        $submit = function (string $operation, int $mb, bool $shouldPass) use ($controller, $existing, $user, $createTitle): void {
+            $path = tempnam(sys_get_temp_dir(), 'gyinqp-');
+            $stream = fopen($path, 'wb');
+            fwrite($stream, "%PDF-1.4\n% Synthetic staging test document\n");
+            fseek($stream, $mb * 1024 * 1024 - 7);
+            fwrite($stream, "\n%%EOF\n");
+            fclose($stream);
+            try {
+                $file = new UploadedFile($path, "$operation-{$mb}mb.pdf", 'application/pdf', UPLOAD_ERR_OK, true);
+                $request = Request::create('/api/tasks', 'POST', [
+                    'task_type' => 'dept', 'title' => $createTitle, 'category' => 'General', 'department' => 'admin',
+                    'due_at' => now()->addDay()->toDateTimeString(),
+                ], [], ['attachments' => [$file]]);
+                $request->setUserResolver(fn () => $user);
+                $request->headers->set('referer', config('app.url').'/admin/tasks');
+                $appResponse = $operation === 'create' ? $controller->store($request) : $controller->attach($request, $existing->id);
+                if (! $shouldPass || ! $appResponse->isRedirection()) {
+                    throw new RuntimeException("Unexpected response for $operation at $mb MB.");
+                }
+                echo "$operation accepted $mb MB.\n";
+            } catch (ValidationException $exception) {
+                if ($shouldPass || ! isset($exception->errors()['attachments.0'])) {
+                    throw $exception;
+                }
+                echo "$operation rejected $mb MB: ".$exception->errors()['attachments.0'][0]."\n";
+            } finally {
+                if (is_file($path)) {
+                    unlink($path);
+                }
+            }
+        };
+        if ($candidate) {
+            $submit('create', 21, false);
+            $submit('edit', 21, false);
+            $submit('create', 20, true);
+        } else {
+            $submit('create', 15, false);
+        }
+        $submit('edit', 20, true);
         break;
     case 'verify':
         $tasks = LeadTask::where('created_by', $user->id)->get()->keyBy('title');

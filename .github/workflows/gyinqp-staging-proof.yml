@@ -37,6 +37,7 @@ jobs:
           }
           trap 'status=$?; rm -f "$fixture"; run_fixture cleanup || status=1; exit "$status"' EXIT
           run_fixture setup > "$fixture"
+          run_fixture exercise
           node .github/staging-tests/gyinqp.mjs "$fixture"
           run_fixture verify
       - uses: actions/upload-artifact@v4
