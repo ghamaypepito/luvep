@@ -6,13 +6,17 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     env:
       VPS_USER: ${{ secrets.VPS_USER }}
       VPS_HOST: ${{ secrets.VPS_HOST }}
     steps:
       - uses: actions/checkout@v4
+      - name: Check production SSH availability
+        run: |
+          install -d -m 700 ~/.ssh
+          ssh-keyscan -H -T 12 -t ed25519 "$VPS_HOST" >> ~/.ssh/known_hosts
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
@@ -20,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p proof
-          ssh -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" \
+          ssh -o ConnectTimeout=15 -o StrictHostKeyChecking=yes "$VPS_USER@$VPS_HOST" \
             'cd /var/www/epathways-production && for attempt in $(seq 1 30); do if grep -Fq 14a51a78bc1a7bb9a590a3508d1cc536c4fc35ca .deployment-source.json; then exec php; fi; sleep 10; done; exit 1' \
             < .github/production-tests/gyinqp.php | tee proof/task-upload-check.txt
       - uses: actions/upload-artifact@v4
