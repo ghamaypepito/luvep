@@ -31,7 +31,9 @@ class EquipmentController extends Controller
         $scope = $preview || $mine ? [] : $service->scopedEmployees($actor);
         $ids = array_values(array_unique([...$scope, ...($subject ? [$subject->id] : [])]));
         $profile = $manage && $request->integer('employee') > 0 ? HrEmployee::with('user')->findOrFail($request->integer('employee')) : null;
-        $items = HrEquipment::with(['employee.user', 'latestIssuance:id,hr_equipment_id,status,revision'])
+        $items = HrEquipment::with(['employee.user', 'latestIssuance' => fn ($query) => $query->select(
+            'hr_equipment_issuances.id', 'hr_equipment_issuances.hr_equipment_id', 'hr_equipment_issuances.status',
+        )])
             ->when(! $manage, fn ($q) => $q->whereIn('hr_employee_id', $ids)->where('status', '!=', 'reserved'))
             ->when($profile, fn ($q) => $q->where('hr_employee_id', $profile->id))->latest('id')->get()
             ->map(fn ($i) => [...$i->only(['id', 'asset_tag', 'description', 'status', 'version', 'source', 'issued_at', 'returned_at', 'condition', 'category', 'serial_number', 'details']),
