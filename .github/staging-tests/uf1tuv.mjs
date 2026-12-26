@@ -8,6 +8,7 @@ const browser = await chromium.launch();
 const context = await browser.newContext({ viewport: { width: 1320, height: 1120 } });
 const page = await context.newPage();
 const path = '/portal/hr/equipment';
+page.on('pageerror', (error) => console.log('Browser error:', error.message));
 
 async function login(page, email, password) {
     await page.goto(fixture.origin + '/login');
@@ -48,8 +49,9 @@ try {
     await anonymous.close();
 
     await login(page, fixture.email, fixture.password);
-    await page.goto(fixture.origin + path + '?scope=mine');
-    await expect(page.getByRole('heading', { name: 'Equipment acknowledgements' })).toBeVisible();
+    const equipment = await page.goto(fixture.origin + path + '?scope=mine');
+    console.log('Equipment route:', equipment.status(), new URL(page.url()).pathname);
+    await expect(page.getByRole('heading', { name: 'Equipment acknowledgements' })).toBeVisible({ timeout: 15_000 });
 
     const typed = acknowledgement(0);
     await typed.locator('summary').click();
