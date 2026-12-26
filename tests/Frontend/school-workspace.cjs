@@ -26,6 +26,7 @@ const props = { school: { id: 1, name: 'Synthetic School' }, today: '2026-11-24'
         tuition_fees: [null, { label: 'Legacy zero fee', amount: 0 }], entry_requirements: [null, { intro: 'Recorded requirement', bullets: null }] }, { id: 11, title: 'Course Two', status: 'published' }],
     students: [{ id: 20, first_name: 'Synthetic', last_name: 'Student', school_id: 1 }, { id: 21, first_name: 'Review', last_name: 'Student', school_id: 1 }],
     studentAssociations: [{ key: '21-0', lead_id: 21, program_id: 10, programme: 'Course One', intake: 'March 2027' }],
+    studentProgress: { 20: 'Started Course', 21: 'Course Ongoing' },
     emailContacts: [{ name: 'School Contact', email: 'contact@example.test' }],
     staff: [{ id: 30, name: 'Synthetic Staff' }],
     statuses: { enrolment: ['Enrolled', 'Currently Studying', 'Completed', 'Deferred', 'Withdrawn'], communication: ['Pending', 'Completed', 'Awaiting Response'], intake: ['Open', 'Closing Soon', 'Closed', 'Fully Booked', 'Postponed'] },
@@ -86,6 +87,19 @@ const workspaceForm = () => document.querySelector('main > form');
     assert.match(document.body.textContent, /overdue/); assert.match(document.body.textContent, /deadline passed/);
     assert.ok(document.querySelector('a[href="/portal/education/leads/20"]'));
     assert.ok(document.querySelector('a[href="/portal/education/leads/21"]'), 'Unconfirmed association remains visible without inflating totals');
+    assert.match(document.querySelector('section[aria-label="Student Enrolments"]').textContent, /Education stage: Course Ongoing/);
+    await change('Intake year', '2026');
+    assert.equal(count('Enrolled students'), '0');
+    await change('Intake year', '2027');
+    assert.equal(count('Enrolled students'), '1', 'A yearly cohort counts distinct confirmed students');
+    await change('Intake month', '02');
+    assert.equal(count('Currently studying'), '1');
+    assert.equal(document.querySelectorAll('section[aria-label="Student Enrolments"] article').length, 1);
+    await change('Intake month', '03');
+    assert.equal(count('Enrolled students'), '0', 'An associated student in the selected month still does not count as an enrolment');
+    assert.ok(document.querySelector('a[href="/portal/education/leads/21"]'));
+    assert.match(document.querySelector('[aria-label="Education stages for linked students"]').textContent, /Started Course0Course Ongoing1Completed0/);
+    await change('Intake year', '');
     await change('Filter programme', '11');
     assert.equal(document.querySelectorAll('section[aria-label="Student Enrolments"] article').length, 1);
     await change('Filter intake', 'February');
