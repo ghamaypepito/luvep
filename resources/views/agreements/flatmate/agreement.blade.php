@@ -32,6 +32,7 @@
     $layoutVersion = $data['layout_version'] ?? null;
     $revised = $layoutVersion === \App\Models\AccommodationAgreement::LAYOUT_EXALT_2026_11;
     $termsFirst = $revised || $layoutVersion === \App\Models\AccommodationAgreement::LAYOUT_TERMS_FIRST;
+    $packagesAfterHouseRules = $revised && ($data['welcome_packages_after_house_rules'] ?? false);
     $title = $revised && $agreementType === 'whole_property'
         ? 'Whole Property Tenancy Agreement'
         : ($titles[$agreementType] ?? 'Flat/House Sharing Agreement');
@@ -61,6 +62,9 @@
         @include($termsView)
         <div class="appendix">@include('agreements.flatmate._house_rules', ['showGeneralHeading' => ! ($revised && $isTransient)])</div>
     @endif
+@if($packagesAfterHouseRules)
+    @include('agreements.flatmate._welcome_packages')
+@endif
     <div class="doc-title{{ $termsFirst ? ' appendix' : '' }}">{{ $title }}</div>
     <p class="prop-line">PROPERTY ADDRESS: <span class="val">{!! $f($data['property_address'] ?? '', '[Full property address]') !!}</span></p>
     @if($isTransient)
@@ -266,7 +270,9 @@
     {{-- ---------- Signatures (sub-tenants + Exalt Property Management) ---------- --}}
     @php $signature = $signature ?? null; $signedMeta = $signedMeta ?? null; $adminSignature = $adminSignature ?? null; $adminName = $adminName ?? null; @endphp
     @if($revised)
+    @unless($packagesAfterHouseRules)
         @include('agreements.flatmate._welcome_packages')
+    @endunless
         <div class="appendix">@include('agreements.flatmate._declaration', ['signature' => null, 'signedMeta' => null])</div>
     @endif
     <h2 class="section{{ $revised ? ' appendix' : '' }}">Signatures</h2>
