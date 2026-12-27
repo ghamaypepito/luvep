@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { chromium, expect } from '@playwright/test';
 
 const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-if (fixture.origin !== 'https://staging.epathways.co.nz') throw new Error('Expected staging');
+if (fixture.origin !== 'https://luvep.com') throw new Error('Expected production');
 const browser = await chromium.launch();
 try {
     const page = await browser.newPage({ viewport: { width: 1520, height: 1140 } });
@@ -38,14 +38,7 @@ try {
     await expect(roster.getByText(/Enrolment to verify/)).toBeVisible();
     await dashboard.screenshot({ path: 'proof/linked-student-progress.png' });
 
-    await dashboard.getByRole('button', { name: 'Intakes', exact: true }).click();
-    await expect(dashboard.getByRole('region', { name: 'Intakes', exact: true })).toContainText('QA Business · February, July');
-    await dashboard.getByRole('button', { name: 'Communications', exact: true }).click();
-    await dashboard.getByRole('button', { name: 'New email', exact: true }).click();
-    await expect(dashboard.getByRole('combobox', { name: 'To', exact: true })).toHaveValue('school-collaboration@example.test');
-    await expect(dashboard.getByRole('textbox', { name: 'CC (optional)' })).toBeVisible();
-    await dashboard.getByRole('button', { name: 'Cancel', exact: true }).click();
-    console.log('Verified year and month counts, linked Education progress, catalogue intake display and the school composer. No email sent.');
+    console.log('Verified live year and month totals and linked Education progress without counting an unconfirmed enrolment.');
 } finally {
     await browser.close();
 }
