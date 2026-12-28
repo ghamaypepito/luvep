@@ -114,9 +114,14 @@ try {
     await expect(page.getByText('No Job Checks to display.', { exact: true })).toBeVisible();
 
     await page.goto(scopedDirectory);
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await directory.getByRole('button', { name: 'Actions for Aroha Produce Ltd', exact: true }).click();
+    await page.getByRole('menu').getByRole('button', { name: 'Copy tracking link' }).click();
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(data.origin + '/portal/employer/track/' + data.ids[0]);
     await directory.getByRole('button', { name: 'Actions for Harbour Hospitality Ltd', exact: true }).click();
     await page.getByRole('menu').getByRole('button', { name: 'Claim / assign' }).click();
-    await page.getByLabel('Immigration staff', { exact: true }).selectOption(String(data.staffId));
+    await page.getByRole('dialog').getByRole('combobox').selectOption(String(data.staffId));
     await waitForSave(base + '/' + data.ids[1] + '/referral', 'PATCH',
         () => page.getByRole('button', { name: 'Save referral', exact: true }).click());
     await expect(records().filter({ hasText: 'Harbour Hospitality Ltd' })).toContainText('Employer QA Administrator');
