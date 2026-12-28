@@ -6,7 +6,7 @@ const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 if (fixture.origin !== 'https://staging.epathways.co.nz') throw new Error('Expected staging');
 const browser = await chromium.launch();
 try {
-    const page = await browser.newPage({ viewport: { width: 1500, height: 1100 } });
+    const page = await browser.newPage({ baseURL: fixture.origin, viewport: { width: 1500, height: 1100 } });
     page.setDefaultTimeout(15000);
     await page.goto(fixture.origin + '/login');
     await page.locator('#email').fill(fixture.staffEmail);
