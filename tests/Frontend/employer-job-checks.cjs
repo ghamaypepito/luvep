@@ -79,7 +79,7 @@ const EmployerDashboard = load('../../EmployerClientDashboard');
 const root = createRoot(document.getElementById('root'));
 
 function field(name) {
-    return [...document.querySelectorAll('label')]
+    return document.querySelector(`input[aria-label="${name}"], select[aria-label="${name}"]`) ?? [...document.querySelectorAll('label')]
         .find(label => (label.firstChild.nodeType === 3 ? label.firstChild.textContent : label.firstElementChild.textContent) === name)
         ?.querySelector('input, select');
 }
@@ -157,9 +157,10 @@ async function render(props, Component = JobChecks) {
     const workspace = '/portal/immigration/employers';
     const directoryProps = { search: '', canManage: false, employerStageOptions, stageFilter: null, priorityFilter: null,
         sortColumn: 'employer', sortDirection: 'asc',
+        assignmentFilter: null, directoryViewCounts: { active: 1, archived: 0 },
         priorities: { urgent: 'Urgent', high: 'High', medium: 'Medium', low: 'Low', done: 'Done' },
         directoryCounts: { stages: { accredited: 1 }, priorities: { urgent: 1, high: 0, medium: 0, low: 0, done: 0, none: 0 }, total: 1 },
-        referralStaff: [],
+        referralStaff: [{ id: 7, name: 'Case manager' }],
         employerStages: { ...employerStageOptions, accredited: 'Accredited' },
         employers: { total: 1, data: [{ ...employer, contact_email: 'employer@example.test', stage: 'accredited',
             priority: 'urgent', referrer: { name: 'Case manager' }, file_count: 1 }] } };
@@ -168,16 +169,18 @@ async function render(props, Component = JobChecks) {
     assert.match(document.querySelector('tbody').textContent, /Accredited/);
     assert.match(document.querySelector('tbody').textContent, /Case manager/);
     assert.deepEqual([...document.querySelectorAll('thead th')].map(th => th.textContent),
-        ['Employer', 'Stage', 'Refer', 'Updated', 'Actions']);
+        ['Employer', 'Stage', 'Assigned staff', 'Files', 'Updated', 'Actions']);
     const sortButton = label => [...document.querySelectorAll('thead button')].find(button => button.textContent === label);
     assert.equal(sortButton('Employer').closest('th').getAttribute('aria-sort'), 'ascending');
     await React.act(async () => sortButton('Employer').click());
     assert.equal(requests.pop().data.direction, 'desc');
     await React.act(async () => sortButton('Stage').click());
-    assert.deepEqual(requests.pop().data, { search: null, stage: null, priority: null, view: null, sort: 'stage', direction: 'asc' });
+    assert.deepEqual(requests.pop().data, { search: null, stage: null, priority: null, view: null, assignment: null, sort: 'stage', direction: 'asc' });
     await render({ ...directoryProps, sortColumn: 'stage', sortDirection: 'asc', priorityFilter: 'urgent' }, Directory);
     await React.act(async () => sortButton('Stage').click());
-    assert.deepEqual(requests.pop().data, { search: null, stage: null, priority: 'urgent', view: null, sort: 'stage', direction: 'desc' });
+    assert.deepEqual(requests.pop().data, { search: null, stage: null, priority: 'urgent', view: null, assignment: null, sort: 'stage', direction: 'desc' });
+    await change('Assigned staff', '7');
+    assert.deepEqual(requests.pop().data, { search: null, stage: null, priority: 'urgent', view: null, assignment: '7', sort: 'stage', direction: 'asc' });
     await React.act(async () => sortButton('Updated').click());
     assert.equal(requests.pop().data.sort, 'updated');
     await render(directoryProps, Directory);
@@ -189,7 +192,7 @@ async function render(props, Component = JobChecks) {
     assert.deepEqual(requests.pop(), { method: 'post', url: `${workspace}/2/request-access`, data: {} });
     await change('Search employer name or identifier', 'Example');
     await submit('Search');
-    assert.deepEqual(requests.pop(), { method: 'get', url: workspace, data: { search: 'Example', stage: null, priority: null, view: null,
+    assert.deepEqual(requests.pop(), { method: 'get', url: workspace, data: { search: 'Example', stage: null, priority: null, view: null, assignment: null,
         sort: 'employer', direction: 'asc' } });
     await render({ ...directoryProps, employers: { ...directoryProps.employers,
         data: [{ ...directoryProps.employers.data[0], portal_account_exists: true }] } }, Directory);
@@ -197,15 +200,20 @@ async function render(props, Component = JobChecks) {
     assert.match(document.querySelector('[role="menu"]').textContent, /Portal access/);
     assert.equal([...document.querySelectorAll('[role="menu"] button')].some(button => button.textContent === 'Request portal access'), false);
     await React.act(async () => trigger.click());
-    await render({
-        ...directoryProps, employer, jobStages: stages, jobChecks: { data: [jobCheck] },
+    const profile = {
+        ...directoryProps, employer, jobStages: stages, jobChecks: { data: [jobCheck], total: 1 }, employerActivity: [],
         categories: { accreditation: 'Accreditation evidence' },
         documents: [{ id: 4, category: 'accreditation', original_name: 'certificate.pdf' }],
-    }, Directory);
+    };
+    await render({ ...profile, profileTab: 'documents' }, Directory);
     assert.equal(document.querySelector(`a[href="${workspace}/files/4"]`).getAttribute('aria-label'), 'Download certificate.pdf');
-    assert.equal(document.querySelector(`a[href="${workspace}/job-checks/15"]`).textContent, 'Cook');
     assert.doesNotMatch(document.body.textContent, /Upload document|Edit employer/);
+    await render({ ...profile, profileTab: 'job-checks' }, Directory);
+    assert.equal(document.querySelector(`a[href="${workspace}/job-checks/15"]`).textContent, 'Cook');
+    assert.deepEqual([...document.querySelectorAll('nav[aria-label="Employer profile sections"] a')].map(link => link.textContent),
+        ['Overview', 'Company Details', 'Contacts', 'Documents', 'Job Checks', 'Notes & Activity']);
     await render({ ...directoryProps, canManage: true }, Directory);
+    await React.act(async () => [...document.querySelectorAll('button')].find(button => button.textContent === 'Add employer').click());
     const employerStage = field('Employer stage');
     assert.equal(employerStage.value, 'for_assessment');
     assert.deepEqual([...employerStage.options].map(option => option.value).slice(1), Object.keys(employerStageOptions));
