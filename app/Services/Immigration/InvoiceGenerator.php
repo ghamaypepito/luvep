@@ -30,6 +30,8 @@ class InvoiceGenerator
 
     private const VIEW = 'invoices.tax-invoice';
 
+    private const SERVICE_FEE_PREFIX = 'Consulting and Service Fee';
+
     /** Invoice numbers start here when no invoice exists yet. */
     private const FIRST_NUMBER = 116;
 
@@ -117,7 +119,7 @@ class InvoiceGenerator
 
         if ($serviceFee > 0 || ($includeZeroFees && $serviceFee === 0.0)) {
             $items[] = [
-                'description' => "Consulting and Service Fee - [{$visaLabel} Application] (assessing client's eligibility, "
+                'description' => self::SERVICE_FEE_PREFIX." - [{$visaLabel} Application] (assessing client's eligibility, "
                     .'documents review, providing advice and lodging the above visa application on behalf of client) - pay in advance',
                 'quantity' => 1,
                 'unit_price' => $serviceFee,
@@ -184,12 +186,13 @@ class InvoiceGenerator
         $includeZeroFees = ! empty($o['include_zero_fee_items']);
         // Only Engagement invoices retain standard descriptions while fees are unset.
         $unconfiguredFee = $includeZeroFees ? 0.0 : null;
-        $serviceFees = [$serviceFee];
+        $gstBearingAmounts = empty($o['service_fee_excludes_gst']) ? [$serviceFee] : [];
 
         // Staff can supply a fully custom line-item list from the invoice
         // settings; otherwise fall back to the visa-derived default lines.
         if (! empty($o['items']) && is_array($o['items'])) {
             $items = [];
+            $gstBearingAmounts = [];
             foreach ($o['items'] as $it) {
                 $desc = trim((string) ($it['description'] ?? ''));
                 $qty = (float) ($it['quantity'] ?? 1);
@@ -197,12 +200,20 @@ class InvoiceGenerator
                 if ($desc === '' && $unit <= 0) {
                     continue; // skip blank rows
                 }
+                $amount = round($qty * $unit, 2);
                 $items[] = [
                     'description' => $desc,
                     'quantity' => $qty,
                     'unit_price' => $unit,
-                    'amount' => round($qty * $unit, 2),
+                    'amount' => $amount,
                 ];
+                // Older drafts have no per-line flag for the standard service fee.
+                $includesGst = isset($it['includes_gst'])
+                    ? filter_var($it['includes_gst'], FILTER_VALIDATE_BOOLEAN)
+                    : str_starts_with($desc, self::SERVICE_FEE_PREFIX.' - [');
+                if ($includesGst) {
+                    $gstBearingAmounts[] = $amount;
+                }
             }
         } else {
             $items = $this->defaultItems(
@@ -227,7 +238,7 @@ class InvoiceGenerator
 
             if (count($applicants) > 1) {
                 $groups = [];
-                $serviceFees = [];
+                $gstBearingAmounts = [];
                 $eng = app(EngagementDocumentGenerator::class);
                 foreach ($applicants as $a) {
                     $vm = $a['visa_model'];
@@ -237,7 +248,7 @@ class InvoiceGenerator
                     if ($incGst && $sf !== null) {
                         $sf = round($sf * (1 + VisaType::GST_RATE), 2);
                     }
-                    $serviceFees[] = $sf;
+                    $gstBearingAmounts[] = $sf;
                     // Per-applicant disbursement override (else the visa's INZ
                     // fee) — matches the written agreement's disbursement lines.
                     $inz = $includeDisbursement
@@ -272,10 +283,9 @@ class InvoiceGenerator
         $total = $groups
             ? array_sum(array_column($groups, 'subtotal'))
             : array_sum(array_column($items, 'amount'));
-        // The professional fees already include GST. Disclose only that portion,
-        // using the amounts actually billed for each applicant.
-        $includedGst = ! empty($o['show_included_gst']) && empty($o['items'])
-            ? array_sum(array_map(fn ($fee) => round((float) $fee * VisaType::GST_RATE / (1 + VisaType::GST_RATE), 2), $serviceFees))
+        // Disclose GST already included in the billed amounts without adding a charge.
+        $includedGst = ! empty($o['include_gst'])
+            ? array_sum(array_map(fn ($amount) => round((float) $amount * VisaType::GST_RATE / (1 + VisaType::GST_RATE), 2), $gstBearingAmounts))
             : 0;
 
         return [
