@@ -71,7 +71,7 @@ try {
         .screenshot({ path: 'proof/03-employer-profile.png' });
 
     await tab('Company Details').click();
-    await expect(page.getByText('Pack and distribute fresh produce.')).toBeVisible();
+    await expect(page.locator('p').filter({ hasText: /^Pack and distribute fresh produce\.$/ })).toBeVisible();
     await page.getByRole('link', { name: 'Edit employer', exact: true }).click();
     await page.getByLabel('Trading name', { exact: true }).fill('Aroha Produce Trading');
     await waitForSave('/portal/immigration/employer-job-checks/employers/' + data.ids[0], 'PATCH',
