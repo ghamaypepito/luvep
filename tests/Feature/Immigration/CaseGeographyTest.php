@@ -15,7 +15,7 @@ class CaseGeographyTest extends TestCase
     {
         $staff = User::factory()->create(['role' => 'immigration']);
         $case = Lead::create([
-            'first_name' => 'Test', 'email' => 'case-geography@example.test',
+            'first_name' => 'Test', 'last_name' => 'Applicant', 'email' => 'case-geography@example.test',
             'is_immigration_case' => true, 'citizenship' => '  iNDIAN ', 'residence_country' => 'NEW   ZEALAND',
         ]);
         $url = "/portal/immigration/cases/{$case->id}/personal";
@@ -38,7 +38,7 @@ class CaseGeographyTest extends TestCase
     {
         $staff = User::factory()->create(['role' => 'immigration']);
         $case = Lead::create([
-            'first_name' => 'Legacy', 'email' => 'legacy-geography@example.test',
+            'first_name' => 'Legacy', 'last_name' => 'Applicant', 'email' => 'legacy-geography@example.test',
             'is_immigration_case' => true, 'citizenship' => ' Legacy nationality ', 'residence_country' => 'Undetermined',
         ]);
         $url = "/portal/immigration/cases/{$case->id}/personal";
