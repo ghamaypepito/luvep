@@ -73,25 +73,30 @@ class AssessmentCaseLink
 
     public static function hasApplicantConflict(Model $intake, Lead $lead): bool
     {
+        return self::applicantConflictField($intake, $lead) !== null;
+    }
+
+    public static function applicantConflictField(Model $intake, Lead $lead): ?string
+    {
         if ($intake->dob && $lead->dob && ! $intake->dob->isSameDay($lead->dob)) {
-            return true;
+            return 'date of birth';
         }
 
         $normalize = static fn ($name) => Str::lower(Str::squish((string) $name));
         $names = [
-            [$normalize($intake->first_name), $normalize($lead->first_name)],
-            [$normalize($intake->last_name ?? $intake->family_name), $normalize($lead->last_name)],
+            'first name' => [$normalize($intake->first_name), $normalize($lead->first_name)],
+            'last name' => [$normalize($intake->last_name ?? $intake->family_name), $normalize($lead->last_name)],
         ];
-        foreach ($names as [$submitted, $stored]) {
+        foreach ($names as $field => [$submitted, $stored]) {
             if ($submitted !== '' && $stored !== '' && $submitted !== $stored) {
                 // Matching passport numbers and birth dates can support a recorded name change.
                 $passport = Str::upper(trim((string) $intake->passport_number));
 
-                return ! ($intake->dob && $lead->dob && $passport !== ''
-                    && $passport === Str::upper(trim((string) $lead->passport_number)));
+                return $intake->dob && $lead->dob && $passport !== ''
+                    && $passport === Str::upper(trim((string) $lead->passport_number)) ? null : $field;
             }
         }
 
-        return false;
+        return null;
     }
 }
