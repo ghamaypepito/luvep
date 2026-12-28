@@ -146,15 +146,15 @@
     @endforeach
     <table class="items" style="margin-top: 8px;">
         <tbody>
+            @if(!empty($included_gst))
+                @include('invoices.included-gst')
+            @endif
             <tr class="total">
                 <td style="width: 58%;"></td>
                 <td style="width: 12%;"></td>
                 <td class="num" style="width: 15%;">TOTAL {{ $currency ?? 'NZD' }}</td>
                 <td class="num" style="width: 15%;">{{ number_format($total, 2) }}</td>
             </tr>
-            @if(!empty($included_gst))
-                @include('invoices.included-gst')
-            @endif
         </tbody>
     </table>
 @else
@@ -176,15 +176,15 @@
                     <td class="num">{{ number_format($item['amount'], 2) }}</td>
                 </tr>
             @endforeach
+            @if(!empty($included_gst))
+                @include('invoices.included-gst')
+            @endif
             <tr class="total">
                 <td></td>
                 <td></td>
                 <td class="num">TOTAL {{ $currency ?? 'NZD' }}</td>
                 <td class="num">{{ number_format($total, 2) }}</td>
             </tr>
-            @if(!empty($included_gst))
-                @include('invoices.included-gst')
-            @endif
         </tbody>
     </table>
 @endif
