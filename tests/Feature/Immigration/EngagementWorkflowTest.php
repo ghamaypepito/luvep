@@ -791,7 +791,7 @@ class EngagementWorkflowTest extends TestCase
         $base = "/admin/leads/{$this->lead->id}";
         $preview = "{$base}/generate/engage_invoice/preview?engagement_type=immigration_advice";
         $this->get($preview.'&include_gst=1')->assertOk()
-            ->assertSeeTextInOrder(['2,070.00', '1,630.00', 'TOTAL NZD', '3,700.00', 'Includes GST (15%)', '270.00']);
+            ->assertSeeTextInOrder(['2,070.00', '1,630.00', 'Includes GST (15%)', '270.00', 'TOTAL NZD', '3,700.00']);
         $this->get($preview.'&include_gst=0')->assertOk()
             ->assertDontSeeText('Includes GST (15%)')->assertSeeText('3,430.00');
 
@@ -802,8 +802,7 @@ class EngagementWorkflowTest extends TestCase
         $preparedInvoice = collect($prepared['documents'])->firstWhere('type', 'invoice');
         $pdf = $this->get($preparedInvoice['preview_url'].'?download=1')->assertOk()->getContent();
         $text = (new Parser)->parseContent($pdf)->getText();
-        $this->assertMatchesRegularExpression('/Includes GST \(15%\)\s+270\.00/', $text);
-        $this->assertMatchesRegularExpression('/TOTAL NZD\s+3,700\.00/', $text);
+        $this->assertMatchesRegularExpression('/Includes GST \(15%\)\s+270\.00\s+TOTAL NZD\s+3,700\.00/', $text);
 
         $this->postJson("{$base}/engagement/save", ['token' => $prepared['token']])->assertOk();
         $invoice = LeadDocument::where('source_variant', 'invoice')->sole();

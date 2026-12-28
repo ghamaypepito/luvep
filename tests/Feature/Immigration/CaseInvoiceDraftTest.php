@@ -34,7 +34,7 @@ class CaseInvoiceDraftTest extends TestCase
         ];
         $query = http_build_query(['items' => json_encode($items)]);
         $this->get($base.'/preview?include_gst=1&'.$query)->assertOk()
-            ->assertSeeTextInOrder(['2,070.00', '1,630.00', 'TOTAL NZD', '3,700.00', 'Includes GST (15%)', '270.00']);
+            ->assertSeeTextInOrder(['2,070.00', '1,630.00', 'Includes GST (15%)', '270.00', 'TOTAL NZD', '3,700.00']);
         $this->get($base.'/preview?include_gst=0&'.$query)->assertOk()
             ->assertSeeText('3,700.00')->assertDontSeeText('Includes GST (15%)');
 
@@ -43,8 +43,7 @@ class CaseInvoiceDraftTest extends TestCase
         $review = $this->getJson($base.'/drafts/'.$draft['draft_key'].'/review?revision='.$draft['revision'])->assertOk()->json();
         $pdf = $this->get($review['pdf_url'])->assertOk()->getContent();
         $text = (new Parser)->parseContent($pdf)->getText();
-        $this->assertMatchesRegularExpression('/Includes GST \(15%\)\s+270\.00/', $text);
-        $this->assertMatchesRegularExpression('/TOTAL NZD\s+3,700\.00/', $text);
+        $this->assertMatchesRegularExpression('/Includes GST \(15%\)\s+270\.00\s+TOTAL NZD\s+3,700\.00/', $text);
         $this->assertEquals(3700, CaseInvoiceDraft::sole()->total);
         Mail::assertNothingOutgoing();
     }
