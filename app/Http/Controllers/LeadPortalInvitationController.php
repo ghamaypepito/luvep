@@ -379,7 +379,7 @@ class LeadPortalInvitationController extends Controller
                     throw ValidationException::withMessages(['error' => 'This email belongs to another portal account. Verify the existing account before granting access.']);
                 }
 
-                $plainPassword = $passphrases->generate();
+                $plainPassword = $passphrases->generateClientPassword();
                 $attributes = [
                     'name' => trim("{$lead->first_name} {$lead->last_name}") ?: 'Lead',
                     'password' => $plainPassword,
@@ -472,7 +472,7 @@ class LeadPortalInvitationController extends Controller
                     throw ValidationException::withMessages(['error' => 'Confirm before resetting this account’s password.']);
                 }
                 $reactivatingCase = $lead->is_immigration_case && $account->role === User::ROLE_REVOKED_LEAD;
-                $plainPassword = $passphrases->generate();
+                $plainPassword = $passphrases->generateClientPassword();
                 $updates = ['password' => $plainPassword, 'role' => User::ROLE_LEAD, 'remember_token' => null];
                 if ($reactivatingCase) {
                     $updates['is_active'] = true;
