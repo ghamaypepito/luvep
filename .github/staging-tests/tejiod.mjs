@@ -17,11 +17,11 @@ try {
         await expect(page.getByText('Document checklist', { exact: true })).toBeVisible();
         await page.getByText('Identity', { exact: true }).click();
     }
-    const fullPassport = () => page.getByRole('row').filter({ has: page.getByText('Passport (PDF)', { exact: true }) });
+    const fullPassport = () => page.getByRole('row', { name: /^Passport \(PDF\)/ });
     await openDocuments(fixture.cases.new);
     await expect(fullPassport()).toContainText('Passport.pdf');
     await expect(fullPassport()).toContainText('Submitted');
-    const bio = page.getByRole('row').filter({ has: page.getByText('Passport biographical page', { exact: true }) });
+    const bio = page.getByRole('row', { name: /^Passport biographical page/ });
     await expect(bio).toContainText('Not submitted');
     await page.getByText('Other (no checklist match)', { exact: true }).click();
     const other = page.getByRole('row').filter({ has: page.getByText('Other supporting documents.pdf', { exact: true }) });
@@ -33,7 +33,11 @@ try {
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel('Checklist item')).toContainText('Academic transcript');
     await page.screenshot({ path: 'proof/assign-to-checklist.png' });
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await dialog.getByLabel('Checklist item').selectOption('transcript');
+    await dialog.getByRole('button', { name: 'Assign document', exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await page.getByText('Education', { exact: true }).click();
+    await expect(page.getByRole('row', { name: /^Academic transcript/ })).toContainText('Other supporting documents.pdf');
 
     await openDocuments(fixture.cases.historical);
     await expect(fullPassport()).toContainText('Legacy Passport.pdf');
