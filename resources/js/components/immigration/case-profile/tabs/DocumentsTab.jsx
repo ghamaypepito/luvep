@@ -254,8 +254,9 @@ export default function DocumentsTab({
         };
     });
 
-    const unfilledItems = rows.filter((row) => !row.hidden && !row.document
-        && !["svf", "rfi", "recent_visa"].includes(row.key));
+    const assignableItems = rows.filter((row) => !row.hidden && !["svf", "rfi", "recent_visa"].includes(row.key));
+    const unfilledItems = assignableItems.filter((row) => !row.document);
+    const assignableKeys = new Set(assignableItems.map((row) => row.key));
     const orphanRows = orphans.map((d) => {
         // Adviser-generated engagement documents (Written Agreement + IAA
         // standards) get their own clearly-named group rather than being
@@ -604,8 +605,9 @@ export default function DocumentsTab({
                                         </tr>
                                         {! collapsed && groupRows.map((row) => (
                                             <Row
-                                                key={row.key}
+                                                key={`${row.key}:${row.document?.id ?? "empty"}`}
                                                 row={row}
+                                                assignmentItems={row.kind === "checklist" && assignableKeys.has(row.key) ? unfilledItems : row.assignmentItems}
                                                 leadId={lead.id}
                                                 docThreads={row.document ? (threadsByDoc.get(row.document.id) || []) : []}
                                                 threadsByDoc={threadsByDoc}
@@ -753,7 +755,7 @@ function ReviewerReplyBox({ leadId, docId }) {
     );
 }
 
-function Row({ row, leadId, docThreads = [], threadsByDoc = new Map(), keyThreads = [], reviewerReplies = [], caseStaff = [], vif = null, engagementSent = false, engagementSentAt = null, engagementSigned = false, engagementSignedAt = null, invoicePaid = false, invoicePaidAt = null, proofs = [] }) {
+function Row({ row, leadId, assignmentItems, docThreads = [], threadsByDoc = new Map(), keyThreads = [], reviewerReplies = [], caseStaff = [], vif = null, engagementSent = false, engagementSentAt = null, engagementSigned = false, engagementSignedAt = null, invoicePaid = false, invoicePaidAt = null, proofs = [] }) {
     const doc = row.document;
     const [verifyOpen, setVerifyOpen] = useState(false);
     const pageUrl = usePage().url || "";
@@ -917,7 +919,7 @@ function Row({ row, leadId, docThreads = [], threadsByDoc = new Map(), keyThread
                                     View
                                 </button>
                                 <FileMenu doc={d} leadId={leadId} checklistKey={row.kind === "checklist" ? row.key : null}
-                                    assignmentItems={row.assignmentItems} />
+                                    assignmentItems={assignmentItems} />
                             </div>
                         ))}
                     </div>
@@ -1344,10 +1346,13 @@ function FileMenu({ doc, leadId, checklistKey = null, assignmentItems = [] }) {
     const { props: menuProps, url: menuUrl } = usePage();
     const [recentVisaOpen, setRecentVisaOpen] = useState(false);
     const [assignmentOpen, setAssignmentOpen] = useState(false);
-    const canClassifyRecentVisa = (menuUrl || "").startsWith("/portal/immigration/")
+    const canClassifyUpload = (menuUrl || "").startsWith("/portal/immigration/")
         && menuProps?.auth?.user?.is_active
         && ["admin", "super_admin", "immigration", "immigration_manager", "immigration_adviser"].includes(menuProps.auth.user.role)
-        && !checklistKey && !doc.request_id && doc.source === "upload" && (!doc.source_variant || doc.source_variant.startsWith("outcome:"));
+        && !doc.request_id && doc.source === "upload";
+    const canAssignChecklist = canClassifyUpload && !doc.source_variant && assignmentItems.length > 0;
+    const canClassifyRecentVisa = canClassifyUpload && !checklistKey
+        && (!doc.source_variant || doc.source_variant.startsWith("outcome:"));
     const [open, setOpen] = useState(false);
     const [confirming, setConfirming] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -1482,7 +1487,7 @@ function FileMenu({ doc, leadId, checklistKey = null, assignmentItems = [] }) {
                                 {uploading ? "Uploading…" : "Replace"}
                             </button>
                         )}
-                        {canClassifyRecentVisa && assignmentItems.length > 0 && (
+                        {canAssignChecklist && (
                             <button type="button" onClick={() => { btnRef.current?.focus(); close(); setAssignmentOpen(true); }}
                                 className="w-full text-left px-3 py-1.5 text-[12px] text-gray-700 hover:bg-gray-50">
                                 Assign to checklist
