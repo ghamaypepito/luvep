@@ -7,21 +7,21 @@ use Illuminate\Support\Str;
 
 $run = getenv('QA_RUN');
 $mode = getenv('QA_MODE');
-$origin = 'https://staging.epathways.co.nz';
-if (realpath(getcwd()) !== '/var/www/epathways-staging' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) {
+$origin = 'https://luvep.com';
+if (realpath(getcwd()) !== '/var/www/epathways-production' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) {
     exit(1);
 }
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_staging') {
+if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_production') {
     exit(1);
 }
 
 $code = "W9J5J7-{$run}";
-$staffEmail = "qa-w9j5j7-staff-{$run}@example.test";
-$adviserEmail = "qa-w9j5j7-adviser-{$run}@example.test";
-$clientEmail = "qa-w9j5j7-client-{$run}@example.test";
+$staffEmail = "qa-w9j5j7-live-staff-{$run}@example.test";
+$adviserEmail = "qa-w9j5j7-live-adviser-{$run}@example.test";
+$clientEmail = "qa-w9j5j7-live-client-{$run}@example.test";
 try {
     if ($mode === 'cleanup') {
         DB::transaction(function () use ($code, $staffEmail, $adviserEmail, $clientEmail) {
@@ -38,7 +38,7 @@ try {
         exit;
     }
     if ($mode !== 'setup' || ! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Services/Immigration/InvoiceGenerator.php'))) {
-        throw new RuntimeException('Wrong staging release.');
+        throw new RuntimeException('Wrong production release.');
     }
 
     $fixture = DB::transaction(function () use ($code, $staffEmail, $adviserEmail, $clientEmail, $origin) {
@@ -66,6 +66,6 @@ try {
     });
     echo json_encode($fixture, JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
-    fwrite(STDERR, 'Staging fixture error: '.$error::class.' at line '.$error->getLine().PHP_EOL);
+    fwrite(STDERR, 'Production fixture error: '.$error::class.' at line '.$error->getLine().PHP_EOL);
     exit(1);
 }
