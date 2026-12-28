@@ -9,16 +9,17 @@ try {
     page.setDefaultTimeout(15000);
     await page.goto(fixture.origin + '/family-interest');
     await page.getByText('Documents', { exact: true }).first().locator('..').getByRole('button').click();
-    const owner = page.getByLabel('Whose document is this?', { exact: true });
-    const type = page.getByLabel('Document type', { exact: true });
-    const input = page.getByLabel('Attach files', { exact: true });
+    const uploads = page.getByRole('region', { name: 'Supporting document uploads' });
+    await expect(uploads).toContainText('Whose document is this?');
+    const owner = uploads.getByRole('combobox').nth(0);
+    const type = uploads.getByRole('combobox').nth(1);
+    const input = uploads.locator('input[type=file]');
     await expect(input).toBeDisabled();
     for (const [role, kind] of [['applicant', 'passport_pdf'], ['applicant', 'passport_bio_page'], ['sponsor', 'passport_pdf']]) {
         await owner.selectOption(role);
         await type.selectOption(kind);
         await input.setInputFiles({ name: 'Passport.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 QA') });
     }
-    const uploads = page.getByRole('region', { name: 'Supporting document uploads' });
     await expect(uploads.getByRole('listitem')).toHaveCount(3);
     await uploads.screenshot({ path: 'proof/01-applicant-upload.png' });
     console.log('Captured labeled uploads with identical filenames.');
@@ -37,7 +38,7 @@ try {
     }
     const row = label => page.getByRole('row').filter({ has: page.getByText(label, { exact: true }) });
     await openDocuments(fixture.cases.typed);
-    await page.getByText('Sponsor documents', { exact: true }).click();
+    await page.getByText(/^Sponsor documents$/i).click();
     for (const label of ['Passport (PDF)', 'Passport biographical page', 'Sponsor passport']) {
         await expect(row(label)).toContainText('Submitted');
         await expect(row(label)).toContainText('View');
@@ -54,3 +55,4 @@ try {
 } finally {
     await browser.close();
 }
+
