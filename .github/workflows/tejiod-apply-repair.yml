@@ -1,0 +1,30 @@
+name: Apply audited production assessment checklist repair
+on:
+  push:
+    branches: [ops/tkt-tejiod-repair-verified]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  apply-reviewed-repair:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Confirm the live verification and read-only audit passed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52195507974 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Apply only the verified production candidate plan
+        env:
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          QA_PLAN: 2cc66cd9a9be32300b1716ec3f0c145f11de9309dd9ab486cd25109574d3de22
+        run: |
+          set -euo pipefail
+          file_hash=$(sha256sum app/Services/Immigration/IntakeUploadChecklist.php | cut -d' ' -f1)
+          ssh -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" \
+            "cd /var/www/epathways-production && QA_MODE=apply QA_HASH=$file_hash QA_PLAN=$QA_PLAN php" < .github/staging-tests/tejiod-repair.php
