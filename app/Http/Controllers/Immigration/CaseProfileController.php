@@ -22,6 +22,7 @@ use App\Support\CaseRecordAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
@@ -1692,11 +1693,43 @@ class CaseProfileController extends Controller
         ]);
 
         CaseRecordAccess::authorizeNameChanges($request, $lead, $validated, ['first_name', 'middle_name', 'last_name', 'suffix']);
+        $validated = $this->standardizePersonalGeography($lead, $validated);
         $lead->update($validated);
 
         // No flash — the Personal tab auto-saves and shows its own inline
         // "Saved" indicator, so a toast on every keystroke-debounce would spam.
         return back();
+    }
+
+    private function standardizePersonalGeography(Lead $lead, array $validated): array
+    {
+        $options = json_decode(file_get_contents(resource_path('js/data/caseGeography.json')), true, flags: JSON_THROW_ON_ERROR);
+        $labels = ['citizenship' => 'nationality', 'residence_country' => 'country of residence'];
+        $normalise = static fn (string $value) => Str::lower(Str::squish($value));
+        $errors = [];
+
+        foreach ($labels as $field => $label) {
+            if (! isset($validated[$field])) {
+                continue;
+            }
+
+            $submitted = $normalise($validated[$field]);
+            $canonical = collect($options[$field])->first(fn ($option) => $normalise($option) === $submitted);
+            if ($canonical !== null) {
+                $validated[$field] = $canonical;
+            } elseif ($submitted === $normalise((string) $lead->{$field})) {
+                // An unrelated Personal tab edit must preserve this existing value.
+                unset($validated[$field]);
+            } else {
+                $errors[$field] = "Select a {$label} from the list.";
+            }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+
+        return $validated;
     }
 
     /** Open another case in this client's visa history. */
