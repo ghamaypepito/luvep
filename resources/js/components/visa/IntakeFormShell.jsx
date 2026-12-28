@@ -107,7 +107,7 @@ export default function IntakeFormShell({
         }
         const t = setTimeout(() => {
             try {
-                window.localStorage.setItem(draftKey, JSON.stringify(data));
+                window.localStorage.setItem(draftKey, JSON.stringify(stripFiles(data)));
             } catch { /* private mode etc. */ }
         }, 800);
         return () => clearTimeout(t);
@@ -168,7 +168,7 @@ export default function IntakeFormShell({
     const saveDraftNow = () => {
         if (!data) return;
         if (draftKey) {
-            try { window.localStorage.setItem(draftKey, JSON.stringify(data)); } catch {}
+            try { window.localStorage.setItem(draftKey, JSON.stringify(stripFiles(data))); } catch {}
         }
         // If the parent wants to also persist to the server (so the draft
         // appears in staff dashboards) it provides onSaveDraft. Otherwise

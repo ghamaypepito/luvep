@@ -58,7 +58,7 @@ const FIELD_LABELS = {
 function loadDraft() {
     try {
         const raw = window.localStorage.getItem(DRAFT_KEY);
-        return raw ? JSON.parse(raw) : null;
+        return raw ? { ...JSON.parse(raw), document_files: {} } : null;
     } catch { return null; }
 }
 
@@ -427,7 +427,7 @@ export default function VisitorInterestPage() {
         {
             title: 'Documents',
             render: () => (
-                <IntakeDocumentsStep data={data} setData={setData} />
+                <IntakeDocumentsStep data={data} setData={setData} errors={errors} />
             ),
         },
         {

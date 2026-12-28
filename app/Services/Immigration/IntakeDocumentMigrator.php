@@ -5,6 +5,7 @@ namespace App\Services\Immigration;
 use App\Models\Lead;
 use App\Models\LeadDocument;
 use App\Models\ResidentIntake;
+use App\Support\IntakeUploadTypes;
 use App\Support\SmcIntakeDocuments;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\DB;
@@ -77,6 +78,26 @@ class IntakeDocumentMigrator
     public static function leadUploadCount(Lead $lead): int
     {
         return self::countPaths(self::leadPaths($lead));
+    }
+
+    public static function fromFreeAssessmentFiles(Lead $lead, array $map): int
+    {
+        return self::migratePaths($lead, $map, 'local');
+    }
+
+    public static function placeFreeAssessmentFiles(Lead $lead): void
+    {
+        DB::transaction(function () use ($lead) {
+            $case = Lead::immigrationCase()->whereKey($lead->id)->lockForUpdate()->firstOrFail();
+            if ($case->assessment_id) {
+                // This case already belongs to a different assessment context.
+                return;
+            }
+            $map = $case->documents()->whereIn('checklist_key', array_keys(IntakeUploadTypes::groups()))
+                ->where('file_path', 'like', "lead-documents/{$case->id}/assessment-uploads/%")
+                ->get()->groupBy('checklist_key')->map(fn ($documents) => $documents->pluck('file_path')->all())->all();
+            self::repair($case, $map, 'local', true);
+        });
     }
 
     /** Repair only files whose path and original upload category still match the source. */
@@ -162,6 +183,7 @@ class IntakeDocumentMigrator
     private static function createDocuments(Lead $lead, array $map, string $disk, array $extraLabels): int
     {
         $created = 0;
+        $extraLabels += IntakeUploadTypes::labels();
         $checklist = new IntakeUploadChecklist($lead);
         foreach ($map as $key => $paths) {
             $paths = array_values(array_unique($paths));
@@ -172,7 +194,9 @@ class IntakeDocumentMigrator
                 $onDisk = Storage::disk($disk)->exists($path);
                 $ext = pathinfo($path, PATHINFO_EXTENSION) ?: 'pdf';
                 $label = $extraLabels[$key] ?? self::LABELS[$key] ?? ucwords(str_replace(['_', '-'], ' ', (string) $key));
-                $target = $onDisk ? $checklist->target($key, $path, count($paths)) : null;
+                $isFreeAssessmentUpload = str_starts_with($path, "lead-documents/{$lead->id}/assessment-uploads/");
+                $pendingCase = $isFreeAssessmentUpload && (! $lead->is_immigration_case || $lead->assessment_id);
+                $target = $onDisk && ! $pendingCase ? $checklist->target($key, $path, count($paths)) : null;
                 $occupied = $target && $lead->documents()->whereNull('dependent_id')->whereIn('checklist_key', $target)->exists();
                 $destination = $target && ! $occupied ? $target[0] : null;
                 $unmatchedKey = is_string($key) && ! $checklist->contains($key) ? $key : null;

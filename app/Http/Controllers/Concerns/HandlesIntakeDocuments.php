@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Concerns;
 
+use App\Support\IntakeUploadTypes;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 
@@ -32,9 +33,10 @@ trait HandlesIntakeDocuments
         return [
             'documents'          => 'nullable|array',
             'documents.*'        => 'nullable',
-            'document_files'     => 'nullable|array',
+            'document_files'     => ['nullable', 'array:'.implode(',', array_keys(self::INTAKE_DOCUMENT_LABELS + IntakeUploadTypes::labels()))],
             'document_files.*'   => 'nullable|array',
             'document_files.*.*' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
+            ...IntakeUploadTypes::rules(),
         ];
     }
 
@@ -45,8 +47,9 @@ trait HandlesIntakeDocuments
     protected function persistIntakeFiles(Request $request, string $folder, string $intakeId): array
     {
         $files = [];
+        $labels = self::INTAKE_DOCUMENT_LABELS + IntakeUploadTypes::labels();
         foreach ((array) $request->file('document_files', []) as $key => $uploads) {
-            if (! array_key_exists($key, self::INTAKE_DOCUMENT_LABELS)) {
+            if (! array_key_exists($key, $labels)) {
                 continue; // ignore unknown keys
             }
             $paths = [];
