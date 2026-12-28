@@ -114,13 +114,16 @@ class IntakeUploadChecklist
 
             $document = $lead->documents()->whereKey($documentId)->lockForUpdate()->firstOrFail();
             $checklist = new self($lead);
-            if (! $checklist->canClassify($document) || $checklist->contains($document->checklist_key)) {
-                throw ValidationException::withMessages(['document' => 'Only unmatched uploads can be assigned.']);
+            if (! $checklist->canClassify($document)) {
+                throw ValidationException::withMessages(['document' => 'This upload cannot be reassigned.']);
             }
 
             foreach ($checklist->items as $keys) {
                 if ($keys[0] !== $key || array_intersect($keys, [...$checklist->hidden, 'svf', 'rfi', 'recent_visa'])) {
                     continue;
+                }
+                if (in_array($document->checklist_key, $keys, true)) {
+                    throw ValidationException::withMessages(['checklist_key' => 'Choose a different checklist item.']);
                 }
                 if ($lead->documents()->whereNull('dependent_id')->whereIn('checklist_key', $keys)->exists()) {
                     throw ValidationException::withMessages(['checklist_key' => 'This item already has a file. Review the existing upload first.']);

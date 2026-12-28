@@ -145,6 +145,46 @@ class AssessmentUploadChecklistTest extends TestCase
         $this->assertSame(1, $case->documents()->count());
     }
 
+    public function test_staff_can_move_an_assigned_file_with_its_review_intact(): void
+    {
+        $assessment = $this->assessment([]);
+        $case = Lead::create([
+            'first_name' => 'Test', 'last_name' => 'Applicant', 'assessment_id' => $assessment->id,
+            'is_immigration_case' => true, 'inz_visa_type' => $assessment->visaType->name,
+        ]);
+        $approved = $case->documents()->create([
+            'checklist_key' => 'passport_pdf', 'original_name' => 'Academic transcript.pdf',
+            'file_path' => 'work-intakes/test/transcript.pdf', 'source' => 'upload',
+            'status' => LeadDocument::STATUS_APPROVED, 'reviewed_by' => auth()->id(),
+            'reviewed_at' => '2026-11-10 14:00:00', 'note' => 'Reviewed transcript',
+        ]);
+        $pending = $case->documents()->create([
+            'checklist_key' => 'passport_pdf', 'original_name' => 'CV.pdf', 'file_path' => 'work-intakes/test/cv.pdf',
+            'source' => 'upload', 'status' => LeadDocument::STATUS_UNDER_REVIEW,
+        ]);
+        $protected = $case->documents()->create([
+            'checklist_key' => 'svf', 'original_name' => 'VIF.pdf', 'file_path' => 'work-intakes/test/vif.pdf',
+            'source' => 'upload', 'status' => LeadDocument::STATUS_SUBMITTED,
+        ]);
+        $url = "/portal/immigration/cases/{$case->id}/documents";
+        $this->patch("{$url}/{$protected->id}/checklist", ['checklist_key' => 'transcript'])->assertSessionHasErrors('document');
+        $this->patch("{$url}/{$approved->id}/checklist", ['checklist_key' => 'passport_pdf'])->assertSessionHasErrors('checklist_key');
+
+        foreach ([[$approved, 'transcript'], [$pending, 'cv']] as [$document, $destination]) {
+            $before = $document->fresh()->getRawOriginal();
+            $this->patch("{$url}/{$document->id}/checklist", ['checklist_key' => $destination])->assertSessionHas('success');
+            $after = $document->fresh()->getRawOriginal();
+            $this->assertSame($destination, $after['checklist_key']);
+            unset($before['checklist_key'], $before['updated_at'], $after['checklist_key'], $after['updated_at']);
+            $this->assertSame($before, $after);
+        }
+
+        $this->patch("{$url}/{$pending->id}/checklist", ['checklist_key' => 'transcript'])->assertSessionHasErrors('checklist_key');
+        $this->assertSame('cv', $pending->fresh()->checklist_key);
+        $this->assertSame(3, $case->documents()->count());
+        $this->assertFalse($case->documents()->where('checklist_key', 'passport_pdf')->exists());
+    }
+
     public function test_repair_is_repeatable_and_refuses_a_conflicting_applicant(): void
     {
         $path = 'work-intakes/test/passport.pdf';
