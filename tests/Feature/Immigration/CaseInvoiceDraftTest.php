@@ -14,11 +14,39 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
+use Smalot\PdfParser\Parser;
 use Tests\TestCase;
 
 class CaseInvoiceDraftTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_case_invoice_discloses_gst_for_taxable_lines_without_changing_the_amount_due(): void
+    {
+        Mail::fake();
+        $this->actingAs(User::factory()->create(['role' => 'immigration_manager']));
+        $lead = Lead::create(['first_name' => 'Invoice', 'last_name' => 'Example', 'email' => 'invoice@example.test', 'is_immigration_case' => true]);
+        $base = "/admin/leads/{$lead->id}/invoice";
+        $items = [
+            ['description' => 'Edited service fee', 'quantity' => 2, 'unit_price' => 1035, 'includes_gst' => true],
+            ['description' => 'INZ disbursement', 'quantity' => 1, 'unit_price' => 1630, 'includes_gst' => false],
+        ];
+        $query = http_build_query(['items' => json_encode($items)]);
+        $this->get($base.'/preview?include_gst=1&'.$query)->assertOk()
+            ->assertSeeTextInOrder(['2,070.00', '1,630.00', 'TOTAL NZD', '3,700.00', 'Includes GST (15%)', '270.00']);
+        $this->get($base.'/preview?include_gst=0&'.$query)->assertOk()
+            ->assertSeeText('3,700.00')->assertDontSeeText('Includes GST (15%)');
+
+        $draft = $this->postJson($base.'/generate', ['items' => $items, 'include_gst' => true])
+            ->assertOk()->assertJsonPath('options.items.0.includes_gst', true)->json();
+        $review = $this->getJson($base.'/drafts/'.$draft['draft_key'].'/review?revision='.$draft['revision'])->assertOk()->json();
+        $pdf = $this->get($review['pdf_url'])->assertOk()->getContent();
+        $text = (new Parser)->parseContent($pdf)->getText();
+        $this->assertMatchesRegularExpression('/Includes GST \(15%\)\s+270\.00/', $text);
+        $this->assertMatchesRegularExpression('/TOTAL NZD\s+3,700\.00/', $text);
+        $this->assertEquals(3700, CaseInvoiceDraft::sole()->total);
+        Mail::assertNothingOutgoing();
+    }
 
     public function test_preview_save_reopen_edit_and_cancel_leave_invoice_private_and_confirmation_queues_the_reviewed_pdf_once(): void
     {

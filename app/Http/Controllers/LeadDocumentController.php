@@ -1162,6 +1162,8 @@ class LeadDocumentController extends Controller
         // & service line (single applicant); family invoices stay per-applicant.
         if (isset($overrides['professional_fee'])) {
             $o['service_fee'] = (float) $overrides['professional_fee'];
+            // Legacy engagement overrides are billed as entered, without a GST uplift.
+            $o['service_fee_excludes_gst'] = true;
         }
 
         return $o;
@@ -1263,6 +1265,7 @@ class LeadDocumentController extends Controller
             'items.*.description' => 'nullable|string|max:600',
             'items.*.quantity' => 'nullable|numeric|min:0',
             'items.*.unit_price' => 'nullable|numeric|min:0',
+            'items.*.includes_gst' => 'sometimes|boolean',
         ]);
 
         $draft = DB::transaction(function () use ($request, $generator, $leadId, $input) {

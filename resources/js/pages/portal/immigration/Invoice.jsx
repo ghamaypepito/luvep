@@ -555,7 +555,10 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
     const [includeGst, setIncludeGst] = useState(options?.include_gst ?? false);
     // Fully editable line items — starts from the visa's fees, staff can
     // edit any row or add their own.
-    const [items, setItems] = useState(options?.items ?? []);
+    const [items, setItems] = useState(() => (options?.items ?? []).map((item) => ({
+        ...item,
+        includes_gst: item.includes_gst ?? item.description?.trim().startsWith("Consulting and Service Fee - [") ?? false,
+    })));
     // Family invoice: a section per applicant (principal + dependants), built
     // server-side. On by default when the case has dependants. Turning it off
     // reveals the manual line-item editor.
@@ -568,7 +571,7 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
     const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
     const setItem = (i, k, v) => setItems((list) => list.map((it, idx) => (idx === i ? { ...it, [k]: v } : it)));
-    const addItem = () => setItems((list) => [...list, { description: "", quantity: 1, unit_price: "" }]);
+    const addItem = () => setItems((list) => [...list, { description: "", quantity: 1, unit_price: "", includes_gst: false }]);
     const removeItem = (i) => setItems((list) => list.filter((_, idx) => idx !== i));
 
     // Which fee columns the chosen location reads from. Mirrors
@@ -621,11 +624,13 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
                 description: `Consulting and Service Fee - [${visa} Application] (assessing client's eligibility, documents review, providing advice and lodging the above visa application on behalf of client) - pay in advance`,
                 quantity: 1,
                 unit_price: serviceFee || "",
+                includes_gst: true,
             },
             {
                 description: `Disbursement - INZ [${visa}] application fee - pay in advance`,
                 quantity: 1,
                 unit_price: inzFee || "",
+                includes_gst: false,
             },
         ];
         setItems(seed);
@@ -923,6 +928,13 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
                                             placeholder="Description"
                                             className={`${inputCls} resize-y leading-snug`}
                                         />
+                                        {includeGst && (
+                                            <label className="flex items-center gap-2 text-[11.5px] text-gray-700">
+                                                <input type="checkbox" checked={it.includes_gst}
+                                                       onChange={(e) => setItem(i, "includes_gst", e.target.checked)} />
+                                                Amount already includes GST
+                                            </label>
+                                        )}
 
                                         <div className="grid grid-cols-3 gap-2 items-end">
                                             <div>
