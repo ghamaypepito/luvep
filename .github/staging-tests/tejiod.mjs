@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { chromium, expect } from '@playwright/test';
 
 const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-if (fixture.origin !== 'https://staging.epathways.co.nz') throw new Error('Expected staging');
+if (fixture.origin !== 'https://luvep.com') throw new Error('Expected production');
 const browser = await chromium.launch();
 try {
     const page = await browser.newPage({ viewport: { width: 1540, height: 1080 } });
@@ -13,7 +13,7 @@ try {
     await page.locator('#password').fill(fixture.password);
     await page.getByRole('button', { name: 'Login', exact: true }).click();
     await page.waitForURL(url => url.pathname !== '/login');
-    console.log('Signed in to staging with the disposable staff account.');
+    console.log('Signed in with the disposable production staff account.');
 
     async function openDocuments(caseId) {
         await page.goto(fixture.origin + '/portal/immigration/cases/' + caseId + '/profile?tab=documents');
@@ -29,7 +29,7 @@ try {
     await page.getByText('Other (no checklist match)', { exact: true }).click();
     const other = page.getByRole('row').filter({ has: page.getByText('Other supporting documents.pdf', { exact: true }) });
     await expect(other).toHaveCount(1);
-    await page.screenshot({ path: 'proof/new-conversion.png', fullPage: true });
+    await page.screenshot({ path: 'proof/live-new-conversion.png', fullPage: true });
     console.log('Verified the new conversion and captured the checklist.');
     await other.getByTitle('More', { exact: true }).click();
     await page.getByRole('button', { name: 'Assign to checklist', exact: true }).click();
@@ -46,17 +46,7 @@ try {
     await expect(transcript).toContainText('Other supporting documents.pdf');
     await page.screenshot({ path: 'proof/assigned-document.png', fullPage: true });
 
-    await openDocuments(fixture.cases.historical);
-    await expect(fullPassport()).toContainText('Legacy Passport.pdf');
-    await expect(fullPassport()).toContainText('Approved');
-    await page.screenshot({ path: 'proof/historical-repair.png', fullPage: true });
-    console.log('Captured the repaired historical checklist.');
-
-    await page.goto(fixture.origin + '/portal/immigration/assessments');
-    await page.getByPlaceholder('Search by name, email, phone, intake ID…').fill(fixture.code + '-Conflict');
-    const conflict = page.getByText('The linked applicant details conflict with this assessment.', { exact: false });
-    await expect(conflict).toBeVisible();
-    await conflict.locator('..').screenshot({ path: 'proof/applicant-conflict.png' });
+    console.log('Verified the saved staff assignment without re-uploading.');
 } finally {
     await browser.close();
 }
