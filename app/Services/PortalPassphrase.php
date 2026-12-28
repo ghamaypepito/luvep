@@ -13,11 +13,12 @@ class PortalPassphrase
         }
 
         $parts = [];
-        for ($i = 0; $i < 6; $i++) {
+        for ($i = 0; $i < 5; $i++) {
             $parts[] = $words[random_int(0, count($words) - 1)];
         }
         $parts[0] = ucfirst($parts[0]);
-        $parts[] = (string) random_int(22, 99);
+        // Keep the random search space at least as large with one fewer word.
+        $parts[] = (string) random_int(100000, 999999);
 
         return implode('-', $parts);
     }

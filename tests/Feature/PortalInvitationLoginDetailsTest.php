@@ -43,7 +43,7 @@ class PortalInvitationLoginDetailsTest extends TestCase
             ->assertOk()->assertHeader('Cache-Control', 'no-store, private')
             ->assertJsonPath('credentials.email', $account->email);
         $password = $reset->json('credentials.password');
-        $this->assertMatchesRegularExpression('/^[A-Z][a-z]+(?:-[a-z]+){5}-[0-9]{2}$/', $password);
+        $this->assertMatchesRegularExpression('/^[A-Z][a-z]+(?:-[a-z]+){4}-[1-9][0-9]{5}$/', $password);
         $this->assertTrue(Hash::check($password, $account->fresh()->password));
         $this->assertFalse(Hash::check($oldPassword, $account->fresh()->password));
         $this->assertTrue(Hash::check('Unrelated-Password-47', $other->fresh()->password));
@@ -77,7 +77,7 @@ class PortalInvitationLoginDetailsTest extends TestCase
         $response = $this->actingAs($staff)->postJson("/admin/leads/{$lead->id}/portal-invitation/generate-credentials")
             ->assertOk()->assertHeader('Cache-Control', 'no-store, private');
         $password = $response->json('credentials.password');
-        $this->assertMatchesRegularExpression('/^[A-Z][a-z]+(?:-[a-z]+){5}-[0-9]{2}$/', $password);
+        $this->assertMatchesRegularExpression('/^[A-Z][a-z]+(?:-[a-z]+){4}-[1-9][0-9]{5}$/', $password);
         $this->assertTrue(Hash::check($password, $lead->portalUser()->sole()->password));
         Mail::assertQueued(PortalCredentialsMessage::class, fn ($mail) => $mail->hasTo($lead->email)
             && str_contains($mail->markdownBody, $password));
