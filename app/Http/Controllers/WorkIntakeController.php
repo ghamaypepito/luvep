@@ -220,7 +220,7 @@ class WorkIntakeController extends Controller
             // Work Interest & Qualifications document tab.
             'documents' => 'nullable|array',
             'documents.*' => 'nullable|string|max:20',
-            'document_files' => ['nullable', 'array:'.implode(',', [...self::DOCUMENT_KEYS, ...array_keys(IntakeUploadTypes::groups())])],
+            'document_files' => 'nullable|array',
             'document_files.*' => 'nullable|array',
             'document_files.*.*' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
             ...IntakeUploadTypes::rules(),
