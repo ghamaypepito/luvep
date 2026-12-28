@@ -42,7 +42,9 @@ try {
     await dialog.getByRole('button', { name: 'Assign document', exact: true }).click();
     await expect(dialog).toHaveCount(0);
     await page.getByText('Education', { exact: true }).click();
-    await expect(page.getByRole('row', { name: /^Academic transcript/ })).toContainText('Other supporting documents.pdf');
+    const transcript = page.getByRole('row').filter({ hasText: 'Academic transcript' });
+    await expect(transcript).toContainText('Other supporting documents.pdf');
+    await page.screenshot({ path: 'proof/assigned-document.png', fullPage: true });
 
     await openDocuments(fixture.cases.historical);
     await expect(fullPassport()).toContainText('Legacy Passport.pdf');
