@@ -151,11 +151,16 @@ try {
         assert.ok(box && box.x + box.width <= 390, 'The Employer directory panels and priority cards fit the viewport.');
     }
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth), 'The document must not scroll sideways.');
-    await page.screenshot({ path: 'proof/06-mobile-directory.png', fullPage: true });
+    await page.screenshot({ path: 'proof/06-mobile-directory-summary.png' });
+    await directory.getByRole('combobox', { name: 'Stage', exact: true }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: 'proof/06-mobile-directory.png' });
     await page.goto(profile + '?tab=contacts');
     await expect(tab('Contacts')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('heading', { name: 'Contacts', exact: true })).toBeVisible();
-    await page.screenshot({ path: 'proof/07-mobile-profile.png', fullPage: true });
+    await page.screenshot({ path: 'proof/07-mobile-profile-header.png' });
+    await tab('Contacts').scrollIntoViewIfNeeded();
+    await page.getByRole('heading', { name: 'Contacts', exact: true }).scrollIntoViewIfNeeded();
+    await page.screenshot({ path: 'proof/07-mobile-profile.png' });
     console.log('Verified mobile list and profile layout.');
 } finally {
     await browser.close();
