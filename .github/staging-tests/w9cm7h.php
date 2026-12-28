@@ -48,7 +48,7 @@ try {
         $password = Str::random(64);
         $staff = User::withoutEvents(fn () => User::create([
             'name' => 'Immigration QA Reviewer', 'email' => $staffEmail,
-            'password' => $password, 'role' => 'immigration_manager', 'is_active' => true,
+            'password' => $password, 'role' => 'admin', 'is_active' => true,
         ]));
         $visa = VisaType::create(['code' => $code, 'name' => "QA Document Reassignment {$code}", 'active' => false,
             'checklist_items' => [

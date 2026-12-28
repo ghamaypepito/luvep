@@ -29,7 +29,7 @@ try {
     const download = page.getByRole('link', { name: 'Download', exact: true });
     const originalLink = await download.getAttribute('href');
     const originalFile = await page.request.get(originalLink);
-    expect(originalFile.ok()).toBeTruthy();
+    assert.equal(originalFile.status(), 200, 'The original attachment should download for the test admin');
     const assignButton = page.getByRole('button', { name: 'Assign to checklist', exact: true });
     await expect(assignButton).toBeVisible();
     await page.screenshot({ path: 'proof/01-identity-before.png', fullPage: true });
@@ -54,7 +54,7 @@ try {
     const preview = page.locator('iframe[title="Academic transcript.pdf"]');
     await expect(preview).toBeVisible();
     const inlineFile = await page.request.get(await preview.getAttribute('src'));
-    expect(inlineFile.ok()).toBeTruthy();
+    assert.equal(inlineFile.status(), 200, 'The reassigned attachment should open inline');
     assert.deepEqual(await inlineFile.body(), await originalFile.body());
     await page.keyboard.press('Escape');
 
