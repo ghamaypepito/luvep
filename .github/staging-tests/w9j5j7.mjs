@@ -54,6 +54,47 @@ try {
     assert.match(contents, /1,630\.00/);
     execFileSync('pdftoppm', ['-png', '-scale-to', '1500', '-f', '1', '-l', '1', '-singlefile', pdf, 'proof/02-downloaded-invoice-pdf']);
     console.log('Verified the generated download matches the preview and the no-GST preview omits the disclosure.');
+
+    for (const [workspace, route] of [['case', '/portal/immigration/cases/invoice'], ['finance', '/portal/finance/invoice']]) {
+        await page.goto(route);
+        await page.getByRole('button', { name: 'New', exact: true }).click();
+        await page.getByPlaceholder('Search a case…', { exact: true }).fill(fixture.caseReference);
+        await page.getByRole('button', { name: /Invoice QA Example/ }).click();
+        await page.locator('select').filter({ has: page.locator('option[value="incl"]') }).selectOption('incl');
+        const gstFlags = page.getByRole('checkbox', { name: 'Amount already includes GST', exact: true });
+        await expect(gstFlags).toHaveCount(2);
+        await expect(gstFlags.nth(0)).toBeChecked();
+        await expect(gstFlags.nth(1)).not.toBeChecked();
+        await page.getByPlaceholder('INV-0117', { exact: true }).fill('QA-' + fixture.code);
+        await page.getByRole('button', { name: 'Generate invoice', exact: true }).click();
+        const frame = page.frameLocator('iframe[title="Invoice preview"]');
+        await expect(frame.locator('tr.included-gst td').last()).toHaveText('270.00');
+        await expect(frame.locator('tr.total td').last()).toHaveText('3,700.00');
+        await page.screenshot({ path: 'proof/03-' + workspace + '-invoice-preview.png' });
+        console.log('Verified ' + workspace + ' workspace shows NZD 270.00 GST included and NZD 3,700.00 total.');
+    }
+
+    const [savedDraft] = await Promise.all([
+        page.waitForResponse(response => response.url().endsWith(base + '/invoice/generate') && response.request().method() === 'POST'),
+        page.getByRole('button', { name: 'Save as Draft', exact: true }).click(),
+    ]);
+    assert.equal(savedDraft.status(), 200);
+    const draft = await savedDraft.json();
+    assert.equal(draft.options.items[0].includes_gst, true);
+    assert.equal(draft.options.items[1].includes_gst, false);
+    const review = await page.request.get(base + '/invoice/drafts/' + draft.draft_key + '/review?revision=' + draft.revision, {
+        headers: { Accept: 'application/json' },
+    });
+    assert.equal(review.status(), 200);
+    const draftPdf = await page.request.get((await review.json()).pdf_url);
+    assert.equal(draftPdf.status(), 200);
+    const savedPdf = join(process.env.RUNNER_TEMP, 'w9j5j7-case-finance-invoice.pdf');
+    writeFileSync(savedPdf, await draftPdf.body(), { mode: 0o600 });
+    const savedText = execFileSync('pdftotext', ['-layout', savedPdf, '-'], { encoding: 'utf8' });
+    assert.match(savedText, /Includes GST \(15%\)\s+270\.00/);
+    assert.match(savedText, /TOTAL NZD\s+3,700\.00/);
+    execFileSync('pdftoppm', ['-png', '-scale-to', '1500', '-f', '1', '-l', '1', '-singlefile', savedPdf, 'proof/04-case-finance-invoice-pdf']);
+    console.log('Verified the shared saved draft PDF, without sending any email.');
 } finally {
     await browser.close();
 }

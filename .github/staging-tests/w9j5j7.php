@@ -1,6 +1,6 @@
 <?php
 
-use App\Models\{Lead, User, VisaType};
+use App\Models\{CaseInvoiceDraft, Lead, User, VisaType};
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -25,7 +25,10 @@ $clientEmail = "qa-w9j5j7-client-{$run}@example.test";
 try {
     if ($mode === 'cleanup') {
         DB::transaction(function () use ($code, $staffEmail, $adviserEmail, $clientEmail) {
-            Lead::withTrashed()->where('email', $clientEmail)->first()?->forceDeleteQuietly();
+            if ($case = Lead::withTrashed()->where('email', $clientEmail)->first()) {
+                CaseInvoiceDraft::where('lead_id', $case->id)->delete();
+                $case->forceDeleteQuietly();
+            }
             VisaType::where('code', $code)->first()?->forceDeleteQuietly();
             User::whereIn('email', [$staffEmail, $adviserEmail])->get()->each(function (User $user) {
                 DB::table('sessions')->where('user_id', $user->id)->delete();
@@ -34,7 +37,7 @@ try {
         });
         exit;
     }
-    if ($mode !== 'setup' || ! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'resources/views/invoices/tax-invoice.blade.php'))) {
+    if ($mode !== 'setup' || ! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Services/Immigration/InvoiceGenerator.php'))) {
         throw new RuntimeException('Wrong staging release.');
     }
 
@@ -49,13 +52,17 @@ try {
             'role' => User::ROLE_IMMIGRATION_ADVISER, 'is_active' => true,
             'iaa_licence_number' => 'QA'.$code, 'iaa_licence_expiry' => now()->addYear(),
         ]));
-        $visa = VisaType::create(['code' => $code, 'name' => "GST QA Work Visa {$code}", 'active' => false]);
+        $visa = VisaType::create([
+            'code' => $code, 'name' => "GST QA Work Visa {$code}", 'active' => false,
+            'professional_fees' => 1800, 'inz_application_fee' => 1630,
+        ]);
         $case = Lead::withoutEvents(fn () => Lead::create([
             'lead_id' => Lead::generateLeadId(), 'first_name' => 'Invoice QA', 'last_name' => 'Example',
             'email' => $clientEmail, 'is_immigration_case' => true, 'inz_visa_type' => $visa->name,
         ]));
         $case->forceFill(['principal_fee_override' => 1800, 'principal_disbursement_override' => 1630])->saveQuietly();
-        return compact('origin', 'staffEmail', 'password') + ['caseId' => $case->id, 'adviserId' => $adviser->id];
+        return compact('origin', 'staffEmail', 'password', 'code')
+            + ['caseId' => $case->id, 'caseReference' => $case->lead_id, 'adviserId' => $adviser->id];
     });
     echo json_encode($fixture, JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {

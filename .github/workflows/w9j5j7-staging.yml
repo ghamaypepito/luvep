@@ -19,7 +19,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for attempt in {1..12}; do
-            id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy-staging.yml --branch staging --commit c8ccc829e2f5ccfdaa64b8f7335707608fe2091f --json databaseId --jq '.[0].databaseId')
+            id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy-staging.yml --branch staging --commit 566b9a82fc13de6531821ad38f3f4c838f04bc56 --json databaseId --jq '.[0].databaseId')
             if [ -n "$id" ]; then break; fi
             sleep 10
           done
@@ -43,7 +43,7 @@ jobs:
           set -euo pipefail
           umask 077
           fixture=$(mktemp)
-          file_hash=$(sha256sum resources/views/invoices/tax-invoice.blade.php | cut -d' ' -f1)
+          file_hash=$(sha256sum app/Services/Immigration/InvoiceGenerator.php | cut -d' ' -f1)
           run_fixture() {
             ssh -o ConnectTimeout=12 -o ConnectionAttempts=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=accept-new "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
               "cd /var/www/epathways-staging && QA_MODE=$1 QA_RUN=$QA_RUN QA_HASH=$file_hash php" < .github/staging-tests/w9j5j7.php
