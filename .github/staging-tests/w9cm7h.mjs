@@ -43,6 +43,7 @@ try {
     await expect(firstTarget).toContainText('Academic transcript.pdf');
     await expect(firstTarget).toContainText('Approved');
     await expect(firstTarget).toContainText('Immigration QA Reviewer');
+    await expect(firstTarget).toContainText('Synthetic review note');
     await page.screenshot({ path: 'proof/03-education-after.png', fullPage: true });
     console.log('Verified that the approved upload moved from Identity to Education with its reviewer.');
 
