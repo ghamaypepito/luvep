@@ -782,6 +782,36 @@ class EngagementWorkflowTest extends TestCase
         }
     }
 
+    public function test_engagement_invoice_discloses_included_gst_without_adding_it_to_the_total(): void
+    {
+        $visa = VisaType::create(['code' => 'TEST-GST', 'name' => 'GST Test Visa', 'active' => true]);
+        $this->lead->forceFill([
+            'inz_visa_type' => $visa->name, 'principal_fee_override' => 1800, 'principal_disbursement_override' => 1630,
+        ])->save();
+        $base = "/admin/leads/{$this->lead->id}";
+        $preview = "{$base}/generate/engage_invoice/preview?engagement_type=immigration_advice";
+        $this->get($preview.'&include_gst=1')->assertOk()
+            ->assertSeeTextInOrder(['2,070.00', '1,630.00', 'TOTAL NZD', '3,700.00', 'Includes GST (15%)', '270.00']);
+        $this->get($preview.'&include_gst=0')->assertOk()
+            ->assertDontSeeText('Includes GST (15%)')->assertSeeText('3,430.00');
+
+        $settings = array_replace($this->settings('immigration_advice'), [
+            'types' => ['written_agreement', 'invoice'], 'include_gst' => true,
+        ]);
+        $prepared = $this->postJson("{$base}/engagement/prepare", $settings)->assertOk()->json();
+        $preparedInvoice = collect($prepared['documents'])->firstWhere('type', 'invoice');
+        $pdf = $this->get($preparedInvoice['preview_url'].'?download=1')->assertOk()->getContent();
+        $text = (new Parser)->parseContent($pdf)->getText();
+        $this->assertMatchesRegularExpression('/Includes GST \(15%\)\s+270\.00/', $text);
+        $this->assertMatchesRegularExpression('/TOTAL NZD\s+3,700\.00/', $text);
+
+        $this->postJson("{$base}/engagement/save", ['token' => $prepared['token']])->assertOk();
+        $invoice = LeadDocument::where('source_variant', 'invoice')->sole();
+        $this->assertEquals(3700, $invoice->invoice_total);
+        $this->assertSame($pdf, Storage::disk('local')->get($invoice->file_path));
+        Mail::assertNothingOutgoing();
+    }
+
     public function test_new_engagement_invoice_keeps_descriptions_when_fees_are_unconfigured(): void
     {
         $visa = VisaType::create(['code' => 'TEST-UNPRICED', 'name' => 'Unpriced Visa', 'active' => true]);

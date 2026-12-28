@@ -184,6 +184,7 @@ class InvoiceGenerator
         $includeZeroFees = ! empty($o['include_zero_fee_items']);
         // Only Engagement invoices retain standard descriptions while fees are unset.
         $unconfiguredFee = $includeZeroFees ? 0.0 : null;
+        $serviceFees = [$serviceFee];
 
         // Staff can supply a fully custom line-item list from the invoice
         // settings; otherwise fall back to the visa-derived default lines.
@@ -226,6 +227,7 @@ class InvoiceGenerator
 
             if (count($applicants) > 1) {
                 $groups = [];
+                $serviceFees = [];
                 $eng = app(EngagementDocumentGenerator::class);
                 foreach ($applicants as $a) {
                     $vm = $a['visa_model'];
@@ -235,6 +237,7 @@ class InvoiceGenerator
                     if ($incGst && $sf !== null) {
                         $sf = round($sf * (1 + VisaType::GST_RATE), 2);
                     }
+                    $serviceFees[] = $sf;
                     // Per-applicant disbursement override (else the visa's INZ
                     // fee) — matches the written agreement's disbursement lines.
                     $inz = $includeDisbursement
@@ -269,6 +272,11 @@ class InvoiceGenerator
         $total = $groups
             ? array_sum(array_column($groups, 'subtotal'))
             : array_sum(array_column($items, 'amount'));
+        // The professional fees already include GST. Disclose only that portion,
+        // using the amounts actually billed for each applicant.
+        $includedGst = ! empty($o['show_included_gst']) && empty($o['items'])
+            ? array_sum(array_map(fn ($fee) => round((float) $fee * VisaType::GST_RATE / (1 + VisaType::GST_RATE), 2), $serviceFees))
+            : 0;
 
         return [
             'logo_data' => $this->logoData(),
@@ -289,6 +297,7 @@ class InvoiceGenerator
             // applicant (the blade then renders the flat items table).
             'groups' => $groups,
             'total' => $total,
+            'included_gst' => $includedGst,
             'currency' => in_array($o['currency'] ?? 'NZD', ['NZD', 'USD'], true) ? ($o['currency'] ?? 'NZD') : 'NZD',
         ];
     }
