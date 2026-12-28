@@ -29,7 +29,13 @@ try {
             action(),
         ]);
         assert.ok([302, 303].includes(response.status()), "Expected the Personal form to redirect after saving.");
-        await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+        const result = await page.request.get(response.headers().location, {
+            headers: { 'X-Inertia': 'true', Accept: 'text/html, application/xhtml+xml' },
+        });
+        assert.equal(result.status(), 200);
+        const { props } = await result.json();
+        assert.deepEqual(props.errors, {}, 'The Personal editor should save without validation errors.');
+        return props.lead;
     };
     const option = (name) => page.getByRole('option', { name, exact: true });
 
