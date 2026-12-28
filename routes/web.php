@@ -2314,6 +2314,8 @@ Route::middleware(['auth'])->group(function () {
                 ->name('cases.documents.recent-visa-category');
             Route::post('/cases/{lead}/documents/{document}/recent-visa', [\App\Http\Controllers\Immigration\CaseProfileController::class, 'moveDocumentToRecentVisa'])
                 ->whereNumber('document')->name('cases.documents.recent-visa');
+            Route::patch('/cases/{lead}/documents/{document}/checklist', [\App\Http\Controllers\Immigration\CaseProfileController::class, 'assignDocumentToChecklist'])
+                ->whereNumber('document')->name('cases.documents.assign-checklist');
             // Edit the applicant's personal details from the Case Profile "Personal" tab.
             Route::post('/cases/{lead}/personal', [\App\Http\Controllers\Immigration\CaseProfileController::class, 'updatePersonal'])
                 ->name('cases.personal');
