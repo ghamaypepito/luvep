@@ -6,18 +6,18 @@ use Illuminate\Support\Facades\{DB, Storage};
 use Illuminate\Support\Str;
 
 $run = getenv('QA_RUN');
-$origin = 'https://staging.epathways.co.nz';
-if (realpath(getcwd()) !== '/var/www/epathways-staging' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) {
+$origin = 'https://luvep.com';
+if (realpath(getcwd()) !== '/var/www/epathways-production' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) {
     exit(1);
 }
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_staging') {
+if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_production') {
     exit(1);
 }
 
-$key = "TKT3XIR4O-{$run}";
+$key = "QA-LIVE-3XIR4O-{$run}";
 $staffEmail = "qa-{$key}@example.test";
 try {
     if (getenv('QA_MODE') === 'cleanup') {
@@ -39,7 +39,7 @@ try {
     }
     if (getenv('QA_MODE') !== 'setup'
         || ! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'resources/js/pages/portal/immigration/EmployerDirectory.jsx'))) {
-        throw new RuntimeException('Wrong staging release.');
+        throw new RuntimeException('Wrong production release.');
     }
 
     $fixture = DB::transaction(function () use ($origin, $key, $staffEmail) {
@@ -50,10 +50,10 @@ try {
         ]));
         $ids = [];
         foreach ([
-            ['Aroha Produce Ltd', 'Aroha Orchards', 'approved_job_check', 'high'],
-            ['Harbour Hospitality Ltd', 'Harbour Kitchen', 'for_assessment', 'medium'],
-            ['Southern Freight Ltd', 'Southern Freight', 'approved_job_check', 'done'],
-            ['Westhaven Services Ltd', 'Westhaven Services', 'approved_job_check', 'high'],
+            ['QA Aroha Produce Ltd', "QA Orchard {$key}", 'approved_job_check', 'high'],
+            ['QA Harbour Hospitality Ltd', 'Harbour Kitchen', 'for_assessment', 'medium'],
+            ['QA Southern Freight Ltd', 'Southern Freight', 'approved_job_check', 'done'],
+            ['QA Westhaven Services Ltd', 'Westhaven Services', 'approved_job_check', 'high'],
         ] as $index => [$legal, $trading, $stage, $priority]) {
             $employer = ImmigrationEmployer::create([
                 'legal_name' => $legal, 'trading_name' => $trading, 'employer_identifier' => $key.'-'.$index,
@@ -61,7 +61,7 @@ try {
                 'accreditation_type' => 'standard', 'accreditation_expires_on' => '2028-05-28',
                 'approved_positions' => 2, 'business_activity' => 'Pack and distribute fresh produce.',
                 'contact_name' => 'QA Employer Contact', 'contact_email' => "employer-{$index}-{$key}@example.test",
-                'internal_notes' => 'Staging example. Accreditation confirmed with the employer.',
+                'internal_notes' => 'Synthetic QA record. Accreditation confirmed with the employer.',
             ]);
             $employer->forceFill([
                 'referred_to' => $index === 0 ? $staff->id : null,
@@ -79,6 +79,6 @@ try {
     });
     echo json_encode($fixture, JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
-    fwrite(STDERR, 'Staging fixture error: '.$error::class.' at line '.$error->getLine().PHP_EOL);
+    fwrite(STDERR, 'Production fixture error: '.$error::class.' at line '.$error->getLine().PHP_EOL);
     exit(1);
 }

@@ -1,0 +1,58 @@
+name: Verify the Employer workspace in production
+on:
+  push:
+    branches: [ops/verify-tkt-3xir4o-live]
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PRODUCTION_REVISION: 591e402b722195dd015e5cd2b21f68b07e8ac411
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Confirm production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52276905689 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+      - name: Install browser tooling
+        run: |
+          npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/3xir4o-browser" @playwright/test@1.59.1
+          "$RUNNER_TEMP/3xir4o-browser/node_modules/.bin/playwright" install --with-deps chromium
+          ln -s "$RUNNER_TEMP/3xir4o-browser/node_modules" node_modules
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify with disposable production employers
+        env:
+          PRODUCTION_SSH_USER: ${{ secrets.VPS_USER }}
+          PRODUCTION_SSH_HOST: ${{ secrets.VPS_HOST }}
+          QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          git fetch --depth=1 origin "$PRODUCTION_REVISION"
+          file_hash=$(git show "$PRODUCTION_REVISION":resources/js/pages/portal/immigration/EmployerDirectory.jsx | sha256sum | cut -d' ' -f1)
+          run_fixture() {
+            ssh -o ConnectTimeout=12 -o ConnectionAttempts=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=accept-new "$PRODUCTION_SSH_USER@$PRODUCTION_SSH_HOST" \
+              "cd /var/www/epathways-production && QA_MODE=$1 QA_RUN=$QA_RUN QA_HASH=$file_hash php" < .github/staging-tests/3xir4o.php
+          }
+          trap 'status=$?; rm -f "$fixture"; run_fixture cleanup || status=1; exit "$status"' EXIT
+          mkdir -p proof
+          run_fixture setup > "$fixture"
+          node .github/staging-tests/3xir4o.mjs "$fixture"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: 3xir4o-production-screenshots
+          path: proof/*.png
+          if-no-files-found: warn
+          retention-days: 14
