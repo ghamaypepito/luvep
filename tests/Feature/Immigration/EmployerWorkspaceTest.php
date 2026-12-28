@@ -143,6 +143,15 @@ class EmployerWorkspaceTest extends TestCase
             ->assertSessionHasNoErrors();
         $this->patch($path.'/referral', ['referred_to' => $manager->id, 'expected_referred_to' => null])
             ->assertSessionHasErrors('referred_to');
+        $this->get(self::PATH."?search=employer&stage=endorsed&priority=high&assignment={$staff->id}")
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('directoryViewCounts.active', 1)->where('directoryViewCounts.archived', 0)
+                ->where('employers.total', 1)->where('employers.data.0.id', $first->id));
+        $this->get(self::PATH.'?assignment=unassigned')->assertInertia(fn (Assert $page) => $page
+            ->where('employers.total', 1)->where('employers.data.0.id', $second->id));
+        $this->actingAs($staff)->get(self::PATH.'?assignment=mine')->assertInertia(fn (Assert $page) => $page
+            ->where('employers.total', 1)->where('employers.data.0.id', $first->id));
+        $this->actingAs($manager);
         $this->get(self::PATH.'?stage=endorsed&priority=high')->assertInertia(fn (Assert $page) => $page
             ->where('directoryCounts.total', 2)
             ->where('directoryCounts.stages.endorsed', 1)
@@ -155,12 +164,37 @@ class EmployerWorkspaceTest extends TestCase
         $this->get(self::PATH)->assertInertia(fn (Assert $page) => $page->where('directoryCounts.total', 1)
             ->where('directoryCounts.priorities.high', 0)
             ->has('employers.data', 1)->where('employers.data.0.id', $second->id));
-        $this->get(self::PATH.'?view=archived')->assertInertia(fn (Assert $page) => $page
+        $this->get(self::PATH."?view=archived&assignment={$staff->id}")->assertInertia(fn (Assert $page) => $page
+            ->where('directoryViewCounts.active', 0)->where('directoryViewCounts.archived', 1)
             ->has('employers.data', 1)->where('employers.data.0.id', $first->id));
         $this->patch($path.'/archive', ['archived' => false])->assertSessionHasNoErrors();
         $this->assertNull($first->fresh()->archived_at);
         $this->assertSame($manager->id, $job->fresh()->assigned_to);
         $this->assertSame('intake', $job->fresh()->stage);
+    }
+
+    public function test_profile_tabs_keep_deep_links_and_limit_activity_to_employer_level_events(): void
+    {
+        $this->withoutVite();
+        $staff = User::factory()->create(['role' => 'immigration']);
+        $company = $this->employer('Profile Employer');
+        $other = $this->employer('Different Employer');
+        $path = self::PATH.'/'.$company->id;
+        foreach ([
+            ['stage_changed', ['employer_id' => $company->id]],
+            ['document_uploaded', ['employer_id' => $company->id, 'job_check_id' => 12]],
+            ['stage_changed', ['employer_id' => $other->id]],
+        ] as [$event, $properties]) {
+            ActivityLog::record('immigration_employer.'.$event, ['properties' => $properties]);
+        }
+
+        $this->actingAs($staff)->get($path.'?tab=activity')->assertInertia(fn (Assert $page) => $page
+            ->where('profileTab', 'activity')->has('employerActivity', 1)
+            ->where('employerActivity.0.action', 'immigration_employer.stage_changed')
+            ->missing('employerActivity.0.properties')->where('canManage', false));
+        foreach (['files' => 'documents', 'documents' => 'documents', 'edit' => 'company'] as $view => $tab) {
+            $this->get($path.'?view='.$view)->assertInertia(fn (Assert $page) => $page->where('profileTab', $tab));
+        }
     }
 
     public function test_employer_tracking_link_requires_the_matching_employer_or_immigration_staff(): void
