@@ -72,7 +72,7 @@ try {
         }
         $job = ImmigrationJobCheck::create([
             'employer_id' => $ids[0], 'assigned_to' => $staff->id, 'created_by' => $staff->id,
-            'role_title' => 'Orchard Supervisor', 'stage' => 'approved',
+            'role_title' => 'Orchard Supervisor', 'stage' => 'approved', 'details' => [],
         ]);
 
         return compact('origin', 'key', 'ids', 'staffEmail', 'password') + ['staffId' => $staff->id, 'jobId' => $job->id];
