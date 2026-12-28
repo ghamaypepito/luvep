@@ -605,7 +605,7 @@ export default function DocumentsTab({
                                         </tr>
                                         {! collapsed && groupRows.map((row) => (
                                             <Row
-                                                key={row.key}
+                                                key={`${row.key}:${row.document?.id ?? "empty"}`}
                                                 row={row}
                                                 assignmentItems={row.kind === "checklist" && assignableKeys.has(row.key) ? unfilledItems : row.assignmentItems}
                                                 leadId={lead.id}
