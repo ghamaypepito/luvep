@@ -7,7 +7,7 @@ permissions:
   actions: read
 
 env:
-  STAGING_REVISION: f734ef5044c347f5d1fd749197457228face5962
+  STAGING_REVISION: 8190a2914a38694a160050246df6f9e25cccb6c5
 jobs:
   invoice-regressions:
     runs-on: ubuntu-24.04

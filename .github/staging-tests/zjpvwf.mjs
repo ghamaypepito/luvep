@@ -52,6 +52,8 @@ try {
     assert.match(contents, /TOTAL NZD\s+3,700\.00/);
     assert.match(contents, /2,070\.00/);
     assert.match(contents, /1,630\.00/);
+    assert.match(contents, /PAYMENT ADVICE/);
+    assert.match(execFileSync('pdfinfo', [pdf], { encoding: 'utf8' }), /^Pages:\s+1$/m);
     execFileSync('pdftoppm', ['-png', '-scale-to', '1500', '-f', '1', '-l', '1', '-singlefile', pdf, 'proof/02-downloaded-invoice-pdf']);
     console.log('Verified the generated download matches the preview and the no-GST preview omits the disclosure.');
 
@@ -72,7 +74,7 @@ try {
         await expect(gstFlags).toHaveCount(2);
         await expect(gstFlags.nth(0)).toBeChecked();
         await expect(gstFlags.nth(1)).not.toBeChecked();
-        await page.getByPlaceholder('INV-0117', { exact: true }).fill('QA-' + workspace + '-' + fixture.code);
+        await page.getByPlaceholder('INV-0117', { exact: true }).fill('QA-' + workspace[0] + '-' + fixture.code.slice(-12));
         await page.getByRole('button', { name: 'Generate invoice', exact: true }).click();
         const frame = page.frameLocator('iframe[title="Invoice preview"]');
         await expect(frame.locator('tr.included-gst td').last()).toHaveText('270.00');
@@ -100,6 +102,8 @@ try {
         const savedText = execFileSync('pdftotext', ['-layout', savedPdf, '-'], { encoding: 'utf8' });
         assert.match(savedText, /Includes GST \(15%\)\s+270\.00\s+TOTAL NZD\s+3,700\.00/);
         assert.match(savedText, /TOTAL NZD\s+3,700\.00/);
+        assert.match(savedText, /PAYMENT ADVICE/);
+        assert.match(execFileSync('pdfinfo', [savedPdf], { encoding: 'utf8' }), /^Pages:\s+1$/m);
         execFileSync('pdftoppm', ['-png', '-scale-to', '1500', '-f', '1', '-l', '1', '-singlefile', savedPdf, 'proof/04-' + workspace + '-invoice-pdf']);
         console.log('Verified ' + workspace + ' draft PDF shows NZD 270.00 included GST and a NZD 3,700.00 total, without sending email.');
     }
