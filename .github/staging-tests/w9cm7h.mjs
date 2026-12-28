@@ -48,9 +48,15 @@ try {
 
     await menu(firstTarget);
     await expect(download).toHaveAttribute('href', originalLink);
-    const movedFile = await page.request.get(originalLink);
-    expect(movedFile.ok()).toBeTruthy();
-    assert.deepEqual(await movedFile.body(), await originalFile.body());
+    const [movedFile] = await Promise.all([page.waitForEvent('download'), download.click()]);
+    assert.deepEqual(readFileSync(await movedFile.path()), await originalFile.body());
+    await firstTarget.getByRole('button', { name: 'View', exact: true }).click();
+    const preview = page.locator('iframe[title="Academic transcript.pdf"]');
+    await expect(preview).toBeVisible();
+    const inlineFile = await page.request.get(await preview.getAttribute('src'));
+    expect(inlineFile.ok()).toBeTruthy();
+    assert.deepEqual(await inlineFile.body(), await originalFile.body());
+    await page.keyboard.press('Escape');
 
     async function move(from, destination) {
         await menu(from);
