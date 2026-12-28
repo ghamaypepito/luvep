@@ -38,7 +38,7 @@ try {
         exit;
     }
     if (getenv('QA_MODE') !== 'setup'
-        || ! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Http/Controllers/Portal/ImmigrationEmployerController.php'))) {
+        || ! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'resources/js/pages/portal/immigration/EmployerDirectory.jsx'))) {
         throw new RuntimeException('Wrong staging release.');
     }
 

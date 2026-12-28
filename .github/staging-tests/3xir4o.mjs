@@ -36,7 +36,7 @@ try {
     await expect(records()).toHaveCount(3);
     await expect(directory.getByRole('button', { name: 'Active employers 3' })).toBeVisible();
     await expect(directory.getByRole('button', { name: 'Archived employers 1' })).toBeVisible();
-    await page.locator('main').filter({ has: directory }).last().screenshot({ path: 'proof/01-employer-directory.png' });
+    await page.screenshot({ path: 'proof/01-employer-directory.png' });
 
     await directory.getByRole('combobox', { name: 'Stage', exact: true }).selectOption('approved_job_check');
     await expect(records()).toHaveCount(2);
@@ -146,9 +146,12 @@ try {
     await page.setViewportSize({ width: 390, height: 900 });
     await page.goto(scopedDirectory);
     await expect(directory).toBeVisible();
-    const width = await directory.boundingBox();
-    assert.ok(width.width <= 390);
-    await page.screenshot({ path: 'proof/06-mobile-directory.png' });
+    for (const panel of [directory, page.getByRole('region', { name: 'Employer stage distribution' }), page.getByRole('button', { name: /^High/ })]) {
+        const box = await panel.boundingBox();
+        assert.ok(box && box.x + box.width <= 390, 'The Employer directory panels and priority cards fit the viewport.');
+    }
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth), 'The document must not scroll sideways.');
+    await page.screenshot({ path: 'proof/06-mobile-directory.png', fullPage: true });
     await page.goto(profile + '?tab=contacts');
     await expect(tab('Contacts')).toHaveAttribute('aria-current', 'page');
     await expect(page.getByRole('heading', { name: 'Contacts', exact: true })).toBeVisible();
