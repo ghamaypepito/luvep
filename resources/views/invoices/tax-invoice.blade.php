@@ -39,7 +39,7 @@
     table.items th.num, table.items td.num { text-align: right; }
     table.items td { padding: 12px 8px; border-bottom: 1px solid #e2e2e2; font-size: 9.5pt; vertical-align: top; }
     table.items tr.total td { border-bottom: 0; border-top: 1px solid #333; font-weight: 700; font-size: 10pt; padding-top: 10px; }
-    table.items tr.included-gst td { border: 0; padding-top: 6px; padding-bottom: 6px; }
+    table.items tr.included-gst td { border: 0; padding-top: 0; padding-bottom: 0; }
     table.items tr.subtotal td { border-bottom: 0; border-top: 1px solid #999; font-weight: 700; font-size: 9.5pt; padding-top: 8px; }
     /* Per-applicant section heading on a family invoice. */
     .applicant-head { font-size: 10pt; font-weight: 700; margin: 22px 0 0 0; color: #0f766e; }
