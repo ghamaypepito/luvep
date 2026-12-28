@@ -44,8 +44,8 @@ function PortalAccess({ employer }) {
 function DirectorySummary({ counts, stages, priorities, stage, priority, onFilter }) {
     const buckets = Object.entries(counts.stages);
     const peak = Math.max(1, ...buckets.map(([, count]) => count));
-    return <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(280px,1fr)]">
-        <section className={panel} aria-label="Employer stage distribution">
+    return <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(280px,1fr)]">
+        <section className={`${panel} min-w-0`} aria-label="Employer stage distribution">
             <div className="flex items-center gap-3">
                 <TrendingUp size={20} className="text-emerald-600" />
                 <div>
@@ -68,7 +68,7 @@ function DirectorySummary({ counts, stages, priorities, stage, priority, onFilte
                 </div>
             </div>
         </section>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-2" aria-label="Employer priorities">
+        <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-2" aria-label="Employer priorities">
             {Object.entries({ ...priorities, none: "No Priority" }).map(([key, label]) => {
                 const count = counts.priorities[key];
                 const percent = counts.total ? Math.round(count / counts.total * 100) : 0;
@@ -202,7 +202,7 @@ function Directory({ employers, search, canManage, employerStages, employerStage
             <EmployerForm stages={employerStageOptions} priorities={priorities} />
         </section>}
         <section className="rounded-2xl border border-gray-200 bg-white shadow-sm" aria-label="Employer directory">
-            <div className="flex items-center gap-2 border-b border-gray-100 px-3" aria-label="Employer status">
+            <div className="flex items-center gap-2 overflow-x-auto border-b border-gray-100 px-3" aria-label="Employer status">
                 {[["active", "Active employers"], ["archived", "Archived employers"]].map(([value, label]) =>
                     <button key={value} type="button" aria-pressed={archived === (value === "archived")} className={tab}
                         onClick={() => filter({ view: value === "archived" ? value : null })}>
@@ -265,7 +265,7 @@ function Directory({ employers, search, canManage, employerStages, employerStage
 }
 
 function DirectoryFilter({ label, value, placeholder, options, onChange }) {
-    return <select aria-label={label} className="max-w-full rounded-lg border border-gray-200 bg-white px-2.5 py-2 text-sm text-slate-700"
+    return <select aria-label={label} className="max-w-full rounded-lg border border-gray-200 bg-white py-2 pl-2.5 pr-8 text-sm text-slate-700"
         value={value ?? ""} onChange={event => onChange(event.target.value || null)}>
         <option value="">{placeholder}</option>
         {Object.entries(options).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
@@ -441,13 +441,10 @@ export default function EmployerDirectory(props) {
     const title = props.employer?.legal_name ?? "List of Employers";
     const { auth } = usePage().props;
     const canOpenInvitations = auth?.modules?.includes("employer_portal_invitation");
-    return <main className="mx-auto w-full max-w-[1600px] space-y-4 px-4 py-5 sm:px-6">
+    return <main className="mx-auto w-full min-w-0 max-w-[1600px] space-y-4 px-4 py-5 sm:px-6">
         <Head title={title} />
-        {!props.employer && <div className="flex flex-wrap items-center justify-between gap-2">
-            <h1 className="text-2xl font-bold tracking-tight text-slate-950">{title}</h1>
-            {canOpenInvitations &&
-                <Link href="/admin/portal-invitations/employers" className={secondary}>Employer Portal Invitations</Link>}
-        </div>}
+        {!props.employer && canOpenInvitations &&
+            <Link href="/admin/portal-invitations/employers" className={secondary}>Employer Portal Invitations</Link>}
         {props.employer ? <Profile key={props.employer.id} {...props} canOpenInvitations={canOpenInvitations} /> : <Directory {...props} />}
     </main>;
 }
