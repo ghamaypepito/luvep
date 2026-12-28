@@ -21,7 +21,7 @@ if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseNa
 $code = "W9CM7H-{$run}";
 $staffEmail = "qa-w9cm7h-staff-{$run}@example.test";
 $clientEmail = "qa-w9cm7h-client-{$run}@example.test";
-$folder = "qa-documents/{$code}";
+$folder = "qa-w9cm7h-{$run}";
 
 try {
     if ($mode === 'cleanup') {
@@ -69,7 +69,11 @@ try {
             [null, 'CV.pdf', LeadDocument::STATUS_SUBMITTED],
         ] as $index => [$checklist, $name, $verdict]) {
             $path = "{$folder}/fixture-{$index}.pdf";
-            Storage::disk('local')->put($path, "%PDF-1.4 synthetic QA file {$index}");
+            $disk = Storage::disk('local');
+            $disk->put($path, "%PDF-1.4 synthetic QA file {$index}");
+            // The SSH fixture and PHP web process share the staging storage group.
+            chmod($disk->path($folder), 02770);
+            chmod($disk->path($path), 0660);
             $case->documents()->create([
                 'original_name' => $name, 'file_path' => $path, 'mime' => 'application/pdf',
                 'checklist_key' => $checklist, 'source' => LeadDocument::SOURCE_UPLOAD,

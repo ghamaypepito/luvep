@@ -27,12 +27,12 @@ try {
     await expect(firstTarget).toContainText('Not submitted');
     await menu(source);
     const download = page.getByRole('link', { name: 'Download', exact: true });
-    const originalLink = await download.getAttribute('href');
-    const originalFile = await page.request.get(originalLink);
-    assert.equal(originalFile.status(), 200, 'The original attachment should download for the test admin');
     const assignButton = page.getByRole('button', { name: 'Assign to checklist', exact: true });
     await expect(assignButton).toBeVisible();
     await page.screenshot({ path: 'proof/01-identity-before.png', fullPage: true });
+    const originalLink = await download.getAttribute('href');
+    const originalFile = await page.request.get(originalLink);
+    assert.equal(originalFile.status(), 200, 'The original attachment should download for the test admin');
     await assignButton.click();
     const dialog = page.getByRole('dialog', { name: 'Assign to checklist' });
     await dialog.getByLabel('Checklist item').selectOption('transcript');
