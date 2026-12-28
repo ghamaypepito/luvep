@@ -21,6 +21,7 @@ use App\Services\PaymentProofService;
 use App\Services\Reports\ReportWeek;
 use App\Support\CaseRecordAccess;
 use App\Support\SmcIntakeDocuments;
+use App\Support\IntakeUploadTypes;
 use App\Traits\BuildsLeadRow;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -2453,8 +2454,8 @@ class ImmigrationController extends Controller
     /**
      * Convert a FREE-assessment lead into an immigration case. A free assessment
      * is just a Lead with an AI eligibility score — there is no intake or paired
-     * Assessment to migrate, and its enrolment uploads are already LeadDocument
-     * rows, so this simply flips the case flag (idempotent on a re-run).
+     * Assessment to migrate. Its typed uploads already have LeadDocument rows,
+     * so classification updates their checklist assignment in place.
      */
     private function convertFreeAssessmentToCase(int $leadId)
     {
@@ -2472,6 +2473,8 @@ class ImmigrationController extends Controller
                 'stage_updated_by' => auth()->id(),
             ])->save();
         }
+
+        \App\Services\Immigration\IntakeDocumentMigrator::placeFreeAssessmentFiles($lead);
 
         // Free assessments pre-screen on the Lead itself (no intake record).
         $this->recordPreScreeningConversion($lead, $lead);
@@ -3621,6 +3624,7 @@ class ImmigrationController extends Controller
             'current_nz_visa' => 'Current NZ Visa Copy', 'anzsco_skills' => 'ANZSCO Skills 3/4/5 evidence',
             'english_test' => 'English Proficiency Test Result', 'ird_earnings' => 'IRD Earnings Summary',
         ];
+        $docLabels += IntakeUploadTypes::labels();
         $documents = [];
         if ($type === 'resident') {
             $docLabels += SmcIntakeDocuments::labels();
@@ -4357,6 +4361,7 @@ class ImmigrationController extends Controller
             'current_nz_visa' => 'Current NZ Visa Copy', 'anzsco_skills' => 'ANZSCO Skills 3/4/5 evidence',
             'english_test' => 'English Proficiency Test Result', 'ird_earnings' => 'IRD Earnings Summary',
         ];
+        $labels += IntakeUploadTypes::labels();
         $present = [];
         if ($type === 'resident') {
             $labels += SmcIntakeDocuments::labels();

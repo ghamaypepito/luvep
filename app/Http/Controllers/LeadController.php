@@ -14,6 +14,7 @@ use App\Services\EducationImmigrationHandoff;
 use App\Services\Reports\ImmigrationLeadFollowUps;
 use App\Services\Reports\ReportPeriod;
 use App\Support\CaseRecordAccess;
+use App\Support\IntakeUploadTypes;
 use App\Support\LeadAccess;
 use App\Support\LeadDiscussionAccess;
 use App\Support\VisaIntakeDraft;
@@ -25,6 +26,8 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -532,6 +535,9 @@ class LeadController extends Controller
             'passport_number' => 'nullable|string|max:60',
             'passport_expiry' => 'nullable|required_if:has_passport,Yes|date',
             'passport_pdf' => 'nullable|file|mimes:pdf|max:10240',
+            'document_files' => ['nullable', 'array:'.implode(',', array_keys(IntakeUploadTypes::groups()))],
+            'document_files.*' => 'array',
+            ...IntakeUploadTypes::rules(),
 
             // Step 3 - Study Plans
             'study_plans' => 'nullable|array',
@@ -611,6 +617,7 @@ class LeadController extends Controller
             'declaration_accepted' => 'required|accepted',
         ]);
 
+        $typedFiles = [];
         try {
             DB::beginTransaction();
 
@@ -708,6 +715,16 @@ class LeadController extends Controller
             // assessment is our richest form so its fields take precedence
             // over any earlier partial submissions.
             $existing = Lead::lockForUpdate()->findOrFail($existing->id);
+            if ($request->file('document_files', []) && (
+                Str::lower(Str::squish($existing->first_name.' '.$existing->last_name))
+                    !== Str::lower(Str::squish($validated['first_name'].' '.$validated['last_name']))
+                || ($existing->dob && ! $existing->dob->isSameDay(\Illuminate\Support\Carbon::parse($validated['dob'])))
+                || ($existing->is_immigration_case && ! $existing->dob)
+            )) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'document_files' => 'Please ask Immigration support to verify your applicant record before uploading these files.',
+                ]);
+            }
             $payload['education_notes'] = $this->submissionEducationNotes($existing, $data, $payload['education_notes']);
             $existing->update(CaseRecordAccess::preserveCaseIdentity($existing, $payload));
             $lead = $existing->fresh();
@@ -719,6 +736,16 @@ class LeadController extends Controller
             // in the staff Documents tab + client tracker, not just the
             // education_notes JSON bucket.
             $this->persistEnrolmentUploads($lead, $request);
+            foreach ((array) $request->file('document_files', []) as $key => $files) {
+                foreach ($files as $file) {
+                    $path = $file->store("lead-documents/{$lead->id}/assessment-uploads", 'local');
+                    if (! $path) {
+                        throw new \RuntimeException('Could not store assessment file.');
+                    }
+                    $typedFiles[$key][] = $path;
+                }
+            }
+            \App\Services\Immigration\IntakeDocumentMigrator::fromFreeAssessmentFiles($lead, $typedFiles);
             $lead = $lead->fresh();
 
             // 4. Relational Data Mapping: Study Plans. updateOrCreate keeps a
@@ -776,6 +803,10 @@ class LeadController extends Controller
             ]);
         } catch (\Exception $e) {
             DB::rollBack();
+            Storage::disk('local')->delete(array_merge(...array_values($typedFiles)));
+            if ($e instanceof \Illuminate\Validation\ValidationException) {
+                throw $e;
+            }
             Log::error('Free assessment mapping failed', ['error' => $e->getMessage(), 'trace' => $e->getTraceAsString()]);
             $message = app()->environment('production')
                 ? 'Submission failed due to a server error. Our team has been notified.'
