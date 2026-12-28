@@ -1,0 +1,60 @@
+name: Verify live assessment upload owners and types
+on:
+  push:
+    branches: [ops/tkt-tejiod-typed-production]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  production-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Confirm production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52206943842 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+      - name: Install browser tooling
+        run: |
+          npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/tejiod-browser" @playwright/test@1.59.1
+          "$RUNNER_TEMP/tejiod-browser/node_modules/.bin/playwright" install --with-deps chromium
+          ln -s "$RUNNER_TEMP/tejiod-browser/node_modules" node_modules
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify live mapping with a disposable case, then dry-run the repair
+        env:
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          file_hash=$(sha256sum app/Services/Immigration/IntakeUploadChecklist.php | cut -d' ' -f1)
+          run_remote() {
+            ssh -o ConnectTimeout=12 -o ConnectionAttempts=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" \
+              "cd /var/www/epathways-production && QA_MODE=$1 QA_RUN=$QA_RUN QA_HASH=$file_hash php" < "$2"
+          }
+          cleanup() {
+            rm -f "$fixture"
+            run_remote cleanup .github/staging-tests/tejiod.php
+          }
+          trap cleanup EXIT
+          mkdir -p proof
+          run_remote setup .github/staging-tests/tejiod.php > "$fixture"
+          node .github/staging-tests/tejiod.mjs "$fixture"
+          cleanup
+          trap - EXIT
+          run_remote audit .github/staging-tests/tejiod-repair.php
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tejiod-typed-live-screenshots
+          path: proof/*.png
+          if-no-files-found: warn
+          retention-days: 14
