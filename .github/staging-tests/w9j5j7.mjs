@@ -15,7 +15,6 @@ try {
     await page.locator('#password').fill(fixture.password);
     await page.getByRole('button', { name: 'Login', exact: true }).click();
     await page.waitForURL(url => url.pathname !== '/login');
-    const csrf = await page.locator('meta[name="csrf-token"]').getAttribute('content');
     const base = '/admin/leads/' + fixture.caseId;
     const preview = base + '/generate/engage_invoice/preview?engagement_type=immigration_advice';
     await page.goto(preview + '&include_gst=1');
@@ -32,9 +31,11 @@ try {
     await expect(page.locator('tr.included-gst')).toHaveCount(0);
     await expect(page.locator('tr.total td').last()).toHaveText('3,430.00');
 
+    const csrf = (await page.context().cookies(fixture.origin)).find(cookie => cookie.name === 'XSRF-TOKEN');
+    assert.ok(csrf, 'Expected a CSRF cookie after staff sign-in');
     const prepared = await page.request.post(base + '/engagement/prepare', {
         data: { engagement_type: 'immigration_advice', signer_id: fixture.adviserId, types: ['written_agreement', 'invoice'], include_gst: true },
-        headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+        headers: { Accept: 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(csrf.value) },
     });
     assert.equal(prepared.status(), 200, 'Prepare the synthetic engagement without sending it');
     const pack = await prepared.json();
