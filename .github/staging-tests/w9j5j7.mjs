@@ -55,6 +55,7 @@ try {
     execFileSync('pdftoppm', ['-png', '-scale-to', '1500', '-f', '1', '-l', '1', '-singlefile', pdf, 'proof/02-downloaded-invoice-pdf']);
     console.log('Verified the generated download matches the preview and the no-GST preview omits the disclosure.');
 
+    await page.setViewportSize({ width: 1500, height: 1240 });
     for (const [workspace, route] of [['case', '/portal/immigration/cases/invoice'], ['finance', '/portal/finance/invoice']]) {
         await page.goto(route);
         await page.getByRole('button', { name: 'New', exact: true }).click();
@@ -70,6 +71,7 @@ try {
         const frame = page.frameLocator('iframe[title="Invoice preview"]');
         await expect(frame.locator('tr.included-gst td').last()).toHaveText('270.00');
         await expect(frame.locator('tr.total td').last()).toHaveText('3,700.00');
+        await expect(page.getByRole('button', { name: 'Save as Draft', exact: true })).toBeEnabled();
         await page.screenshot({ path: 'proof/03-' + workspace + '-invoice-preview.png' });
         console.log('Verified ' + workspace + ' workspace shows NZD 270.00 GST included and NZD 3,700.00 total.');
     }
