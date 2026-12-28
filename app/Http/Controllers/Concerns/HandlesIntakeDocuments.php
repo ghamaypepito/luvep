@@ -33,7 +33,7 @@ trait HandlesIntakeDocuments
         return [
             'documents'          => 'nullable|array',
             'documents.*'        => 'nullable',
-            'document_files'     => ['nullable', 'array:'.implode(',', array_keys(self::INTAKE_DOCUMENT_LABELS + IntakeUploadTypes::labels()))],
+            'document_files'     => 'nullable|array',
             'document_files.*'   => 'nullable|array',
             'document_files.*.*' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
             ...IntakeUploadTypes::rules(),
