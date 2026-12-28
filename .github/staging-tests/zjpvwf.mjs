@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 
 const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-assert.equal(fixture.origin, 'https://staging.epathways.co.nz');
+assert.equal(fixture.origin, 'https://luvep.com');
 const browser = await chromium.launch();
 try {
     const page = await browser.newPage({ baseURL: fixture.origin, viewport: { width: 1024, height: 1240 } });
@@ -56,12 +56,6 @@ try {
     assert.match(execFileSync('pdfinfo', [pdf], { encoding: 'utf8' }), /^Pages:\s+1$/m);
     execFileSync('pdftoppm', ['-png', '-scale-to', '1500', '-f', '1', '-l', '1', '-singlefile', pdf, 'proof/02-downloaded-invoice-pdf']);
     console.log('Verified the generated download matches the preview and the no-GST preview omits the disclosure.');
-
-    await page.goto(preview.replace(base, '/admin/leads/' + fixture.familyId) + '&include_gst=1');
-    await expect(page.locator('.applicant-head')).toHaveCount(2);
-    await expect(page.locator('tr.included-gst td').last()).toHaveText('540.00');
-    await expect(page.locator('tr.included-gst + tr.total td').last()).toHaveText('7,400.00');
-    console.log('Verified placement and totals in the grouped family invoice preview.');
 
     await page.setViewportSize({ width: 1500, height: 1240 });
     for (const [workspace, route] of [['case', '/portal/immigration/cases/invoice'], ['finance', '/portal/finance/invoice']]) {

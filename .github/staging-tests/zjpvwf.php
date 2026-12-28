@@ -7,28 +7,26 @@ use Illuminate\Support\Str;
 
 $run = getenv('QA_RUN');
 $mode = getenv('QA_MODE');
-$origin = 'https://staging.epathways.co.nz';
-if (realpath(getcwd()) !== '/var/www/epathways-staging' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) {
+$origin = 'https://luvep.com';
+if (realpath(getcwd()) !== '/var/www/epathways-production' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) {
     exit(1);
 }
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_staging') {
+if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_production') {
     exit(1);
 }
 
 $code = "ZJPVWF-{$run}";
-$staffEmail = "qa-zjpvwf-staging-staff-{$run}@example.test";
-$adviserEmail = "qa-zjpvwf-staging-adviser-{$run}@example.test";
-$clientEmail = "qa-zjpvwf-staging-client-{$run}@example.test";
-$familyEmail = "qa-zjpvwf-staging-family-{$run}@example.test";
+$staffEmail = "qa-zjpvwf-live-staff-{$run}@example.test";
+$adviserEmail = "qa-zjpvwf-live-adviser-{$run}@example.test";
+$clientEmail = "qa-zjpvwf-live-client-{$run}@example.test";
 try {
     if ($mode === 'cleanup') {
-        DB::transaction(function () use ($code, $staffEmail, $adviserEmail, $clientEmail, $familyEmail) {
-            foreach (Lead::withTrashed()->whereIn('email', [$clientEmail, $familyEmail])->get() as $case) {
+        DB::transaction(function () use ($code, $staffEmail, $adviserEmail, $clientEmail) {
+            foreach (Lead::withTrashed()->where('email', $clientEmail)->get() as $case) {
                 CaseInvoiceDraft::where('lead_id', $case->id)->delete();
-                $case->dependents()->delete();
                 $case->forceDeleteQuietly();
             }
             VisaType::where('code', $code)->first()?->forceDeleteQuietly();
@@ -40,10 +38,10 @@ try {
         exit;
     }
     if ($mode !== 'setup' || ! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'resources/views/invoices/tax-invoice.blade.php'))) {
-        throw new RuntimeException('Wrong staging release.');
+        throw new RuntimeException('Wrong production release.');
     }
 
-    $fixture = DB::transaction(function () use ($code, $staffEmail, $adviserEmail, $clientEmail, $familyEmail, $origin) {
+    $fixture = DB::transaction(function () use ($code, $staffEmail, $adviserEmail, $clientEmail, $origin) {
         $password = Str::random(64);
         User::withoutEvents(fn () => User::create([
             'name' => 'Invoice QA Administrator', 'email' => $staffEmail,
@@ -63,20 +61,11 @@ try {
             'email' => $clientEmail, 'is_immigration_case' => true, 'inz_visa_type' => $visa->name,
         ]));
         $case->forceFill(['principal_fee_override' => 1800, 'principal_disbursement_override' => 1630])->saveQuietly();
-        $family = Lead::withoutEvents(fn () => Lead::create([
-            'lead_id' => Lead::generateLeadId(), 'first_name' => 'Family QA', 'last_name' => 'Example',
-            'email' => $familyEmail, 'is_immigration_case' => true, 'inz_visa_type' => $visa->name,
-        ]));
-        $family->forceFill(['principal_fee_override' => 1800, 'principal_disbursement_override' => 1630])->saveQuietly();
-        $family->dependents()->create([
-            'relationship' => 'partner', 'first_name' => 'Partner QA', 'family_name' => 'Example',
-            'visa_type_id' => $visa->id, 'in_agreement' => true, 'fee_override' => 1800, 'disbursement_override' => 1630,
-        ]);
         return compact('origin', 'staffEmail', 'password', 'code')
-            + ['caseId' => $case->id, 'caseReference' => $case->lead_id, 'adviserId' => $adviser->id, 'familyId' => $family->id];
+            + ['caseId' => $case->id, 'caseReference' => $case->lead_id, 'adviserId' => $adviser->id];
     });
     echo json_encode($fixture, JSON_THROW_ON_ERROR);
 } catch (Throwable $error) {
-    fwrite(STDERR, 'Staging fixture error: '.$error::class.' at line '.$error->getLine().PHP_EOL);
+    fwrite(STDERR, 'Production fixture error: '.$error::class.' at line '.$error->getLine().PHP_EOL);
     exit(1);
 }

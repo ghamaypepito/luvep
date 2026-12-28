@@ -1,0 +1,58 @@
+name: Verify GST above total in production invoices
+on:
+  push:
+    branches: [ops/verify-tkt-zjpvwf-live]
+permissions:
+  contents: read
+  actions: read
+
+env:
+  PRODUCTION_REVISION: 35e8c93dbfccde624e6151c7a8f829816e55f3c0
+jobs:
+  checklist-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Confirm production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52408723962 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+      - name: Install browser tooling
+        run: |
+          sudo apt-get install -y --no-install-recommends poppler-utils
+          npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/zjpvwf-browser" @playwright/test@1.59.1
+          "$RUNNER_TEMP/zjpvwf-browser/node_modules/.bin/playwright" install --with-deps chromium
+          ln -s "$RUNNER_TEMP/zjpvwf-browser/node_modules" node_modules
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify production with disposable cases
+        env:
+          PRODUCTION_SSH_USER: ${{ secrets.VPS_USER }}
+          PRODUCTION_SSH_HOST: ${{ secrets.VPS_HOST }}
+          QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          git fetch --depth=1 origin "$PRODUCTION_REVISION"
+          file_hash=$(git show "$PRODUCTION_REVISION:resources/views/invoices/tax-invoice.blade.php" | sha256sum | cut -d' ' -f1)
+          run_fixture() {
+            ssh -o ConnectTimeout=12 -o ConnectionAttempts=3 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=accept-new "$PRODUCTION_SSH_USER@$PRODUCTION_SSH_HOST" \
+              "cd /var/www/epathways-production && QA_MODE=$1 QA_RUN=$QA_RUN QA_HASH=$file_hash php" < .github/staging-tests/zjpvwf.php
+          }
+          trap 'status=$?; rm -f "$fixture"; run_fixture cleanup || status=1; exit "$status"' EXIT
+          mkdir -p proof
+          run_fixture setup > "$fixture"
+          node .github/staging-tests/zjpvwf.mjs "$fixture"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zjpvwf-live-screenshots
+          path: proof/*.png
+          if-no-files-found: warn
+          retention-days: 14
