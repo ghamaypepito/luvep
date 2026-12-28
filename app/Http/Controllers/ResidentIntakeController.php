@@ -7,6 +7,7 @@ use App\Http\Controllers\Concerns\SyncsIntakeToCase;
 use App\Models\Assessment;
 use App\Models\ResidentIntake;
 use App\Support\IntakeVisaTypeMap;
+use App\Support\IntakeUploadTypes;
 use App\Support\SmcIntakeDocuments;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -108,8 +109,9 @@ class ResidentIntakeController extends Controller
             'family_members.*.passport_number' => 'nullable|string|max:60',
 
             'documents' => 'nullable|array',
-            'document_files' => ['nullable', 'array:'.implode(',', $documentKeys)],
+            'document_files' => ['nullable', 'array:'.implode(',', [...$documentKeys, ...array_keys(IntakeUploadTypes::groups())])],
             'document_files.*' => 'nullable|array',
+            ...IntakeUploadTypes::rules(),
             ...$fileRules,
 
             'character_health_disclosure' => 'nullable|string',
@@ -140,7 +142,7 @@ class ResidentIntakeController extends Controller
                     ? (is_array($files[$key]) ? $files[$key] : [$files[$key]])
                     : [];
                 $files[$key] = array_merge($existing, $newPaths);
-                if ($key !== 'other') {
+                if ($key !== 'other' && ! isset(IntakeUploadTypes::groups()[$key])) {
                     $documents[$key] = true; // attached file implies "I have this"
                 }
             }
@@ -370,7 +372,7 @@ class ResidentIntakeController extends Controller
             // `labels` (chrome), `ticked` (checkbox state), `files`
             // (uploaded files keyed by doc kind), and `other_label`.
             'documents' => [
-                'labels' => self::DOCUMENT_LABELS + SmcIntakeDocuments::labels(),
+                'labels' => self::DOCUMENT_LABELS + SmcIntakeDocuments::labels() + IntakeUploadTypes::labels(),
                 'ticked' => $intake->documents ?? (object) [],
                 'files' => $intake->document_files ?? (object) [],
                 'other_label' => 'Other supporting documents',
@@ -421,8 +423,15 @@ class ResidentIntakeController extends Controller
 
         abort_unless(Storage::disk('local')->exists($path), 404);
 
-        $label = (self::DOCUMENT_LABELS + SmcIntakeDocuments::labels())[$key] ?? $key;
+        $label = (self::DOCUMENT_LABELS + SmcIntakeDocuments::labels() + IntakeUploadTypes::labels())[$key] ?? $key;
         $suffix = count($paths) > 1 ? ' ('.($i + 1).')' : '';
+        if (isset(IntakeUploadTypes::groups()[$key])) {
+            $filename = $intake->intake_id.' - '.$label.$suffix.'.'.pathinfo($path, PATHINFO_EXTENSION);
+
+            return $request->boolean('download')
+                ? Storage::disk('local')->download($path, $filename)
+                : Storage::disk('local')->response($path, $filename);
+        }
         $photo = SmcIntakeDocuments::categories()[$key]['photo'] ?? false;
         $extension = $photo ? 'jpg' : 'pdf';
         $filename = $intake->intake_id.' - '.$label.$suffix.'.'.$extension;

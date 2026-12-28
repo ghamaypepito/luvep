@@ -8,7 +8,9 @@ use App\Models\LeadDocument;
 use App\Models\User;
 use App\Models\VisaType;
 use App\Models\WorkIntake;
+use App\Models\FamilyIntake;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
@@ -25,6 +27,50 @@ class AssessmentUploadChecklistTest extends TestCase
         Mail::fake();
         Notification::fake();
         $this->actingAs(User::factory()->create(['role' => 'immigration_manager']));
+    }
+
+    public function test_same_named_passports_with_explicit_owners_land_in_separate_family_checklist_rows(): void
+    {
+        $this->withoutVite();
+        VisaType::create(['code' => 'FAMILY', 'name' => 'Family Visa (Partner / Child)', 'checklist_items' => [
+            ['key' => 'passport_pdf', 'label' => 'Passport (PDF)', 'category' => 'Identity'],
+            ['key' => 'passport_bio_page', 'label' => 'Passport biographical page', 'category' => 'Identity'],
+            ['key' => 'sponsor_passport', 'label' => 'Passport of Sponsor', 'category' => 'Sponsor Documents'],
+            ['key' => 'cv', 'label' => 'CV', 'category' => 'Employment'],
+        ]]);
+        $details = ['first_name' => 'Synthetic', 'family_name' => 'Family', 'dob' => '1990-01-01',
+            'email' => 'typed-family@example.test', 'phone' => '+6400000000'];
+        $this->post('/family-interest', $details + ['document_files' => [
+            'typed_applicant_passport_pdf' => [UploadedFile::fake()->image('wrong-format.png')],
+        ]])->assertSessionHasErrors('document_files.typed_applicant_passport_pdf.0');
+
+        $this->post('/family-interest', $details + ['document_files' => [
+            'typed_applicant_passport_pdf' => [UploadedFile::fake()->create('Passport.pdf', 1, 'application/pdf')],
+            'typed_applicant_passport_bio_page' => [UploadedFile::fake()->create('Passport.pdf', 1, 'application/pdf')],
+            'typed_sponsor_passport_pdf' => [UploadedFile::fake()->create('Passport.pdf', 1, 'application/pdf')],
+            'typed_family_cv' => [UploadedFile::fake()->create('CV.pdf', 1, 'application/pdf')],
+            'passport' => [UploadedFile::fake()->create('Legacy.pdf', 1, 'application/pdf'), UploadedFile::fake()->create('Legacy.pdf', 1, 'application/pdf')],
+        ]])->assertSessionHasNoErrors();
+        $intake = FamilyIntake::sole();
+        $assessment = Assessment::sole();
+        $url = "/portal/immigration/assessments/{$assessment->id}/convert-to-case";
+        $data = ['intake_type' => 'family', 'intake_id' => $intake->id];
+        $this->post($url, $data)->assertSessionHas('success');
+        $this->post($url, $data)->assertSessionHas('success');
+        $case = Lead::where('assessment_id', $assessment->id)->sole();
+        $this->assertSame(6, $case->documents()->count());
+        foreach ([
+            'typed_applicant_passport_pdf' => 'passport_pdf',
+            'typed_applicant_passport_bio_page' => 'passport_bio_page',
+            'typed_sponsor_passport_pdf' => 'sponsor_passport',
+            'typed_family_cv' => 'typed_family_cv',
+        ] as $source => $target) {
+            $path = $intake->document_files[$source][0];
+            Storage::disk('local')->assertExists($path);
+            $this->assertSame($target, $case->documents()->where('file_path', $path)->sole()->checklist_key);
+        }
+        $this->assertSame(2, $case->documents()->where('checklist_key', 'passport')->count());
+        $this->assertSame(0, $case->documents()->where('checklist_key', 'cv')->count());
     }
 
     private function assessment(array $uploads): Assessment
