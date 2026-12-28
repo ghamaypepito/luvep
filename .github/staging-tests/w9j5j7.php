@@ -53,8 +53,8 @@ try {
         $case = Lead::withoutEvents(fn () => Lead::create([
             'lead_id' => Lead::generateLeadId(), 'first_name' => 'Invoice QA', 'last_name' => 'Example',
             'email' => $clientEmail, 'is_immigration_case' => true, 'inz_visa_type' => $visa->name,
-            'principal_fee_override' => 1800, 'principal_disbursement_override' => 1630,
         ]));
+        $case->forceFill(['principal_fee_override' => 1800, 'principal_disbursement_override' => 1630])->saveQuietly();
         return compact('origin', 'staffEmail', 'password') + ['caseId' => $case->id, 'adviserId' => $adviser->id];
     });
     echo json_encode($fixture, JSON_THROW_ON_ERROR);
