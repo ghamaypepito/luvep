@@ -36,7 +36,7 @@ try {
         await page.getByText('Identity', { exact: true }).click();
         await page.getByText('Other (no checklist match)', { exact: true }).click();
     }
-    const row = label => page.getByRole('row').filter({ has: page.getByText(label, { exact: true }) });
+    const row = label => page.getByRole('row').filter({ hasText: label });
     await openDocuments(fixture.cases.typed);
     await page.getByText(/^Sponsor documents$/i).click();
     for (const label of ['Passport (PDF)', 'Passport biographical page', 'Sponsor passport']) {
@@ -49,10 +49,11 @@ try {
 
     await openDocuments(fixture.cases.legacy);
     await expect(row('Passport (PDF)')).toContainText('Not submitted');
-    await expect(page.getByText('Passport.pdf', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('row').filter({ hasText: 'Passport.pdf' })).toHaveCount(2);
     await page.screenshot({ path: 'proof/03-legacy-staff-review.png', fullPage: true });
     console.log('Captured ambiguous legacy passports under Other after the repair command.');
 } finally {
     await browser.close();
 }
+
 
