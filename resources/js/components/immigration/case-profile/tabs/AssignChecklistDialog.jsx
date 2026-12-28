@@ -37,7 +37,7 @@ export default function AssignChecklistDialog({ doc, leadId, items, onClose }) {
             <form onSubmit={save}>
                 <h3 id="assign-checklist-title" className="text-base font-semibold">Assign to checklist</h3>
                 <p className="mt-3 break-words text-sm text-gray-700">{doc.original_name}</p>
-                <p className="mt-2 text-sm text-gray-600">Confirm the file belongs to this applicant. It will follow the selected checklist item’s visibility.</p>
+                <p className="mt-2 text-sm text-gray-600">Confirm the file belongs to this applicant. It keeps its verdict and follows the selected checklist item’s visibility.</p>
                 <label className="mt-4 block text-sm font-medium">
                     Checklist item
                     <select required value={key} onChange={event => setKey(event.target.value)}
