@@ -1557,6 +1557,17 @@ class CaseProfileController extends Controller
         return back()->with('success', 'Document moved to Recent visa / eVisa.');
     }
 
+    public function assignDocumentToChecklist(Request $request, Lead $lead, int $document)
+    {
+        $user = $this->guardCase($lead);
+        abort_unless($user->is_active && ($user->isAdmin() || $user->role === 'immigration'
+            || in_array($user->role, User::IMMIGRATION_ROLES, true)), 403);
+        $data = $request->validate(['checklist_key' => 'required|string|max:100']);
+        \App\Services\Immigration\IntakeUploadChecklist::assign($lead, $document, $data['checklist_key']);
+
+        return back()->with('success', 'Document assigned to the checklist.');
+    }
+
     /** Profile and name edits share the Cases list's legacy handoff membership. */
     private function guardListedCase(Lead $lead): User
     {

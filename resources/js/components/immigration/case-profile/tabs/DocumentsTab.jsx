@@ -1,5 +1,6 @@
 import MediaAttachButton from '@/components/media/MediaAttachButton';
 import RecentVisaDialog from "./RecentVisaDialog";
+import AssignChecklistDialog from "./AssignChecklistDialog";
 import OtherDocumentsUpload from "./OtherDocumentsUpload";
 import smcIntakeDocuments from "@/data/smcIntakeDocuments.json";
 import AddRecentVisaCategory from "./AddRecentVisaCategory";
@@ -253,6 +254,8 @@ export default function DocumentsTab({
         };
     });
 
+    const unfilledItems = rows.filter((row) => !row.hidden && !row.document
+        && !["svf", "rfi", "recent_visa"].includes(row.key));
     const orphanRows = orphans.map((d) => {
         // Adviser-generated engagement documents (Written Agreement + IAA
         // standards) get their own clearly-named group rather than being
@@ -287,6 +290,8 @@ export default function DocumentsTab({
                                 : "Other (no checklist match)",
             required: false,
             document: d,
+            assignmentItems: !smcCategory && !d.source_variant && !d.request_id && d.source === "upload"
+                ? unfilledItems : [],
         };
     });
 
@@ -911,7 +916,8 @@ function Row({ row, leadId, docThreads = [], threadsByDoc = new Map(), keyThread
                                 >
                                     View
                                 </button>
-                                <FileMenu doc={d} leadId={leadId} checklistKey={row.kind === "checklist" ? row.key : null} />
+                                <FileMenu doc={d} leadId={leadId} checklistKey={row.kind === "checklist" ? row.key : null}
+                                    assignmentItems={row.assignmentItems} />
                             </div>
                         ))}
                     </div>
@@ -1334,9 +1340,10 @@ function VerdictSelect({ value, options, onPick, saving }) {
     );
 }
 
-function FileMenu({ doc, leadId, checklistKey = null }) {
+function FileMenu({ doc, leadId, checklistKey = null, assignmentItems = [] }) {
     const { props: menuProps, url: menuUrl } = usePage();
     const [recentVisaOpen, setRecentVisaOpen] = useState(false);
+    const [assignmentOpen, setAssignmentOpen] = useState(false);
     const canClassifyRecentVisa = (menuUrl || "").startsWith("/portal/immigration/")
         && menuProps?.auth?.user?.is_active
         && ["admin", "super_admin", "immigration", "immigration_manager", "immigration_adviser"].includes(menuProps.auth.user.role)
@@ -1426,6 +1433,7 @@ function FileMenu({ doc, leadId, checklistKey = null }) {
                 <MoreVertical size={12} />
             </button>
             {recentVisaOpen && <RecentVisaDialog doc={doc} leadId={leadId} onClose={() => setRecentVisaOpen(false)} />}
+            {assignmentOpen && <AssignChecklistDialog doc={doc} leadId={leadId} items={assignmentItems} onClose={() => setAssignmentOpen(false)} />}
             {checklistKey && (
                 <input
                     ref={fileRef}
@@ -1472,6 +1480,12 @@ function FileMenu({ doc, leadId, checklistKey = null }) {
                             >
                                 {uploading ? <Loader2 size={13} className="animate-spin text-gray-400" /> : <Upload size={13} className="text-gray-400" />}
                                 {uploading ? "Uploading…" : "Replace"}
+                            </button>
+                        )}
+                        {canClassifyRecentVisa && assignmentItems.length > 0 && (
+                            <button type="button" onClick={() => { btnRef.current?.focus(); close(); setAssignmentOpen(true); }}
+                                className="w-full text-left px-3 py-1.5 text-[12px] text-gray-700 hover:bg-gray-50">
+                                Assign to checklist
                             </button>
                         )}
                         {canClassifyRecentVisa && (
