@@ -29,8 +29,10 @@ try {
             action(),
         ]);
         assert.ok([302, 303].includes(response.status()), "Expected the Personal form to redirect after saving.");
+        const version = response.request().headers()['x-inertia-version'];
+        assert.ok(version, 'The form saves using Inertia asset versioning.');
         const result = await page.request.get(response.headers().location, {
-            headers: { 'X-Inertia': 'true', Accept: 'text/html, application/xhtml+xml' },
+            headers: { 'X-Inertia': 'true', 'X-Inertia-Version': version, Accept: 'text/html, application/xhtml+xml' },
         });
         assert.equal(result.status(), 200);
         const { props } = await result.json();
@@ -49,7 +51,8 @@ try {
     await nationality.fill('ind');
     await expect(option('Indian')).toBeVisible();
     await passport.screenshot({ path: 'proof/01-nationality-dropdown.png' });
-    await saved(() => nationality.press('Enter'));
+    const nationalitySaved = await saved(() => nationality.press('Enter'));
+    assert.equal(nationalitySaved.citizenship, 'Indian');
     await expect(citizenship).toHaveValue('Indian');
 
     await residence.click();
@@ -57,7 +60,8 @@ try {
     await residence.fill('new');
     await expect(option('New Zealand')).toBeVisible();
     await passport.screenshot({ path: 'proof/02-residence-dropdown.png' });
-    await saved(() => option('New Zealand').click());
+    const residenceSaved = await saved(() => option('New Zealand').click());
+    assert.equal(residenceSaved.residence_country, 'New Zealand');
 
     await openCase(cases[0]);
     await expect(nationality).toHaveValue('Indian');
@@ -73,11 +77,7 @@ try {
     await openCase(cases[1]);
     await expect(nationality).toHaveValue('Indian');
     await expect(residence).toHaveValue('New Zealand');
-    await saved(() => passport.getByPlaceholder('Not supplied').first().fill('QA-RECOGNIZED'));
-    const normalized = await page.request.get(page.url(), {
-        headers: { 'X-Inertia': 'true', Accept: 'text/html, application/xhtml+xml' },
-    });
-    const details = (await normalized.json()).props.lead;
+    const details = await saved(() => passport.getByPlaceholder('Not supplied').first().fill('QA-RECOGNIZED'));
     assert.equal(details.citizenship, 'Indian');
     assert.equal(details.residence_country, 'New Zealand');
 
