@@ -1,0 +1,59 @@
+name: Verify assessment document mapping on staging
+on:
+  push:
+    branches: [qa/tkt-tejiod-staging]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  checklist-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 17
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Confirm staging deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for attempt in {1..12}; do
+            id=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow deploy-staging.yml --branch staging --commit 4b39ef6f667f1cc0cd380c4e65de5b2795b0887d --json databaseId --jq '.[0].databaseId')
+            if [ -n "$id" ]; then break; fi
+            sleep 10
+          done
+          test -n "$id"
+          gh run watch "$id" --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+      - name: Install browser tooling
+        run: |
+          npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/tejiod-browser" @playwright/test@1.59.1
+          "$RUNNER_TEMP/tejiod-browser/node_modules/.bin/playwright" install --with-deps chromium
+          ln -s "$RUNNER_TEMP/tejiod-browser/node_modules" node_modules
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify staging with disposable cases
+        env:
+          STAGING_SSH_USER: ${{ secrets.VPS_USER }}
+          STAGING_SSH_HOST: ${{ secrets.VPS_HOST }}
+          QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          file_hash=$(sha256sum app/Services/Immigration/IntakeUploadChecklist.php | cut -d' ' -f1)
+          run_fixture() {
+            ssh -o StrictHostKeyChecking=accept-new "$STAGING_SSH_USER@$STAGING_SSH_HOST" \
+              "cd /var/www/epathways-staging && QA_MODE=$1 QA_RUN=$QA_RUN QA_HASH=$file_hash php" < .github/staging-tests/tejiod.php
+          }
+          trap 'status=$?; rm -f "$fixture"; run_fixture cleanup || status=1; exit "$status"' EXIT
+          mkdir -p proof
+          run_fixture setup > "$fixture"
+          node .github/staging-tests/tejiod.mjs "$fixture"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tejiod-staging-screenshots
+          path: proof/*.png
+          if-no-files-found: error
+          retention-days: 14
