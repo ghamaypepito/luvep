@@ -1,31 +1,24 @@
+import { Metrics } from "../../../components/AdminDashboard";
 import { Head } from "@inertiajs/react";
 import { Languages, Users, Award, ClipboardCheck } from "lucide-react";
 
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 
 export default function EnglishDashboard({ learnerStats = {}, recentLearners = [] }) {
-    const cards = [
-        { label: "Learners with test", value: learnerStats.total ?? 0, icon: <Users className="w-5 h-5" />, dark: true, foot: <span className="text-xs text-gray-400">across study plans</span> },
-        { label: "New this month", value: learnerStats.this_month ?? 0, icon: <Languages className="w-5 h-5" />, foot: <span className="text-xs text-gray-400">added in last 30 days</span> },
-        { label: "IELTS", value: learnerStats.ielts ?? 0, icon: <Award className="w-5 h-5" />, foot: <span className="text-xs text-gray-400">candidates</span> },
-        { label: "PTE", value: learnerStats.pte ?? 0, icon: <ClipboardCheck className="w-5 h-5" />, foot: <span className="text-xs text-gray-400">candidates</span> },
+    const metricsItems = [
+        ["Learners with test", learnerStats.total ?? 0, Users, null, "across study plans"],
+        ["New this month", learnerStats.this_month ?? 0, Languages, null, "added in last 30 days"],
+        ["IELTS", learnerStats.ielts ?? 0, Award, null, "candidates"],
+        ["PTE", learnerStats.pte ?? 0, ClipboardCheck, null, "candidates"],
     ];
 
     return (
         <div className="space-y-6 max-w-7xl mx-auto">
             <Head title="English Dashboard" />
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                {cards.map((c, i) => (
-                    <div key={i} className={`p-6 rounded-3xl ${c.dark ? "bg-gray-900 text-white shadow-lg" : "bg-white text-gray-900 border border-gray-50 shadow-sm"}`}>
-                        <div className="flex items-center justify-between mb-3">
-                            <span className={`text-sm font-medium ${c.dark ? "text-gray-300" : "text-gray-500"}`}>{c.label}</span>
-                            <span className={`p-1.5 rounded-lg ${c.dark ? "bg-white/10 text-white" : "bg-gray-100 text-gray-500"}`}>{c.icon}</span>
-                        </div>
-                        <p className="text-3xl font-bold tracking-tight">{c.value}</p>
-                        <div className="mt-2">{c.foot}</div>
-                    </div>
-                ))}
+            <h1>English Dashboard</h1>
+            <div className="lv-dashboard lv-figures">
+                <Metrics items={metricsItems} />
             </div>
 
             <div className="bg-white rounded-3xl border border-gray-50 shadow-sm overflow-hidden">

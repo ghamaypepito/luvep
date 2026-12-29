@@ -1,3 +1,4 @@
+import { MetricThread } from "../../../components/AdminDashboard";
 import { Head, Link } from "@inertiajs/react";
 import { Globe, ShieldCheck, FileCheck2, Send, BadgeCheck, AlertTriangle } from "lucide-react";
 
@@ -23,11 +24,12 @@ export default function AdviserDashboard({ stats = {}, recentCases = [], licence
                 <LicenceChip licence={licence} />
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="lv-summary lv-adviser-summary grid grid-cols-2 lg:grid-cols-4 gap-3">
                 {cards.map((c) => {
                     const Icon = c.icon;
                     const inner = (
                         <div className={`rounded-2xl border bg-white shadow-sm p-4 h-full ${c.tone === "teal" ? "border-[#009688]/25" : "border-gray-100"}`}>
+                            {c.key === "my_cases" && <MetricThread />}
                             <div className={`w-9 h-9 rounded-xl flex items-center justify-center mb-3 ${c.tone === "teal" ? "bg-[#009688]/10 text-[#009688]" : "bg-gray-50 text-gray-500"}`}>
                                 <Icon size={17} />
                             </div>

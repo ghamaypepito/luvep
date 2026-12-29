@@ -1,3 +1,4 @@
+import { MetricThread } from "../../components/AdminDashboard";
 import React, { useState, useEffect } from 'react';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/react';
 import AvatarCropModal from '@/components/ui/AvatarCropModal';
@@ -576,7 +577,7 @@ export default function Users({ users = [], deletedUsers = [], agents = [], role
             {props.highLevelAttention && <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">{props.highLevelAttention}</p>}
             {accountError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{accountError}</p>}
 
-            <div className="hidden lg:flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+            <div className="lv-page-heading hidden lg:flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900 tracking-tight">User Management</h1>
                     <p className="text-sm text-gray-500 mt-1">Add staff accounts and control which admin area or department portal they can reach.</p>
@@ -607,19 +608,20 @@ export default function Users({ users = [], deletedUsers = [], agents = [], role
             {activeTab === 'cases' && <CasesTab rows={cases} />}
 
             {activeTab === 'organization' && (<>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="lv-summary grid grid-cols-1 sm:grid-cols-3 gap-4">
                 {summaryCards.map((card, idx) => (
-                    <div
+                    <button type="button"
                         key={idx}
                         onClick={() => setRoleFilter(card.filterTo)}
-                        className={`p-5 rounded-2xl cursor-pointer transition-all duration-300 hover:scale-[1.02] ${card.dark ? 'bg-gray-900 text-white shadow-lg' : 'bg-white text-gray-900 shadow-sm border border-gray-100'}`}
+                        className={`text-left p-5 rounded-2xl cursor-pointer transition-colors ${card.dark ? 'bg-gray-900 text-white shadow-lg' : 'bg-white text-gray-900 shadow-sm border border-gray-100'}`}
                     >
+                        {idx === 0 && <MetricThread />}
                         <div className="flex items-center justify-between mb-3">
                             <span className={`text-sm font-medium ${card.dark ? 'text-gray-300' : 'text-gray-500'}`}>{card.label}</span>
                             <span className={`p-1.5 rounded-lg ${card.dark ? 'bg-white/10 text-white' : 'bg-gray-100 text-gray-500'}`}>{card.icon}</span>
                         </div>
                         <p className="text-3xl font-bold tracking-tight">{card.value}</p>
-                    </div>
+                    </button>
                 ))}
             </div>
 

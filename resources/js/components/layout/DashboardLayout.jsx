@@ -4,6 +4,7 @@ import ProfileMenu from '../hr/ProfileMenu';
 import PreviewBanner from '../hr/PreviewBanner';
 import '../../../css/hr.css';
 import '../../../css/admin-dashboard.css';
+import '../../../css/portal-workspace.css';
 import '../../../css/immigration-portal.css';
 import { Link, usePage, router } from "@inertiajs/react";
 import { useState, useEffect } from "react";
@@ -77,9 +78,11 @@ export default function DashboardLayout({
     const isMediaDrive = path.endsWith('/media-drive') && user?.role !== 'lead';
     const accommodation = !isMediaDrive && path.startsWith("/portal/accommodation/");
     const adminTheme = adminWorkspace || accommodation;
-    const workspace = adminTheme || immigration || educationView?.modern;
+    // Respect departments with their own workspace, including both classic views.
+    const unified = !adminTheme && !viewSwitch && !immigration && !educationView && !isMediaDrive;
+    const workspace = adminTheme || immigration || educationView?.modern || unified;
     const educationClass = educationView ? (educationView.modern ? "edu-portal" : "edu-classic") : "";
-    const shell = workspace ? `lv-shell ${immigration ? "im-portal" : "lv-admin"} ${folded ? "lv-folded" : ""}` : "";
+    const shell = workspace ? `lv-shell ${unified ? "lv-unified" : ""} ${immigration ? "im-portal" : "lv-admin"} ${folded ? "lv-folded" : ""}` : "";
 
     // Department portals this user can switch between (their role + any granted
     // in Module Management). Empty unless there's more than one.
@@ -373,7 +376,7 @@ export default function DashboardLayout({
 
             </>}
             <div className={`flex-1 overflow-y-auto px-3 py-1.5 flex flex-col gap-0.5 scrollbar-hide ${workspace ? 'lv-nav' : ''}`}>
-                {adminWorkspace && <p className="px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-gray-500">Overview</p>}
+                {(adminWorkspace || (unified && path.startsWith("/admin/"))) && <p className="px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-gray-500">Overview</p>}
                 {navWithPortals.map((item) => {
                     if (item.children) return renderNavGroup(item);
 
@@ -482,7 +485,7 @@ export default function DashboardLayout({
 
             {/* Mobile Sidebar */}
             <aside
-                inert={!!(educationView || viewSwitch) && !sidebarOpen}
+                inert={!sidebarOpen}
                 className={`md-workspace-drawer fixed inset-y-0 left-0 z-30 w-72 bg-white border-r border-gray-100 flex flex-col transition-transform duration-300 ease-in-out lg:hidden shadow-2xl ${
                     sidebarOpen ? "translate-x-0" : "-translate-x-full"
                 }`}
@@ -530,18 +533,18 @@ export default function DashboardLayout({
                             </div>
                         )}
 
-                        {adminWorkspace || immigration ? <><GlobalSearchBar /><UserViewButton /></> : <><UserViewButton /><GlobalSearchBar /></>}
+                        {adminWorkspace || immigration || unified ? <><GlobalSearchBar /><UserViewButton /></> : <><UserViewButton /><GlobalSearchBar /></>}
 
                         {user?.role !== "lead" && user?.role !== "agent" && <RequestTicketButton />}
 
-                        {(adminTheme || immigration) && (epAgent?.enabled || props.auth?.ai_enabled !== false) && <span className="lv-chat-slot" aria-hidden="true" />}
+                        {(adminTheme || immigration || (unified && user?.role !== "lead")) && (epAgent?.enabled || props.auth?.ai_enabled !== false) && <span className="lv-chat-slot" aria-hidden="true" />}
                         {/* Agents have no notifications surface. */}
                         {user?.role !== "agent" && <NotificationBell />}
 
                         <div className="flex items-center gap-2.5">
                             <div className="text-right hidden sm:block leading-tight">
                                 <p className="text-sm font-semibold text-gray-900">{user?.name || "User"}</p>
-                                {user?.role && <p className="text-[11px] text-gray-500 capitalize">{user.role === 'agent' ? 'Affiliate partner' : immigration ? user.role.replaceAll('_', ' ') : user.role}</p>}
+                                {user?.role && <p className="text-[11px] text-gray-500 capitalize">{user.role === 'agent' ? 'Affiliate partner' : immigration || unified ? user.role.replaceAll('_', ' ') : user.role}</p>}
                             </div>
                             {hr?.enabled && (hr?.employee || hr?.permissions?.preview) ? <ProfileMenu /> : (
                             <div
@@ -558,7 +561,7 @@ export default function DashboardLayout({
 
                 <PreviewBanner />
                 {/* Content */}
-                <main data-im-page={immigration ? component?.split("/").pop() : undefined} className="md-workspace-main flex-1 overflow-y-auto px-4 md:px-8 pb-8 pt-2">
+                <main data-workspace-page={unified ? component : undefined} data-im-page={immigration ? component?.split("/").pop() : undefined} className="md-workspace-main flex-1 overflow-y-auto px-4 md:px-8 pb-8 pt-2">
                     {/* Cross-portal admin banner — shown when an admin user is viewing a department portal. */}
                     {(user?.role === "admin" || user?.role === "super_admin") && url.startsWith("/portal/") && (
                         <div className="portal-admin-banner lv-access mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-gray-900 text-white text-sm shadow-sm">

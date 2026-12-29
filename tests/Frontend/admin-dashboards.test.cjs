@@ -15,7 +15,12 @@ const root = createRoot(document.getElementById("root"));
 const result = buildSync({
     stdin: {
         contents: `export {default as Dashboard} from './resources/js/pages/admin/Dashboard.jsx';
-        export {default as SuperDashboard} from './resources/js/pages/admin/SuperDashboard.jsx';`,
+        export {default as SuperDashboard} from './resources/js/pages/admin/SuperDashboard.jsx';
+        export {default as Sales} from './resources/js/pages/portal/sales/Dashboard.jsx';
+        export {default as English} from './resources/js/pages/portal/english/Dashboard.jsx';
+        export {default as Finance} from './resources/js/pages/portal/finance/Dashboard.jsx';
+        export {default as Ledger} from './resources/js/components/finance/FinanceLedger.jsx';
+        export {router} from '@inertiajs/react';`,
         resolveDir: process.cwd(),
         loader: "jsx",
     },
@@ -91,4 +96,44 @@ test("super dashboard uses supplied totals, preserves all stages, tasks and lead
     await act(async () => root.render(React.createElement(SuperDashboard, {})));
     assert.match(find(".sources").textContent, /No leads/);
     assert.match(find(".tickets").textContent, /No open tickets/);
+});
+
+test("department dashboards use their own server figures and finance links", async () => {
+    const { Sales, English, Finance } = compiled.exports;
+    const figures = () => [...document.querySelectorAll(".metric strong")].map(el => el.textContent);
+    await act(async () => root.render(React.createElement(Sales, {
+        leadStats: { total: 91, new: 8, qualified: 16, this_month: 7, last_month: 10 },
+        bookingStats: { upcoming: 2 },
+    })));
+    assert.deepEqual(figures(), ["91", "8", "16", "2"]);
+    assert.match(find(".metric .note").textContent, /-3/);
+    await act(async () => root.render(React.createElement(English, {
+        learnerStats: { total: 38, this_month: 3, ielts: 27, pte: 11 },
+    })));
+    assert.deepEqual(figures(), ["38", "3", "27", "11"]);
+    await act(async () => root.render(React.createElement(Finance, {
+        currency: "USD",
+        metrics: { revenue_collected: 1923.45, ar_outstanding: 670, ar_overdue: 15.32, in_progress: 5, ap_outstanding: 0 },
+    })));
+    assert.deepEqual(figures(), ["USD 1,923.45", "USD 670.00", "5", "USD 0.00"]);
+    assert.match(find(".metrics").textContent, /USD 15\.32/);
+    for (const ledger of ["receivables", "payables"]) assert.ok(find('a[href="/portal/finance/' + ledger + '"]'));
+});
+
+test("status buttons retain each ledger's search and route", async () => {
+    const { router } = compiled.exports;
+    const requests = [];
+    router.get = (url, params) => requests.push([url, params]);
+    try {
+        for (const kind of ["receivable", "payable"]) {
+            await act(async () => root.render(React.createElement(compiled.exports.Ledger, {
+                key: kind, kind, filters: { q: "filter", status: "all" },
+            })));
+            await click("Overdue");
+            assert.deepEqual(requests.pop(), ["/portal/finance/" + kind + "s", { q: "filter", status: "overdue" }]);
+            assert.equal(find('button[aria-pressed="true"]').textContent, "Overdue");
+        }
+    } finally {
+        delete router.get;
+    }
 });

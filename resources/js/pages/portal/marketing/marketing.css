@@ -1,15 +1,15 @@
 .mk {
-    --ink: #172f29;
-    --muted: #64756f;
+    --ink: #162e27;
+    --muted: #566b61;
     --line: #e1e8e4;
     --green: #174c3b;
-    --lime: #dff3bb;
+    --lime: #dbefa9;
     --rail: clamp(210px, 18vw, 252px);
     --pad: clamp(18px, 3vw, 54px);
-    background: #f6f8f6;
+    background: #f4f6f2;
     color: var(--ink);
     min-height: 100dvh;
-    font: 500 15px/1.4 Urbanist, system-ui, sans-serif;
+    font: 500 15px/1.4 LuvepDM, system-ui, sans-serif;
 }
 .mk svg { width: 18px; height: 18px; flex-shrink: 0; stroke-width: 1.8; }
 .mk :is(button, summary, a) { cursor: pointer; transition: background-color .15s; }
@@ -60,7 +60,7 @@
 .mk-create summary svg:last-child { width: 15px; margin-left: 4px; }
 .mk-create div { position: absolute; top: calc(100% + 6px); right: 0; width: 205px; background: white; z-index: 3; border-radius: 12px; box-shadow: 0 10px 32px #16291c20; padding: 6px; border: 1px solid var(--line); }
 .mk-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 26px 0 20px; }
-.mk-metrics button, .mk-panel { background: white; border: 1px solid var(--line); box-shadow: 0 2px 4px #172f2904; border-radius: 16px; }
+.mk-metrics button, .mk-panel { background: white; border: 1px solid var(--line); box-shadow: 0 2px 4px #162e2704; border-radius: 16px; }
 .mk-metrics button { text-align: left; position: relative; padding: 19px 20px; font-size: 15px; font-weight: 650; }
 .mk-metrics button:hover { border-color: #9ab49f; }
 .mk-metrics b { display: block; font-size: 33px; line-height: 1.2; margin: 6px 0 3px; letter-spacing: -1.2px; }
@@ -83,7 +83,7 @@
 .mk-week strong { margin-right: auto; }
 .mk-week button { font-size: 13px; font-weight: 650; padding: 0 9px; min-height: 30px; border-radius: 7px; }
 .mk-days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; margin-bottom: 12px; }
-.mk-days button { padding: 9px 0 15px; color: #596e65; font-weight: 600; font-size: 13px; position: relative; border-radius: 10px; background: #f6f8f6; }
+.mk-days button { padding: 9px 0 15px; color: #596e65; font-weight: 600; font-size: 13px; position: relative; border-radius: 10px; background: #f4f6f2; }
 .mk-days button:hover { background: #e9f2e6; }
 .mk-days button strong { display: block; margin-top: 2px; font-size: 18px; color: var(--ink); }
 .mk-days i { height: 5px; width: 5px; border-radius: 50%; position: absolute; left: calc(50% - 2.5px); bottom: 7px; background: #81a47e; }

@@ -3,29 +3,33 @@ import { ArrowUpRight, ArrowDownRight } from "lucide-react";
 export const format = (value) => Number(value ?? 0).toLocaleString("en-US");
 export const date = (d, opts = { weekday: "short", day: "numeric", month: "short", year: "numeric" }) =>
     d.toLocaleDateString("en-GB", opts);
+export function MetricThread() {
+    return (
+        <svg
+            className="thread"
+            viewBox="0 0 300 160"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+        >
+            {Array.from({ length: 32 }, (_, j) => (
+                <path
+                    key={j}
+                    d={`M${35 + j * 5} 179 C180 ${191 - j * 2.1} 198 ${20 + j * 4} 320 ${30 + j * 3.9}`}
+                    strokeWidth=".85"
+                    fill="none"
+                    stroke="currentColor"
+                />
+            ))}
+        </svg>
+    );
+}
+
 export function Metrics({ items, trends = false }) {
     return (
         <section className="metrics" aria-label="Key figures">
             {items.map(([name, value, Icon, delta, note], i) => (
                 <div key={name} className="metric">
-                    {!i && (
-                        <svg
-                            className="thread"
-                            viewBox="0 0 300 160"
-                            preserveAspectRatio="none"
-                            aria-hidden="true"
-                        >
-                            {Array.from({ length: 32 }, (_, j) => (
-                                <path
-                                    key={j}
-                                    d={`M${35 + j * 5} 179 C180 ${191 - j * 2.1} 198 ${20 + j * 4} 320 ${30 + j * 3.9}`}
-                                    strokeWidth=".85"
-                                    fill="none"
-                                    stroke="currentColor"
-                                />
-                            ))}
-                        </svg>
-                    )}
+                    {!i && <MetricThread />}
                     <div className="metricName">
                         <Icon size={17} />
                         {name}

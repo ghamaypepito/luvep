@@ -47,7 +47,7 @@ export default function SchoolsPage({ schools = [], portalBase = "/admin" }) {
             </div>
 
             {/* Search */}
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3 flex items-center gap-2">
+            <div className="lv-catalog-search bg-white rounded-2xl border border-gray-100 shadow-sm px-4 py-3 flex items-center gap-2">
                 <Search size={14} className="text-gray-400" />
                 <input
                     type="text"
@@ -68,8 +68,8 @@ export default function SchoolsPage({ schools = [], portalBase = "/admin" }) {
             </div>
 
             {/* Table */}
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-                <table className="w-full text-left text-xs">
+            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
+                <table className="w-full min-w-[680px] text-left text-xs">
                     <thead>
                         <tr className="bg-gray-50/60 border-b border-gray-200 text-[10px] font-bold text-gray-500 uppercase tracking-wider">
                             <th className="px-4 py-3">School</th>

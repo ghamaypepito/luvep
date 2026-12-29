@@ -1,3 +1,4 @@
+import { MetricThread } from "../AdminDashboard";
 import { useMemo, useState } from "react";
 import { Head, router } from "@inertiajs/react";
 import { Plus, Search, X, Save, Trash2, CreditCard, Pencil, FileText, AlertTriangle } from "lucide-react";
@@ -388,8 +389,9 @@ export default function FinanceLedger({ kind, rows = [], summary = {}, filters =
             </div>
 
             {/* Summary tiles */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="lv-summary lv-ledger grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+                    <MetricThread />
                     <p className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-1.5">{cfg.outLabel}</p>
                     <p className="text-2xl font-bold text-gray-900 tabular-nums">{money(summary.outstanding, currencyDefault)}</p>
                 </div>
@@ -410,7 +412,7 @@ export default function FinanceLedger({ kind, rows = [], summary = {}, filters =
             {/* Aging */}
             <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
                 <p className="text-sm font-bold text-gray-900 mb-3">Aging — outstanding by age</p>
-                <div className="grid grid-cols-5 gap-3">
+                <div className="lv-chart lv-aging grid grid-cols-5 gap-3">
                     {["current", "1-30", "31-60", "61-90", "90+"].map((b) => (
                         <div key={b}>
                             <div className="h-24 flex items-end">
@@ -428,7 +430,7 @@ export default function FinanceLedger({ kind, rows = [], summary = {}, filters =
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-1.5 flex-wrap">
                     {availableFilters.map((ff) => (
-                        <button key={ff.key} onClick={() => { setStatus(ff.key); applyFilters({ status: ff.key }); }}
+                        <button key={ff.key} aria-pressed={status === ff.key} onClick={() => { setStatus(ff.key); applyFilters({ status: ff.key }); }}
                             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${status === ff.key ? "bg-indigo-600 text-white" : "bg-white border border-gray-200 text-gray-600 hover:bg-gray-50"}`}>
                             {ff.label}
                         </button>
