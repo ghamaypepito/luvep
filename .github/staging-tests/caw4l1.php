@@ -54,7 +54,7 @@ try {
         });
         exit;
     }
-    $require(hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Services/Immigration/EngagementPackWorkflow.php')), 'Wrong staging revision.');
+    $require(hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Http/Controllers/Portal/ImmigrationController.php')), 'Wrong staging revision.');
     if ($mode === 'diagnose-page') {
         $logs = glob(storage_path('logs/laravel*.log'));
         usort($logs, fn ($first, $second) => filemtime($second) <=> filemtime($first));
@@ -151,6 +151,9 @@ try {
             }
             $numbers[$paid ? 'paidInvoice' : 'unpaidInvoice'] = $issued->invoice_number;
         }
+        $notes = $invoice->notes;
+        unset($notes['invoice_revision_of'], $notes['invoice_items']);
+        $invoice->update(['notes' => $notes]);
         echo json_encode(compact('origin', 'staffEmail', 'password', 'clientEmail') + [
             'caseId' => $case->id, 'caseReference' => $case->lead_id, 'invoiceNumber' => $invoice->invoice_number,
         ] + $numbers, JSON_THROW_ON_ERROR);
