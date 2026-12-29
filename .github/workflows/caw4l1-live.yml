@@ -1,0 +1,52 @@
+name: Verify Engagement three-dot menu in production
+on:
+  push:
+    branches: [ops/verify-engagement-row-actions-live]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Confirm production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52437168300 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+      - name: Install browser tooling
+        run: |
+          npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/caw4l1" @playwright/test@1.59.1
+          "$RUNNER_TEMP/caw4l1/node_modules/.bin/playwright" install --with-deps chromium
+          ln -s "$RUNNER_TEMP/caw4l1/node_modules" node_modules
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify live menu using a disposable Engagement record
+        env:
+          PRODUCTION_SSH_USER: ${{ secrets.VPS_USER }}
+          PRODUCTION_SSH_HOST: ${{ secrets.VPS_HOST }}
+          QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          runner="$RUNNER_TEMP/caw4l1-fixture"
+          export QA_HASH=$(sha256sum resources/js/pages/portal/immigration/Engagement.jsx | cut -d' ' -f1)
+          cat > "$runner" <<'SH'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          mode=$1
+          [[ "$mode" =~ ^(setup|cleanup|verify-archive)$ ]]
+          ssh -o ConnectTimeout=12 -o ConnectionAttempts=3 -o StrictHostKeyChecking=accept-new "$PRODUCTION_SSH_USER@$PRODUCTION_SSH_HOST" \
+            "cd /var/www/epathways-production && QA_MODE=$mode QA_RUN=$QA_RUN QA_HASH=$QA_HASH php" < .github/staging-tests/caw4l1.php
+          SH
+          chmod 700 "$runner"
+          trap 'status=$?; rm -f "$fixture"; "$runner" cleanup || status=1; exit "$status"' EXIT
+          "$runner" setup > "$fixture"
+          node .github/staging-tests/caw4l1.mjs "$fixture"
+          "$runner" verify-archive
