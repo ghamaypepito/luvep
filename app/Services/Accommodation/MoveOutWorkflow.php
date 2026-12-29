@@ -2,6 +2,7 @@
 
 namespace App\Services\Accommodation;
 
+use App\Mail\AccommodationMailIdentity;
 use App\Models\AccommodationMoveOut;
 use App\Models\Tenant;
 use Illuminate\Http\UploadedFile;
@@ -232,8 +233,16 @@ class MoveOutWorkflow
             $property = $record->property?->address ?: ($record->property?->name ?? $record->property_label);
             $body = "Hi {$tenant->display_name},\n\nProperty: {$property}\n\n{$body}\n\nExalt Property Management";
             try {
-                $sent = Mail::raw($body, function ($message) use ($tenant, $subject, $attachments) {
-                    $message->to($tenant->email)->subject($subject);
+                $sent = Mail::raw($body, function ($message) use ($tenant, $subject, $attachments, $action) {
+                    $sender = AccommodationMailIdentity::address();
+                    $message->from($sender->address, $sender->name)
+                        ->replyTo(AccommodationMailIdentity::replyAddress()->address)
+                        ->to($tenant->email)->subject($subject);
+                    $staff = AccommodationMailIdentity::staffCopy();
+                    if (in_array($action, ['check_in', 'confirm_move', 'remind'], true)
+                        && ! $attachments && strcasecmp($tenant->email, $staff) !== 0) {
+                        $message->cc($staff);
+                    }
                     foreach ($attachments as $file) {
                         $message->attach(Storage::disk('tenant_private')->path($file['path']), ['as' => $file['name']]);
                     }

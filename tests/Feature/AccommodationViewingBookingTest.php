@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Mail\AccommodationViewingBooked;
+use App\Mail\ViewingConfirmationMail;
 use App\Models\AccommodationViewingSlot;
 use App\Models\Booking;
 use App\Models\Property;
@@ -167,6 +168,25 @@ class AccommodationViewingBookingTest extends TestCase
             ->has('sharedSchedule.slots.0.attendees', 3));
         $this->actingAs(User::factory()->create(['role' => 'education', 'portal_access' => ['accommodation']]))
             ->getJson($this->eventsUrl())->assertOk()->assertJsonCount(0);
+    }
+
+    public function test_viewing_resend_is_limited_to_accommodation_bookings(): void
+    {
+        Mail::fake();
+        $this->actingAs($this->staff());
+        $details = [
+            'first_name' => 'Sample', 'last_name' => 'Applicant', 'email' => 'sample@example.test',
+            'property_id' => $this->property('97 Sample Avenue')->id,
+            'consultant_name' => 'Staff', 'status' => 'Pending',
+        ];
+        $other = Booking::create($details + ['service_type' => 'Immigration Consultation']);
+        $this->post(self::VIEWINGS."/{$other->id}/resend")->assertSessionHas('error');
+        Mail::assertNothingOutgoing();
+
+        $viewing = Booking::create($details + ['service_type' => 'Accommodation Viewing']);
+        $this->post(self::VIEWINGS."/{$viewing->id}/resend")->assertSessionHas('success');
+        Mail::assertQueued(ViewingConfirmationMail::class, fn ($mail) => $mail->hasTo($viewing->email)
+            && array_column($mail->envelope()->cc, 'address') === [config('accommodation.mail.staff_copy')]);
     }
 
     private function property(string $address): Property

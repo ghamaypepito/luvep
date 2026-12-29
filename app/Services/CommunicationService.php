@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Contracts\SmsProvider;
+use App\Mail\AccommodationMailIdentity;
 use App\Mail\PortalCredentialsMessage;
 use App\Mail\ReviewedCaseInvoiceMail;
 use App\Mail\TemplatedMessage;
@@ -303,8 +304,9 @@ class CommunicationService
             ->map(fn ($e) => strtolower(trim((string) $e)))
             ->filter()->unique()->values()->all();
 
-        $fromEmail = $accommodation === null ? null : config('mail.from.address');
-        $fromName = $accommodation === null ? null : config('mail.from.name');
+        $sender = $accommodation === null ? null : AccommodationMailIdentity::address();
+        $fromEmail = $sender?->address;
+        $fromName = $sender?->name;
         $log = $this->log([
             'source' => match (true) {
                 $schoolId !== null => MessageLog::SOURCE_SCHOOL_CORRESPONDENCE,
@@ -335,7 +337,7 @@ class CommunicationService
             return $log;
         }
 
-        $replyToEmail = $accommodation['reply_to_email'] ?? null;
+        $replyToEmail = $sender === null ? null : AccommodationMailIdentity::replyAddress()->address;
         $enqueue = function () use ($recipients, $subject, $body, $attachments, $log, $cc, $bcc, $rawHtml, $fromEmail, $fromName, $replyToEmail, $brandingTemplate): void {
             // Cc/Bcc ride along via TemplatedMessage's envelope, same as the
             // templated client path — so a staff notice honours the template's

@@ -32,7 +32,11 @@ class OnboardingStageEmail extends Mailable implements ShouldQueue
 
     public function envelope(): Envelope
     {
-        return new Envelope(subject: $this->subjectLine);
+        return new Envelope(
+            from: AccommodationMailIdentity::address(),
+            replyTo: [AccommodationMailIdentity::replyAddress()],
+            subject: $this->subjectLine,
+        );
     }
 
     public function content(): Content

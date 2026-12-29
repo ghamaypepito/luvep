@@ -91,6 +91,7 @@ class ExaltEmailTemplatesTest extends TestCase
             ...$this->payload(3, $attendee->id), 'email' => 'someone-else@example.test',
         ])->assertUnprocessable()->assertJsonValidationErrors('action_id');
         $this->send(3, $attendee->id);
+        $this->assertSame([], Mail::queued(TemplatedMessage::class)->values()[1]->envelope()->cc);
         $confirm = $this->button(1, 'Confirm Attendance');
         $decline = $this->button(1, 'Decline Attendance');
         $this->get($confirm)->assertOk();
@@ -129,7 +130,28 @@ class ExaltEmailTemplatesTest extends TestCase
         Storage::disk('local')->put('sample-signed.pdf', '%PDF-sample');
         $this->send(6, $agreement->id);
         $this->get($this->button(2, 'Download Signed Agreement'))->assertDownload('sample-client-signed.pdf');
-        Mail::assertQueuedCount(3);
+        Mail::assertQueued(TemplatedMessage::class, 3);
+        Mail::assertQueued(\App\Mail\AccommodationSigningNotice::class, 1);
+        Mail::assertQueued(\App\Mail\AccommodationSigningNotice::class, fn ($notice) =>
+            $notice->hasTo('janille@janilles.me') && $notice->agreementId === $agreement->id);
+        $queued = Mail::queued(TemplatedMessage::class)->values();
+        $this->assertSame([], $queued[0]->envelope()->cc);
+        $this->assertSame([], $queued[1]->envelope()->cc);
+        $this->assertSame([], $queued[2]->envelope()->cc);
+    }
+
+    public function test_registration_copies_exclude_attachments_and_links_even_in_custom_fields(): void
+    {
+        $registration = $this->payload(1);
+        $this->post(self::COMPOSE.'/exalt-template/send', $registration + [
+            'attachments' => [UploadedFile::fake()->create('private.pdf', 1, 'application/pdf')],
+        ])->assertSessionHasNoErrors();
+        $registration['fields']['First Name'] = 'See https://example.test/agreement/private/sign';
+        $this->post(self::COMPOSE.'/exalt-template/send', $registration)->assertSessionHasNoErrors();
+        Mail::assertQueued(TemplatedMessage::class, 2);
+        foreach (Mail::queued(TemplatedMessage::class) as $mail) {
+            $this->assertSame([], $mail->envelope()->cc);
+        }
     }
 
     public function test_registration_and_welcome_validate_free_fields_and_attachments(): void
@@ -147,7 +169,9 @@ class ExaltEmailTemplatesTest extends TestCase
             'recipient_address' => self::EMAIL,
             'subject' => 'We’ve received your registration for Sample House',
         ]);
-        Mail::assertQueued(TemplatedMessage::class, fn (TemplatedMessage $mail) => $mail->replyToEmail === 'exaltinfo@luvep.com');
+        Mail::assertQueued(TemplatedMessage::class, fn (TemplatedMessage $mail) => $mail->fromEmail === config('mail.from.address')
+            && $mail->replyToEmail === (config('services.contact.reply_to') ?: config('mail.from.address'))
+            && array_column($mail->envelope()->cc, 'address') === ['janille@janilles.me']);
         $property = Property::create(['name' => 'Sample House', 'address' => '97 Sample Avenue']);
         $tenant = Tenant::create([
             'property_id' => $property->id, 'first_name' => 'Sample', 'family_name' => 'Client',

@@ -1,6 +1,9 @@
 <?php
 
 return [
+    'mail' => [
+        'staff_copy' => env('ACCOMMODATION_MAIL_STAFF_COPY', 'janille@janilles.me'),
+    ],
     'payment_schedule_editors' => [
         'exaltinfo@luvep.com',
         'alane@ferdzservices.com',
