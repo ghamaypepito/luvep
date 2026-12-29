@@ -148,6 +148,11 @@ class AccommodationAgreement extends Model
         return $this->belongsTo(EoiSubmission::class);
     }
 
+    public function tenant(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Tenant::class);
+    }
+
     public function creator()
     {
         return $this->belongsTo(User::class, 'created_by');
