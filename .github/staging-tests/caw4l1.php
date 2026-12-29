@@ -24,6 +24,7 @@ $code = "CAW4L1-{$run}";
 $staffEmail = "qa-caw4l1-staff-{$run}@example.test";
 $adviserEmail = "qa-caw4l1-adviser-{$run}@example.test";
 $clientEmail = "qa-caw4l1-client-{$run}@example.test";
+$removeEmail = "qa-caw4l1-remove-{$run}@example.test";
 $require = function ($condition, string $message) {
     if (! $condition) {
         throw new RuntimeException($message);
@@ -32,9 +33,10 @@ $require = function ($condition, string $message) {
 
 try {
     if ($mode === 'cleanup') {
-        foreach (Lead::withTrashed()->where('email', $clientEmail)->get() as $case) {
+        foreach (Lead::withTrashed()->whereIn('email', [$clientEmail, $removeEmail])->get() as $case) {
             foreach (FinanceReceivable::where('lead_id', $case->id)->get() as $row) {
                 $row->invoiceReplacements()->delete();
+                $row->payments()->delete();
                 $row->delete();
             }
             $disk = Storage::disk('local');
@@ -108,9 +110,29 @@ try {
         } finally {
             DB::rollBack();
         }
+        $removeCase = Lead::withoutEvents(fn () => Lead::create([
+            'lead_id' => Lead::generateLeadId(), 'first_name' => 'Invoice Removal', 'last_name' => 'QA Example',
+            'email' => $removeEmail, 'is_immigration_case' => true, 'inz_visa_type' => $visa->name,
+        ]));
+        $numbers = [];
+        foreach ([false, true] as $paid) {
+            $pack = $flow->prepare($removeCase, [
+                'engagement_type' => 'immigration_advice', 'signer_id' => $adviser->id, 'include_gst' => true,
+                'types' => ['written_agreement', 'invoice'],
+            ]);
+            $flow->save($removeCase, $pack['token']);
+            $review = $flow->review($removeCase, $pack['pack_id']);
+            $flow->send($removeCase, $review['token']);
+            $issued = $removeCase->documents()->where('notes->engagement_pack_id', $pack['pack_id'])->where('source_variant', 'invoice')->sole();
+            $row = $issued->receivable()->sole();
+            if ($paid) {
+                $row->payments()->create(['amount' => 50, 'paid_on' => now(), 'reference' => $code, 'recorded_by' => $staff->id]);
+            }
+            $numbers[$paid ? 'paidInvoice' : 'unpaidInvoice'] = $issued->invoice_number;
+        }
         echo json_encode(compact('origin', 'staffEmail', 'password', 'clientEmail') + [
             'caseId' => $case->id, 'caseReference' => $case->lead_id, 'invoiceNumber' => $invoice->invoice_number,
-        ], JSON_THROW_ON_ERROR);
+        ] + $numbers, JSON_THROW_ON_ERROR);
         exit;
     }
 

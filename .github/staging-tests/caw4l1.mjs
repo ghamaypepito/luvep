@@ -82,6 +82,33 @@ try {
     await expect(row.getByText(/INV-\d+ · Current/)).toBeVisible();
     await expect(row.getByText('Signed', { exact: true })).toBeVisible();
     await row.screenshot({ path: 'proof/05-current-and-superseded-invoices.png' });
+
+    await page.goto('/portal/immigration/cases/invoice');
+    const removalRow = page.getByRole('row').filter({ hasText: 'Invoice Removal QA Example' });
+    const protectedInvoice = removalRow.getByRole('button', { name: 'Remove ' + fixture.paidInvoice, exact: true });
+    await expect(protectedInvoice).toBeVisible();
+    page.once('dialog', dialog => dialog.accept());
+    await protectedInvoice.click();
+    await expect(page.getByText('Finance must review ' + fixture.paidInvoice + ' because it has payment evidence or invoice history.', { exact: true })).toBeVisible();
+    const unpaidInvoice = removalRow.getByRole('button', { name: 'Remove ' + fixture.unpaidInvoice, exact: true });
+    page.once('dialog', dialog => dialog.accept());
+    await unpaidInvoice.click();
+    await expect(unpaidInvoice).toHaveCount(0);
+    await expect(protectedInvoice).toBeVisible();
+    await removalRow.screenshot({ path: 'proof/06-unpaid-invoice-removed-from-immigration.png' });
+
+    const receivables = '/portal/finance/receivables?q=' + encodeURIComponent(fixture.unpaidInvoice);
+    await page.goto(receivables);
+    await expect(page.getByRole('heading', { name: 'Accounts Receivable', exact: true })).toBeVisible();
+    await expect(page.getByRole('row').filter({ hasText: fixture.unpaidInvoice })).toHaveCount(0);
+    await page.goto(receivables + '&status=void');
+    const voided = page.getByRole('row').filter({ hasText: fixture.unpaidInvoice });
+    await expect(voided.getByText(/^void$/i)).toBeVisible();
+    await voided.screenshot({ path: 'proof/07-linked-receivable-in-finance-void-history.png' });
+    await page.goto('/portal/finance/receivables?q=' + encodeURIComponent(fixture.paidInvoice));
+    const retained = page.getByRole('row').filter({ hasText: fixture.paidInvoice });
+    await expect(retained.getByText(/^partial$/i)).toBeVisible();
+    console.log('Verified removal affected only the chosen invoice and its linked Finance entry. The invoice with a payment remained active.');
 } finally {
     await browser.close();
 }
