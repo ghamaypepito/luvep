@@ -12,7 +12,7 @@ const bundle=await build({
     plugins:[{name:'test-transport',setup(b){
         b.onResolve({filter:/^(@inertiajs\/react|sonner|@\/components\/immigration\/CaseFilesModal)$/},a=>({path:a.path,namespace:'test'}));
         b.onLoad({filter:/.*/,namespace:'test'},a=>({contents:a.path==='@inertiajs/react'
-            ? `export const Head=()=>null,Link=()=>null,useForm=()=>({}); export const router={post:(url,data,options)=>{window.calls.push({url,data:{...data,...(data.documents?{documents:data.documents.map(f=>f.name)}:{})}});window.lastOptions=options;}};`
+            ? `export const Head=()=>null,Link=()=>null,useRemember=()=>[],useForm=()=>({}); export const router={post:(url,data,options)=>{window.calls.push({url,data:{...data,...(data.documents?{documents:data.documents.map(f=>f.name)}:{})}});window.lastOptions=options;}};`
             :a.path==='sonner'?'export const toast={success(){},error:(message)=>window.errors.push(message)};':'export default ()=>null;',loader:'js'}));
     }}],
 });

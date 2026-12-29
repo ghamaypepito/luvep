@@ -354,13 +354,11 @@ class ImmigrationController extends Controller
         $stages = $this->caseListStages();
 
         try {
-            // Preload each visa type's checklist so per-case document
-            // progress can be measured against the required checklist items
-            // (how many the case has actually submitted), not the raw
-            // upload count.
-            $visaChecklists = \App\Models\VisaType::query()
+            // Count a checklist item only once, even if a visa lists it twice.
+            $checklistKeysByVisa = \App\Models\VisaType::query()
                 ->get(['name', 'checklist_items'])
-                ->mapWithKeys(fn ($v) => [$v->name => (is_array($v->checklist_items) ? $v->checklist_items : [])]);
+                ->mapWithKeys(fn ($visa) => [$visa->name => collect($visa->checklist_items)
+                    ->pluck('key')->filter()->unique()->all()]);
 
             // Build 12 phase 6 — open, answer-requiring threads addressed to the
             // viewer. These land the case in their queue even when they don't own
@@ -376,12 +374,23 @@ class ImmigrationController extends Controller
             // Keep the existing safety ceiling for the other portal views.
             $cap = 2000;
             $total = $fullList ? null : Lead::immigrationCase()->when($scope, $scope)->count();
-            $caseQuery = Lead::with([
-                'documents',
-                'dependents',
+            // Leave form payloads, histories and document notes on the detail pages.
+            $caseQuery = Lead::select([
+                'id', 'lead_id', 'tracking_code', 'first_name', 'middle_name', 'last_name', 'suffix',
+                'gender', 'student_payment', 'email', 'phone', 'residence_country', 'status', 'portal_invitation_status',
+                'inz_status', 'inz_visa_type', 'inz_reference', 'inz_lodged_at', 'passport_number', 'passport_expiry',
+                'inz_client_number', 'inz_application_number', 'inz_medical_ref', 'nzer_number',
+                'immigration_stage', 'immigration_priority', 'visa_progress', 'stage_updated_at', 'stage_updated_by',
+                'last_activity_at', 'last_activity_by', 'last_activity_desc', 'updated_at',
+                'immigration_converted_at', 'immigration_converted_by', 'student_converted_by',
+                'current_owner_id', 'owner_since', 'agent_id',
+            ])->with([
+                'documents:id,lead_id,status,checklist_key',
+                'dependents:id,lead_id,linked_lead_id,first_name,family_name,relationship',
+                'dependents.linkedLead:id,first_name,last_name,is_immigration_case,agent_id',
+                'tiedAsDependent:id,lead_id,linked_lead_id',
                 'tiedAsDependent.lead:id,lead_id,first_name,last_name',
-                'faceImage',
-                'portalUser:id,lead_id,last_login_at',
+                'faceImage:id,lead_id,file_path',
                 'immigrationConverter:id,name',
                 'studentConverter:id,name',
                 'stageUpdater:id,name',
@@ -395,8 +404,9 @@ class ImmigrationController extends Controller
                 ? $caseQuery->lazyById(250)
                 : $caseQuery->orderByRaw('COALESCE(last_activity_at, updated_at) DESC')->limit($cap)->get();
 
+            $progress = app(VisaProgressService::class);
             $cases = $rows
-                ->map(function ($l) use ($visaChecklists, $awaitingByLead, $attentionByLead) {
+                ->map(function ($l) use ($checklistKeysByVisa, $awaitingByLead, $attentionByLead, $progress) {
                     // Staleness is measured on the last *activity*, not on how
                     // long the owner has held the case: a case actively worked
                     // for 12 days is fine; one untouched for 10 is stuck.
@@ -406,16 +416,18 @@ class ImmigrationController extends Controller
                     $idleDays = $lastTouch ? (int) $lastTouch->diffInDays(now()) : null;
                     $custodyStale = $idleDays === null ? null
                         : ($idleDays >= $redDays ? 'red' : ($idleDays >= $amberDays ? 'amber' : null));
-                    // All checklist keys for this case's visa vs. the keys it
-                    // has actually submitted (any non-rejected doc). Progress
-                    // is measured against the full checklist, not just the
-                    // required subset.
-                    $checklistKeys = collect($visaChecklists[$l->inz_visa_type] ?? [])
-                        ->pluck('key')->filter()->unique();
-                    $submittedKeys = $l->documents
-                        ->whereNotNull('checklist_key')
-                        ->whereIn('status', ['Submitted', 'UnderReview', 'Approved'])
-                        ->pluck('checklist_key')->unique();
+                    // Every upload counts toward file history. Only submitted,
+                    // under-review or approved keys count toward checklist progress.
+                    $checklistKeys = $checklistKeysByVisa[$l->inz_visa_type] ?? [];
+                    $submitted = [];
+                    $counts = [];
+                    foreach ($l->documents as $document) {
+                        $status = $document->status;
+                        $counts[$status] = ($counts[$status] ?? 0) + 1;
+                        if (in_array($status, ['Submitted', 'UnderReview', 'Approved'], true) && $document->checklist_key !== null) {
+                            $submitted[$document->checklist_key] = true;
+                        }
+                    }
 
                     return [
                         'id' => $l->id,
@@ -471,11 +483,11 @@ class ImmigrationController extends Controller
                         // INZ visa sub-status summary (Visa Lodged → outcome) — a
                         // compact badge for the row + collapse. null when the case
                         // is not in a tracked stage.
-                        'visa_progress' => app(\App\Services\Immigration\VisaProgressService::class)->summary($l),
+                        'visa_progress' => $progress->summary($l),
                         'docs_total' => $l->documents->count(),
-                        'docs_approved' => $l->documents->where('status', 'Approved')->count(),
-                        'docs_pending' => $l->documents->whereIn('status', ['Submitted', 'UnderReview'])->count(),
-                        'docs_rejected' => $l->documents->where('status', 'Rejected')->count(),
+                        'docs_approved' => $counts['Approved'] ?? 0,
+                        'docs_pending' => ($counts['Submitted'] ?? 0) + ($counts['UnderReview'] ?? 0),
+                        'docs_rejected' => $counts['Rejected'] ?? 0,
                         // Dependants (children / partner) included in this case,
                         // so the list can show "related to" and who's tied in.
                         'dependents' => $l->dependents->map(fn ($d) => [
@@ -492,8 +504,8 @@ class ImmigrationController extends Controller
                         // Checklist-based progress: how many of the visa's
                         // checklist items the case has submitted (out of the
                         // full checklist).
-                        'checklist_total' => $checklistKeys->count(),
-                        'checklist_submitted' => $checklistKeys->intersect($submittedKeys)->count(),
+                        'checklist_total' => count($checklistKeys),
+                        'checklist_submitted' => count(array_intersect($checklistKeys, array_keys($submitted))),
                         // Updated column — the last *staff* edit of any kind
                         // (stage moves, profile fields, visa details…),
                         // stamped by Lead::stampLastActivity(). Older rows

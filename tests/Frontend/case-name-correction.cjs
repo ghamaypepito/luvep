@@ -9,7 +9,7 @@ Object.defineProperty(global,'navigator',{value:dom.window.navigator,configurabl
 global.IS_REACT_ACT_ENVIRONMENT=true;
 const React=require('react'), {act}=React, {createRoot}=require('react-dom/client');
 const calls=[];
-const inertia={usePage:()=>({props:{auth:{user:{role:'immigration_manager'}}}}),Head:()=>null,Link:({children,...props})=>React.createElement('a',props,children),router:{post:(...args)=>calls.push(args)},
+const inertia={useRemember:React.useState,usePage:()=>({props:{auth:{user:{role:'immigration_manager'}}}}),Head:()=>null,Link:({children,...props})=>React.createElement('a',props,children),router:{post:(...args)=>calls.push(args)},
  useForm(initial){const [data,set]=React.useState(initial);return {data,setData:(key,value)=>set(old=>({...old,[key]:value})),errors:{},isDirty:false,processing:false,defaults(){},clearErrors(){},reset(){},post:(...args)=>calls.push(args)};}};
 function compile(entry){const code=buildSync({entryPoints:[entry],bundle:true,write:false,format:'cjs',platform:'node',jsx:'automatic',alias:{'@':path.resolve('resources/js')},external:['react','react-dom','@inertiajs/react']}).outputFiles[0].text;const m=new Module(path.resolve(entry+'.test.cjs'),module);m.filename=path.resolve(entry+'.test.cjs');m.paths=module.paths;m.require=name=>name==='@inertiajs/react'?inertia:module.require(name);m._compile(code,m.filename);return m.exports.default;}
 const Personal=compile('resources/js/components/immigration/case-profile/tabs/PersonalTab.jsx');

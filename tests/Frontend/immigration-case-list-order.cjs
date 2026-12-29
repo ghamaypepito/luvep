@@ -24,7 +24,7 @@ moduleFixture.filename = path.resolve('case-list-order.cjs');
 moduleFixture.paths = module.paths;
 moduleFixture.require = (name) => {
     if (name === '@inertiajs/react') return {
-        Head: empty, Link: ({ children, ...props }) => React.createElement('a', props, children),
+        useRemember: React.useState, Head: empty, Link: ({ children, ...props }) => React.createElement('a', props, children),
         router: { post: (url, data, options) => { stagePosts.push({ url, data }); options.onSuccess(); } },
     };
     if (name === 'lucide-react') return new Proxy({}, { get: () => empty });
@@ -130,6 +130,31 @@ const root = createRoot(document.getElementById('root'));
     assert.equal(requestDialog.querySelector('fieldset'), null);
     await act(async () => submitButton(requestDialog, 'Request to Lodge').click());
     assert.equal(Object.hasOwn(stagePosts.at(-1).data, 'notify'), false);
+
+    // A late record must be searchable and sortable before it ever mounts.
+    let observe;
+    window.IntersectionObserver = class {
+        constructor(callback) { observe = callback; }
+        observe(target) { assert.ok(target); }
+        disconnect() {}
+    };
+    const many = Array.from({ length: 123 }, (_, i) => ({
+        ...records[0], id: i + 1, name: i === 0 ? 'Before everyone' : 'Sample ' + i,
+        passport_number: 'TEST-' + (i + 1) + '-X',
+    }));
+    await act(async () => root.render(React.createElement(Cases, { key: 'many', cases: many, stages })));
+    assert.deepEqual(orderedIds(), Array.from({ length: 40 }, (_, i) => 123 - i));
+    await searchFor('TEST-1-X');
+    assert.ok(orderedIds().includes(1));
+    await searchFor('');
+    await clickHeader('Case');
+    assert.equal(orderedIds()[0], 1);
+    const initial = orderedIds();
+    await act(async () => observe([{ isIntersecting: true }]));
+    assert.equal(orderedIds().length, 80);
+    assert.deepEqual(orderedIds().slice(0, 40), initial);
+    await act(async () => [...document.querySelectorAll('button')].find(button => button.textContent.includes('Show all 123')).click());
+    assert.equal(new Set(orderedIds()).size, many.length);
 
     await act(async () => root.unmount());
     dom.window.close();
