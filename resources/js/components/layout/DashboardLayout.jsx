@@ -64,6 +64,7 @@ export default function DashboardLayout({
     footerNav = [],
     immigration = false,
     viewSwitch = null,
+    educationView = null,
 }) {
     const { hr } = usePage().props;
     const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -75,7 +76,9 @@ export default function DashboardLayout({
     const adminWorkspace = path.startsWith("/admin/system-tickets/") || ["/admin/system-tickets", "/admin/super-dashboard", "/admin/dashboard", "/admin/media-drive", "/admin/leads", "/admin/document-queue"].includes(path);
     const isMediaDrive = path.endsWith('/media-drive') && user?.role !== 'lead';
     const accommodation = !isMediaDrive && path.startsWith("/portal/accommodation/");
-    const workspace = adminWorkspace || accommodation || immigration;
+    const adminTheme = adminWorkspace || accommodation;
+    const workspace = adminTheme || immigration || educationView?.modern;
+    const educationClass = educationView ? (educationView.modern ? "edu-portal" : "edu-classic") : "";
     const shell = workspace ? `lv-shell ${immigration ? "im-portal" : "lv-admin"} ${folded ? "lv-folded" : ""}` : "";
 
     // Department portals this user can switch between (their role + any granted
@@ -394,6 +397,7 @@ export default function DashboardLayout({
                             key={item.name}
                             href={item.href}
                             aria-current={isActive ? "page" : undefined}
+                            onClick={educationView || viewSwitch ? () => setSidebarOpen(false) : undefined}
                             className={`flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-200 group ${
                                 isActive
                                     ? `${accent} text-white shadow-md`
@@ -466,7 +470,7 @@ export default function DashboardLayout({
     );
 
     return (
-        <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${shell} ${isMediaDrive && !workspace ? "media-drive-workspace" : ""} ${accommodation ? "accommodation-frame" : ""}`}>
+        <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${educationClass} ${shell} ${isMediaDrive && !workspace ? "media-drive-workspace" : ""} ${accommodation ? "accommodation-frame" : ""}`}>
             {showUnifiedCrm && <UnifiedCrmIntro onClose={() => setShowUnifiedCrm(false)}/>}
             {/* Mobile Sidebar Overlay */}
             {sidebarOpen && (
@@ -478,7 +482,7 @@ export default function DashboardLayout({
 
             {/* Mobile Sidebar */}
             <aside
-                inert={immigration && !sidebarOpen}
+                inert={!!(educationView || viewSwitch) && !sidebarOpen}
                 className={`md-workspace-drawer fixed inset-y-0 left-0 z-30 w-72 bg-white border-r border-gray-100 flex flex-col transition-transform duration-300 ease-in-out lg:hidden shadow-2xl ${
                     sidebarOpen ? "translate-x-0" : "-translate-x-full"
                 }`}
@@ -507,7 +511,7 @@ export default function DashboardLayout({
                                 <span className="lv-crumb">{subtitle} <ChevronRight size={14} /> <b>{getPageTitle()}</b></span>
                             )}
                         </> : isMediaDrive ? <p className="md-workspace-context hidden lg:block">Workspace <span>/ Media Drive</span></p> : <h1 className="text-2xl font-bold text-gray-900 hidden lg:block tracking-tight">{getPageTitle()}</h1>}
-                        {viewSwitch}
+                        {viewSwitch ?? educationView?.toggle}
                     </div>
 
                     <div className={workspace ? "lv-tools flex items-center" : "flex items-center gap-4 lg:gap-5 mt-2"}>
@@ -530,7 +534,7 @@ export default function DashboardLayout({
 
                         {user?.role !== "lead" && user?.role !== "agent" && <RequestTicketButton />}
 
-                        {workspace && (epAgent?.enabled || props.auth?.ai_enabled !== false) && <span className="lv-chat-slot" aria-hidden="true" />}
+                        {(adminTheme || immigration) && (epAgent?.enabled || props.auth?.ai_enabled !== false) && <span className="lv-chat-slot" aria-hidden="true" />}
                         {/* Agents have no notifications surface. */}
                         {user?.role !== "agent" && <NotificationBell />}
 
@@ -557,7 +561,7 @@ export default function DashboardLayout({
                 <main data-im-page={immigration ? component?.split("/").pop() : undefined} className="md-workspace-main flex-1 overflow-y-auto px-4 md:px-8 pb-8 pt-2">
                     {/* Cross-portal admin banner — shown when an admin user is viewing a department portal. */}
                     {(user?.role === "admin" || user?.role === "super_admin") && url.startsWith("/portal/") && (
-                        <div className="lv-access mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-gray-900 text-white text-sm shadow-sm">
+                        <div className="portal-admin-banner lv-access mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-gray-900 text-white text-sm shadow-sm">
                             <div className="flex items-center gap-2">
                                 <Eye size={15} className="text-gray-300" />
                                 <span className="text-gray-300">Viewing as <span className="text-white font-semibold capitalize">{subtitle || "portal"}</span> — admin access</span>

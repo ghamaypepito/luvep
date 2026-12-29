@@ -130,7 +130,7 @@ function EducationReportContent({ range = {}, pipeline = [], summary = {}, summa
     }, []);
 
     return (
-        <div className="space-y-6 pb-16">
+        <div className="edu-report space-y-6 pb-16">
             <Head title="Education Report" />
 
             <div>
