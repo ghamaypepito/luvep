@@ -46,12 +46,21 @@ const ticketSummary = {
 test("standard dashboard keeps ticket links live and limits the dashboard switch to super admins", async () => {
     for (const role of ["admin", "super_admin"]) {
         global.__epTestPage = { props: { auth: { user: { role } } } };
-        await act(async () => root.render(React.createElement(Dashboard, { ticketSummary })));
+        await act(async () => root.render(React.createElement(Dashboard, { ticketSummary,
+            period: "Week", today: "2026-12-29",
+            months: [["Dec", 34]], kpis: { leads: 20, converted: 5, open_tasks: 3, bookings: 1 },
+            bookings: [{ id: 33, service: "Consultation", date: "29 Dec 2026", status: "Confirmed" }],
+        })));
         assert.equal(!!find('a[href="/admin/super-dashboard"]'), role === "super_admin");
         assert.equal(find(".tickets .count").textContent, "9 open");
         assert.match(find(".tickets a.row").textContent, /Intake dates/);
         assert.equal(find(".tickets a.row").getAttribute("href"), "/admin/system-tickets");
-        assert.match(find(".description").textContent, /Sample data/);
+        assert.doesNotMatch(find(".lv-dashboard").textContent, /Sample data|revenue|Community growth|[$]/i);
+        assert.deepEqual([...document.querySelectorAll(".metric strong")].map(el => el.textContent), ["20", "5", "3", "1"]);
+        assert.equal(find(".mode [aria-current]").textContent, "Week");
+        assert.equal(find(".mini").textContent, "25%");
+        assert.match(find(".recent").textContent, /Consultation/);
+        assert.equal(find(".bar").style.height, (34 / 36) * 100 + "%");
     }
 });
 test("super dashboard uses supplied totals, preserves all stages, tasks and lead links, and handles empty data", async () => {

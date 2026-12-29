@@ -3,34 +3,19 @@ import { Head, Link, usePage } from "@inertiajs/react";
 import {
     Users,
     CalendarDays,
-    Receipt,
+    UserCheck,
     ClipboardList,
     ArrowUpRight,
     ChevronLeft,
     ChevronRight,
     Search,
     X,
-    Video,
-    Globe2,
-    FileText,
 } from "lucide-react";
-import { Title, Metrics, BarChart, date } from "@/components/AdminDashboard";
+import { Title, Metrics, BarChart, date, format } from "@/components/AdminDashboard";
 import OpenRequestsCard from "@/components/OpenRequestsCard";
 
-// The standard route only supplies live tickets. Keep the existing demo series
-// clearly distinguished from the live Super Dashboard and ticket feed.
-const bookings = [
-    ["Consultation call", "Aria Smith", "#3456791", "$372.00", "Paid", Video],
-    ["Visa assessment", "John Doe", "#3456792", "$150.00", "Pending", Globe2],
-    ["Document review", "Jane Lane", "#3456793", "$85.00", "Paid", FileText],
-];
-const metrics = [
-    ["Total revenue", "$23,902", Receipt, "+4.2%"],
-    ["Active leads", "16,815", Users, "+1.7%"],
-    ["New forms", "1,457", ClipboardList, "−2.9%"],
-    ["Total bookings", "2,023", CalendarDays, "+0.9%"],
-];
-function Calendar({ today }) {
+function Calendar({ today, kpis }) {
+    const rate = kpis.leads ? Math.round(1000 * kpis.converted / kpis.leads) / 10 : null;
     const [offset, move] = useState(0);
     const days = Array.from(
         { length: 7 },
@@ -72,25 +57,19 @@ function Calendar({ today }) {
             </section>
             <section className="panel community">
                 <div>
-                    <h2>Community growth</h2>
-                    <div className="note">
-                        <b>
-                            <ArrowUpRight size={14} />
-                            0.9%
-                        </b>
-                        from last month
-                    </div>
+                    <h2>Conversion rate</h2>
+                    <div className="note">{format(kpis.converted)} of {format(kpis.leads)} new leads</div>
                 </div>
-                <div className="mini">65%</div>
+                <div className="mini" style={{ "--rate": (rate ?? 0) + "%" }}>{rate == null ? "—" : rate + "%"}</div>
             </section>
         </div>
     );
 }
-function Recent() {
+function Recent({ bookings }) {
     const [q, set] = useState(""),
         [search, toggle] = useState(false);
     const matches = bookings.filter((b) =>
-        b.slice(0, 5).join(" ").toLowerCase().includes(q.trim().toLowerCase()),
+        [b.service, b.id, b.status, b.date].join(" ").replaceAll("_", " ").toLowerCase().includes(q.trim().toLowerCase()),
     );
     return (
         <section className="panel recent">
@@ -118,37 +97,35 @@ function Recent() {
                 <input
                     autoFocus
                     placeholder="Search bookings"
-                    aria-label="Filter sample bookings"
+                    aria-label="Filter recent bookings"
                     value={q}
                     onChange={(e) => set(e.target.value)}
                 />
             )}
-            {matches.map(([service, name, id, amt, status, Icon]) => (
+            {matches.map(({ service, date, id, status }) => (
                 <div className="row" key={id}>
                     <span className="service">
-                        <Icon size={17} />
+                        <CalendarDays size={17} />
                     </span>
                     <div>
-                        {service}
+                        {service?.replaceAll("_", " ")}
                         <small>
-                            {name} · {id}
+                            {date} · #{id}
                         </small>
                     </div>
                     <span className="end">
-                        {amt}
-                        <small className={status === "Paid" ? "paid" : "pending"}>{status}</small>
+                        <small className={status?.toLowerCase() === "confirmed" ? "paid" : "pending"}>{status}</small>
                     </span>
                 </div>
             ))}
-            {!matches.length && <p role="status">No matching bookings.</p>}
+            {!matches.length && <p role="status">{bookings.length ? "No matching bookings." : "No bookings for this period."}</p>}
         </section>
     );
 }
 
-export default function Dashboard({ ticketSummary }) {
+export default function Dashboard({ ticketSummary, period = "Month", today: todayISO, months = [], kpis = {}, bookings = [] }) {
     const { auth } = usePage().props;
-    const [period, change] = useState("Month");
-    const today = new Date();
+    const today = todayISO ? new Date(todayISO + "T12:00:00") : new Date();
     const dayAt = (n) => new Date(today.getFullYear(), today.getMonth(), today.getDate() + n);
     const monday = -((today.getDay() + 6) % 7);
     const dates = {
@@ -167,10 +144,12 @@ export default function Dashboard({ ticketSummary }) {
         Year: today.getFullYear(),
     };
 
-    const months = [5000, 4500, 7500, 3500, 6500, 2500].map((v, i) => [
-        date(new Date(today.getFullYear(), today.getMonth() - 5 + i, 1), { month: "short" }),
-        v,
-    ]);
+    const metrics = [
+        ["New leads", format(kpis.leads), Users, null, "Created this period"],
+        ["Converted", format(kpis.converted), UserCheck, null, "Of these new leads"],
+        ["Open tasks", format(kpis.open_tasks), ClipboardList, null, "Created this period"],
+        ["Bookings", format(kpis.bookings), CalendarDays, null, "By appointment date"],
+    ];
     return (
         <div className="lv-dashboard">
             <Head title="Admin Dashboard" />
@@ -178,15 +157,15 @@ export default function Dashboard({ ticketSummary }) {
                 <div>
                     <h1>Dashboard</h1>
                     <div className="description">
-                        Leads, revenue and bookings <span>Sample data</span>
+                        Leads, tasks and bookings
                     </div>
                 </div>
                 <div className="filters">
-                    <div className="mode" aria-label="Sample date range">
+                    <div className="mode" aria-label="Dashboard date range">
                         {["Day", "Week", "Month", "Year"].map((p) => (
-                            <button key={p} aria-pressed={p === period} onClick={() => change(p)}>
+                            <Link key={p} href={"/admin/dashboard?period=" + p} aria-current={p === period ? "page" : undefined}>
                                 {p}
-                            </button>
+                            </Link>
                         ))}
                     </div>
                     <span className="date">
@@ -201,7 +180,7 @@ export default function Dashboard({ ticketSummary }) {
                     )}
                 </div>
             </div>
-            <Metrics items={metrics} trends />
+            <Metrics items={metrics} />
             <div className="grid">
                 <section className="panel chartPanel">
                     <Title
@@ -211,7 +190,7 @@ export default function Dashboard({ ticketSummary }) {
                             </Link>
                         }
                     >
-                        Total leads overview
+                        New leads overview
                     </Title>
                     <div className="key">
                         <span>
@@ -221,8 +200,8 @@ export default function Dashboard({ ticketSummary }) {
                     </div>
                     <BarChart standard data={months} />
                 </section>
-                <Calendar today={today} />
-                <Recent />
+                <Calendar today={today} kpis={kpis} />
+                <Recent bookings={bookings} />
                 <OpenRequestsCard summary={ticketSummary} />
             </div>
         </div>
