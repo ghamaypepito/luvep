@@ -84,6 +84,15 @@ try {
     await row.screenshot({ path: 'proof/05-current-and-superseded-invoices.png' });
 
     await page.goto('/portal/immigration/cases/invoice');
+    const invoiceState = JSON.parse(await page.locator('[data-page]').getAttribute('data-page', { timeout: 5000 }));
+    const invoiceRow = invoiceState.props.generated?.find(entry => entry.invoices.some(invoice => invoice.number === fixture.paidInvoice));
+    console.log('Immigration invoice UI state: ' + JSON.stringify({
+        component: invoiceState.component,
+        canVoid: invoiceState.props.canVoidCaseInvoices,
+        financeWorkspace: invoiceState.props.financeWorkspace,
+        matches: invoiceRow?.invoices.map(invoice => ({ number: invoice.number, issued: invoice.issued, superseded: invoice.superseded })),
+        rowCount: invoiceState.props.generated?.length,
+    }));
     const removalRow = page.getByRole('row').filter({ hasText: 'Invoice Removal QA Example' });
     const protectedInvoice = removalRow.getByRole('button', { name: 'Remove ' + fixture.paidInvoice, exact: true });
     await expect(protectedInvoice).toBeVisible();
