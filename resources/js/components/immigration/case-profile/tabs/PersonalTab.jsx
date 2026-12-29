@@ -6,6 +6,7 @@ import { Save, ClipboardList, Eye, Download, FileText, Sparkles, Loader2, CheckC
 const xsrf = () => decodeURIComponent((document.cookie.match(/XSRF-TOKEN=([^;]+)/) || [])[1] || "");
 import { ASSESSMENT_SECTIONS, formatAssessmentValue } from "@/data/assessmentSections";
 import PassportPrefillReview from "../PassportPrefillReview";
+import CaseGeographySelect from "../CaseGeographySelect";
 import SendAssessmentButton from "../SendAssessmentButton";
 import PhoneField from "@/components/PhoneField";
 import { immBase } from "@/lib/caseRoutes";
@@ -201,8 +202,9 @@ function PersonalForm({ lead = {}, intake = null, assessmentCompleteness = null,
                     </Section>
 
                     <Section title="Nationality & passport" note="Compared against the verified passport">
-                        <F label="Nationality" badge={!data.citizenship ? { text: "Required", tone: "req" } : null}>
-                            <input type="text" value={data.citizenship} onChange={(e) => setData("citizenship", e.target.value)} className={IC} maxLength={120} placeholder="Nationality" />
+                        <F label="Nationality" htmlFor="case-nationality" badge={!data.citizenship ? { text: "Required", tone: "req" } : null}>
+                            <CaseGeographySelect id="case-nationality" field="citizenship" value={data.citizenship}
+                                onChange={(value) => setData("citizenship", value)} className={IC} disabled={processing || prefillBusy} />
                         </F>
                         <F label="Passport number" badge={verdictBadge("Passport number") || (!data.passport_number ? { text: "Required", tone: "req" } : null)}>
                             <input type="text" value={data.passport_number} onChange={(e) => setData("passport_number", e.target.value)} className={IC} maxLength={60} placeholder="Not supplied" />
@@ -210,8 +212,9 @@ function PersonalForm({ lead = {}, intake = null, assessmentCompleteness = null,
                         <F label="Passport expiry" badge={verdictBadge("Passport expiry") || (expiryFlagged ? { text: `Flagged · ${expiryDays} days`, tone: "flag" } : null)}>
                             <input type="date" value={data.passport_expiry || ""} onChange={(e) => setData("passport_expiry", e.target.value)} className={IC} />
                         </F>
-                        <F label="Country of residence">
-                            <input type="text" value={data.residence_country} onChange={(e) => setData("residence_country", e.target.value)} className={IC} maxLength={120} />
+                        <F label="Country of residence" htmlFor="case-residence">
+                            <CaseGeographySelect id="case-residence" field="residence_country" value={data.residence_country}
+                                onChange={(value) => setData("residence_country", value)} className={IC} disabled={processing || prefillBusy} />
                         </F>
                         <F label="INZ application number" badge={!data.inz_application_number ? { text: "Required", tone: "req" } : null}>
                             <input type="text" value={data.inz_application_number} onChange={(e) => setData("inz_application_number", e.target.value)} className={IC} maxLength={60} placeholder="Not supplied" />
@@ -251,8 +254,9 @@ function PersonalForm({ lead = {}, intake = null, assessmentCompleteness = null,
                                 <PhoneField value={data.phone} onChange={(v) => setData("phone", v)} placeholder="Mobile number" />
                             </div>
                         </F>
-                        <F label="Citizenship">
-                            <input type="text" value={data.citizenship} onChange={(e) => setData("citizenship", e.target.value)} className={IC} maxLength={120} />
+                        <F label="Citizenship" htmlFor="case-citizenship">
+                            <CaseGeographySelect id="case-citizenship" field="citizenship" value={data.citizenship}
+                                onChange={(value) => setData("citizenship", value)} className={IC} disabled={processing || prefillBusy} />
                         </F>
                     </Section>
                     {visaDecisionDates && (
@@ -400,7 +404,7 @@ const BADGE = {
 function F({ label, required, badge, children, htmlFor }) {
     return (
         <div className="min-w-0">
-            <label htmlFor={htmlFor} className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">
+            <label id={htmlFor ? `${htmlFor}-label` : undefined} htmlFor={htmlFor} className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">
                 {label}{required && <span className="text-red-500">*</span>}
                 {badge && <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded normal-case tracking-normal ${BADGE[badge.tone] || BADGE.lock}`}>{badge.text}</span>}
             </label>
