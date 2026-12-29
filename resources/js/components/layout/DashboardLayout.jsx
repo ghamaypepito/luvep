@@ -72,10 +72,11 @@ export default function DashboardLayout({
     const user = props.auth?.user;
     const [folded, setFolded] = useState(false);
     const path = url.split(/[?#]/)[0].replace(/\/$/, "");
-    const adminWorkspace = ["/admin/super-dashboard", "/admin/dashboard", "/admin/media-drive", "/admin/leads", "/admin/document-queue"].includes(path);
-    const workspace = adminWorkspace || immigration;
-    const shell = workspace ? `lv-shell ${immigration ? "im-portal" : "lv-admin"} ${folded ? "lv-folded" : ""}` : "";
+    const adminWorkspace = path.startsWith("/admin/system-tickets/") || ["/admin/system-tickets", "/admin/super-dashboard", "/admin/dashboard", "/admin/media-drive", "/admin/leads", "/admin/document-queue"].includes(path);
     const isMediaDrive = path.endsWith('/media-drive') && user?.role !== 'lead';
+    const accommodation = !isMediaDrive && path.startsWith("/portal/accommodation/");
+    const workspace = adminWorkspace || accommodation || immigration;
+    const shell = workspace ? `lv-shell ${immigration ? "im-portal" : "lv-admin"} ${folded ? "lv-folded" : ""}` : "";
 
     // Department portals this user can switch between (their role + any granted
     // in Module Management). Empty unless there's more than one.
@@ -119,7 +120,7 @@ export default function DashboardLayout({
         ...nav.slice(0, drivePosition),
         ...(driveRoles.includes(user?.role)?[{name:user.role==='lead'?'Shared folders':'Media Drive',href:driveHref,icon:<FolderOpen size={20}/>}]:[]),
         ...nav.slice(drivePosition),
-        ...(portalPath !== 'accommodation' && grantedModules.includes('accommodation_finance')
+        ...((!isPrivileged || portalPath) && portalPath !== 'accommodation' && grantedModules.includes('accommodation_finance')
             ? [{ name: "Accommodation Finance", href: "/portal/accommodation/rent-utilities", icon: <Wallet size={20} /> }] : []),
         ...(hr?.enabled && (hr?.employee || Object.values(hr?.permissions || {}).some(Boolean)) ? [{name: "HR Portal", href: "/portal/hr/dashboard", icon: <LayoutGrid size={20} />}]: []),
         ...(moduleExtras.length > 0 ? [{ section: true, name: "Tools" }, ...moduleExtras] : []),
@@ -465,7 +466,7 @@ export default function DashboardLayout({
     );
 
     return (
-        <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${shell} ${isMediaDrive && !workspace ? "media-drive-workspace" : ""}`}>
+        <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${shell} ${isMediaDrive && !workspace ? "media-drive-workspace" : ""} ${accommodation ? "accommodation-frame" : ""}`}>
             {showUnifiedCrm && <UnifiedCrmIntro onClose={() => setShowUnifiedCrm(false)}/>}
             {/* Mobile Sidebar Overlay */}
             {sidebarOpen && (
@@ -478,7 +479,7 @@ export default function DashboardLayout({
             {/* Mobile Sidebar */}
             <aside
                 inert={immigration && !sidebarOpen}
-                className={`fixed inset-y-0 left-0 z-30 w-72 bg-white border-r border-gray-100 flex flex-col transition-transform duration-300 ease-in-out lg:hidden shadow-2xl ${
+                className={`md-workspace-drawer fixed inset-y-0 left-0 z-30 w-72 bg-white border-r border-gray-100 flex flex-col transition-transform duration-300 ease-in-out lg:hidden shadow-2xl ${
                     sidebarOpen ? "translate-x-0" : "-translate-x-full"
                 }`}
             >
@@ -497,7 +498,7 @@ export default function DashboardLayout({
                 {/* Top Navbar */}
                 <header className="md-workspace-topbar flex items-center justify-between px-8 py-3 bg-[#F5F5F7] lg:bg-transparent">
                     <div className="flex items-center gap-4">
-                        <button aria-label="Open navigation" className="lg:hidden p-2 -ml-2 text-gray-600 hover:bg-gray-200 rounded-xl" onClick={() => setSidebarOpen(true)}>
+                        <button aria-label="Open navigation" aria-expanded={sidebarOpen} className="lg:hidden p-2 -ml-2 text-gray-600 hover:bg-gray-200 rounded-xl" onClick={() => setSidebarOpen(true)}>
                             <Menu className="w-5 h-5" />
                         </button>
                         {workspace ? <>
@@ -525,7 +526,7 @@ export default function DashboardLayout({
                             </div>
                         )}
 
-                        {workspace ? <><GlobalSearchBar /><UserViewButton /></> : <><UserViewButton /><GlobalSearchBar /></>}
+                        {adminWorkspace || immigration ? <><GlobalSearchBar /><UserViewButton /></> : <><UserViewButton /><GlobalSearchBar /></>}
 
                         {user?.role !== "lead" && user?.role !== "agent" && <RequestTicketButton />}
 
@@ -566,7 +567,7 @@ export default function DashboardLayout({
                             </Link>
                         </div>
                     )}
-                    {!workspace && !isMediaDrive && <h1 className="text-2xl font-bold text-gray-900 lg:hidden mb-6 tracking-tight">{getPageTitle()}</h1>}
+                    {!adminWorkspace && !immigration && !isMediaDrive && <h1 className="md-workspace-mobile-title text-2xl font-bold text-gray-900 lg:hidden mb-6 tracking-tight">{getPageTitle()}</h1>}
                     <ClockWidget />
                     {children}
                 </main>

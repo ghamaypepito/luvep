@@ -56,14 +56,12 @@ export function Title({ children, side }) {
 }
 export function BarChart({ data, standard = false }) {
     const [hover, setHover] = useState(null);
-    const max = standard
-        ? 10000
-        : 4 * Math.ceil(Math.max(1, ...data.flatMap(([, open, done]) => [open, done])) / 4);
+    const max = 4 * Math.ceil(Math.max(1, ...data.flatMap(([, open, done]) => [open, done ?? 0])) / 4);
     return (
         <div className={"plot" + (standard ? " single" : "")}>
             {[4, 3, 2, 1, 0].map((i) => (
                 <div key={i} className="gridline" style={{ top: (4 - i) * 25 + "%" }}>
-                    <span>{standard && i ? i * 2.5 + "k" : (i * max) / 4}</span>
+                    <span>{format((i * max) / 4)}</span>
                 </div>
             ))}
             {data.map(([name, open, done, due], i) => (

@@ -894,11 +894,7 @@ Route::middleware(['auth'])->group(function () {
 
 
         Route::redirect('/admin', '/admin/dashboard');
-        Route::get('/admin/dashboard', function () {
-            return inertia('admin/Dashboard', [
-                'ticketSummary' => \App\Models\SystemTicket::dashboardSummary(),
-            ]);
-        });
+        Route::get('/admin/dashboard', \App\Http\Controllers\Admin\DashboardController::class);
         Route::get('/admin/team-cards', fn () => inertia('admin/TeamCards'))->name('admin.team-cards');
         Route::get('/admin/leads', [LeadController::class, 'index'])->name('admin.leads');
         Route::get('/admin/leads/proposals-agreements', [SalesController::class, 'proposalsAgreementsPage'])->name('admin.leads.proposals-agreements');

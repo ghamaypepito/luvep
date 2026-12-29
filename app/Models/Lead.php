@@ -137,6 +137,13 @@ class Lead extends Model
 
     public const IMMIGRATION_STAGE_ASSIGNEES = ['Hendry', 'Tarun', 'Dev'];
 
+    public function scopeConvertedClients($query)
+    {
+        return $query->where(fn ($lead) => $lead->where('is_student', true)
+            ->orWhere('is_immigration_case', true)
+            ->orWhere('is_accommodation_client', true));
+    }
+
     /**
      * Query scope — leads currently in the Immigration team's queue.
      * The two qualifying signals are:
