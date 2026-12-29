@@ -1,0 +1,38 @@
+name: Read In Review ticket references and dates
+on:
+  push:
+    branches: [ops/check-in-review-oct22]
+permissions:
+  contents: read
+jobs:
+  review-queue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: List active tickets in review since October 22
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o ConnectTimeout=12 -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" 'cd /var/www/epathways-production && php' <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          if (realpath(getcwd()) !== '/var/www/epathways-production' ||
+              Illuminate\Support\Facades\DB::connection()->getDatabaseName() !== 'epathways_production' ||
+              rtrim(config('app.url'), '/') !== 'https://luvep.com') {
+              exit(1);
+          }
+          $tickets = App\Models\SystemTicket::query()->whereNull('archived_at')
+              ->where('status', 'in_review')->where('created_at', '>=', '2026-10-22 00:00:00')
+              ->orderBy('created_at')->get(['ticket_ref', 'created_at']);
+          foreach ($tickets as $ticket) {
+              echo $ticket->ticket_ref.' '.$ticket->created_at->toDateString().PHP_EOL;
+          }
+          $candidate = App\Models\SystemTicket::where('ticket_ref', 'TKT-WDZE1V')->first(['ticket_ref', 'status', 'created_at']);
+          echo 'Education filter candidate: '.($candidate?->status ?? 'missing').' '.($candidate?->created_at?->toDateString() ?? '').PHP_EOL;
+          PHP
