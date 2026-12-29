@@ -1,0 +1,60 @@
+name: Diagnose production Engagement listing
+on:
+  push:
+    branches: [ops/diagnose-engagement-list]
+permissions:
+  contents: read
+jobs:
+  read-only:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Count Engagement records and read the listing error
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o ConnectTimeout=12 -o ConnectionAttempts=3 -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" 'cd /var/www/epathways-production && php' <<'PHP'
+          <?php
+          use App\Models\LeadDocument;
+          use App\Services\Immigration\EngagementArchive;
+          use Illuminate\Contracts\Console\Kernel;
+          use Illuminate\Support\Facades\DB;
+          if (realpath(getcwd()) !== '/var/www/epathways-production') {
+              exit(1);
+          }
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Kernel::class)->bootstrap();
+          if (DB::connection()->getDatabaseName() !== 'epathways_production') {
+              exit(1);
+          }
+          $documents = LeadDocument::where('source_variant', 'like', 'engagement:%');
+          echo 'Stored engagement documents: '.$documents->count().PHP_EOL;
+          echo 'Unarchived engagement documents: '.EngagementArchive::activeDocuments(clone $documents)->count().PHP_EOL;
+          $files = glob(storage_path('logs/laravel*.log'));
+          usort($files, fn ($first, $second) => filemtime($second) <=> filemtime($first));
+          foreach (array_slice($files, 0, 2) as $file) {
+              $log = new SplFileObject($file);
+              $log->seek(PHP_INT_MAX);
+              $log->seek(max(0, $log->key() - 3500));
+              $last = null;
+              while (! $log->eof()) {
+                  if (preg_match('/Immigration engagement page failed (\{.*\})/', $log->fgets(), $match)) {
+                      $last = json_decode($match[1], true)['error'] ?? null;
+                  }
+              }
+              if ($last) {
+                  $error = explode(' (Connection:', $last, 2)[0];
+                  $error = preg_replace('/[\w.+-]+@[\w.-]+/', '[email]', $error);
+                  if (preg_match('/Could not parse|Failed to parse|SQLSTATE/i', $error)) {
+                      $error = preg_split('/(?<=Could not parse)|(?<=Failed to parse)|(?<=SQLSTATE)/i', $error)[0];
+                  }
+                  echo 'Listing error: '.mb_substr($error, 0, 220).PHP_EOL;
+                  break;
+              }
+          }
+          PHP
