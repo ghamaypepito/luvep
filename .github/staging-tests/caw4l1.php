@@ -55,6 +55,27 @@ try {
         exit;
     }
     $require(hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Services/Immigration/EngagementPackWorkflow.php')), 'Wrong staging revision.');
+    if ($mode === 'diagnose-page') {
+        $logs = glob(storage_path('logs/laravel*.log'));
+        usort($logs, fn ($first, $second) => filemtime($second) <=> filemtime($first));
+        if ($logs) {
+            $log = new SplFileObject($logs[0]);
+            $log->seek(PHP_INT_MAX);
+            $log->seek(max(0, $log->key() - 1250));
+            $last = null;
+            while (! $log->eof()) {
+                $line = $log->fgets();
+                if (preg_match('/Immigration invoice page failed (\{.*\})/', $line, $match)) {
+                    $last = json_decode($match[1], true)['error'] ?? null;
+                }
+            }
+            if ($last) {
+                $reason = explode(' (Connection:', $last, 2)[0];
+                echo 'Invoice page error: '.mb_substr($reason, 0, 240).PHP_EOL;
+            }
+        }
+        exit;
+    }
     if ($mode === 'setup') {
         $password = Str::random(64);
         $staff = User::withoutEvents(fn () => User::create([

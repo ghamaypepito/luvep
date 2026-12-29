@@ -93,6 +93,9 @@ try {
         matches: invoiceRow?.invoices.map(invoice => ({ number: invoice.number, issued: invoice.issued, superseded: invoice.superseded })),
         rowCount: invoiceState.props.generated?.length,
     }));
+    if (!invoiceRow) {
+        execFileSync(process.argv[3], ['diagnose-page'], { stdio: 'inherit' });
+    }
     const removalRow = page.getByRole('row').filter({ hasText: 'Invoice Removal QA Example' });
     const protectedInvoice = removalRow.getByRole('button', { name: 'Remove ' + fixture.paidInvoice, exact: true });
     await expect(protectedInvoice).toBeVisible();
