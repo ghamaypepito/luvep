@@ -168,7 +168,7 @@ export default function Bookings({ bookings: backendBookings, stages = [], leadP
             )}
 
             {/* Page Header & Actions */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 hidden lg:flex mb-6">
+            <div className="lv-page-heading flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 hidden lg:flex mb-6">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Consultation Bookings</h1>
                     <p className="text-sm text-gray-600 mt-1">Manage and track all professional consultation requests.</p>

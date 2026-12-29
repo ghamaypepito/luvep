@@ -1,3 +1,4 @@
+import { MetricThread } from "../../components/AdminDashboard";
 import React, { useState, useEffect, useId, useLayoutEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Head, router, useForm } from '@inertiajs/react';
@@ -1092,21 +1093,17 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
         <div className="space-y-6 max-w-[1600px] mx-auto pb-12">
             <Head title="Programs Management" />
 
-            {featuredCatalog && (
-                <div className="space-y-3">
-                    <button type="button" onClick={() => setShowFeaturedEditor(!showFeaturedEditor)} aria-expanded={showFeaturedEditor} className="rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50">
-                        Best 10
-                    </button>
-                    {showFeaturedEditor && <FeaturedProgrammeEditor catalog={featuredCatalog} portalBase={portalBase} />}
-                </div>
-            )}
-
-            <div className="hidden lg:flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
+            <div className="lv-page-heading flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Programs</h1>
                     <p className="text-sm text-gray-600 mt-1">Manage the catalog of courses shown on the public site.</p>
                 </div>
                 <div className="flex items-center gap-3">
+                    {featuredCatalog && (
+                        <button type="button" onClick={() => setShowFeaturedEditor(!showFeaturedEditor)} aria-expanded={showFeaturedEditor} className="rounded-xl border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50">
+                            Best 10
+                        </button>
+                    )}
                     <button
                         onClick={openCreate}
                         className="flex items-center gap-2 px-4 py-2 bg-gray-900 text-white rounded-xl hover:bg-gray-800 text-sm font-semibold transition-colors shadow-sm"
@@ -1117,23 +1114,28 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
                 </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {featuredCatalog && showFeaturedEditor && (
+                <FeaturedProgrammeEditor catalog={featuredCatalog} portalBase={portalBase} />
+            )}
+
+            <div className="lv-summary grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {summaryCards.map((card, idx) => (
-                    <div
+                    <button type="button"
                         key={idx}
                         onClick={() => setStatusFilter(card.filterTo)}
-                        className={`p-5 rounded-2xl cursor-pointer transition-all duration-300 hover:scale-[1.02] ${card.dark ? 'bg-gray-900 text-white shadow-lg' : 'bg-white text-gray-900 shadow-sm border border-gray-100'}`}
+                        className={`text-left p-5 rounded-2xl cursor-pointer transition-colors ${card.dark ? 'bg-gray-900 text-white shadow-lg' : 'bg-white text-gray-900 shadow-sm border border-gray-100'}`}
                     >
+                        {idx === 0 && <MetricThread />}
                         <div className="flex items-center justify-between mb-3">
                             <span className={`text-sm font-medium ${card.dark ? 'text-gray-300' : 'text-gray-600'}`}>{card.label}</span>
                             <span className={`p-1.5 rounded-lg ${card.dark ? 'bg-white/10 text-white' : 'bg-gray-100 text-gray-600'}`}>{card.icon}</span>
                         </div>
                         <p className="text-3xl font-bold tracking-tight">{card.value}</p>
-                    </div>
+                    </button>
                 ))}
             </div>
 
-            <div className="bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
+            <div className="lv-program-filters bg-white p-4 rounded-2xl shadow-sm border border-gray-100 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between lg:gap-4">
                 <div className="w-full lg:w-72 relative group">
                     <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
                         <Search className="h-5 w-5 text-gray-500" />

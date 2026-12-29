@@ -1,3 +1,4 @@
+import { Metrics } from "../../../components/AdminDashboard";
 import { Head, Link } from "@inertiajs/react";
 import { Users, TrendingUp, TrendingDown, CalendarCheck, Sparkles, ArrowUpRight } from "lucide-react";
 
@@ -24,36 +25,27 @@ export default function SalesDashboard({ leadStats = {}, bookingStats = {}, lead
     const delta = (leadStats.this_month || 0) - (leadStats.last_month || 0);
     const maxMonth = Math.max(1, ...leadsByMonth.map((m) => m.count || 0));
 
-    const cards = [
-        { label: "Total leads", value: leadStats.total ?? 0, icon: <Users className="w-5 h-5" />, dark: true, foot: <span className={`inline-flex items-center gap-1 text-xs font-semibold ${delta >= 0 ? "text-emerald-400" : "text-red-400"}`}>{delta >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}{delta >= 0 ? "+" : ""}{delta} vs last month</span> },
-        { label: "New leads", value: leadStats.new ?? 0, icon: <Sparkles className="w-5 h-5" />, foot: <span className="text-xs text-gray-400">awaiting first contact</span> },
-        { label: "Qualified / processing", value: leadStats.qualified ?? 0, icon: <TrendingUp className="w-5 h-5" />, foot: <span className="text-xs text-gray-400">{leadStats.closed ?? 0} closed</span> },
-        { label: "Upcoming consultations", value: bookingStats.upcoming ?? 0, icon: <CalendarCheck className="w-5 h-5" />, foot: <span className="text-xs text-gray-400">{bookingStats.pending ?? 0} pending confirmation</span> },
+    const metricsItems = [
+        ["Total leads", leadStats.total ?? 0, Users, <>{delta >= 0 ? <TrendingUp size={13} /> : <TrendingDown size={13} />}{delta >= 0 ? "+" : ""}{delta}</>, "vs last month"],
+        ["New leads", leadStats.new ?? 0, Sparkles, null, "awaiting first contact"],
+        ["Qualified / processing", leadStats.qualified ?? 0, TrendingUp, null, `${leadStats.closed ?? 0} closed`],
+        ["Upcoming consultations", bookingStats.upcoming ?? 0, CalendarCheck, null, `${bookingStats.pending ?? 0} pending confirmation`],
     ];
 
     return (
         <div className="space-y-6 max-w-7xl mx-auto">
             <Head title="Sales Dashboard" />
 
-            {/* Stat cards */}
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                {cards.map((c, i) => (
-                    <div key={i} className={`p-6 rounded-3xl ${c.dark ? "bg-gray-900 text-white shadow-lg" : "bg-white text-gray-900 border border-gray-50 shadow-sm"}`}>
-                        <div className="flex items-center justify-between mb-3">
-                            <span className={`text-sm font-medium ${c.dark ? "text-gray-300" : "text-gray-500"}`}>{c.label}</span>
-                            <span className={`p-1.5 rounded-lg ${c.dark ? "bg-white/10 text-white" : "bg-gray-100 text-gray-500"}`}>{c.icon}</span>
-                        </div>
-                        <p className="text-3xl font-bold tracking-tight">{c.value}</p>
-                        <div className="mt-2">{c.foot}</div>
-                    </div>
-                ))}
+            <h1>Sales Dashboard</h1>
+            <div className="lv-dashboard lv-figures">
+                <Metrics items={metricsItems} />
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 {/* Leads per month */}
                 <div className="lg:col-span-2 bg-white p-6 rounded-3xl border border-gray-50 shadow-sm">
                     <h2 className="text-lg font-bold text-gray-900 mb-6">Leads — last 6 months</h2>
-                    <div className="h-56 flex items-end gap-3">
+                    <div className="lv-chart h-56 flex items-end gap-3">
                         {leadsByMonth.length === 0 ? (
                             <p className="text-sm text-gray-400">No data yet.</p>
                         ) : (

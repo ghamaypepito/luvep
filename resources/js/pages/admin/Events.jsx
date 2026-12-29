@@ -1,3 +1,4 @@
+import { MetricThread } from "../../components/AdminDashboard";
 import React, { useState, useEffect } from 'react';
 import { Head, useForm, Link, router } from '@inertiajs/react';
 import {
@@ -1188,7 +1189,7 @@ export default function Events({ events: backendEvents, defaultFormFields = [], 
             <Head title="Events Management" />
 
             {/* Page Header */}
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 hidden lg:flex mb-6">
+            <div className="lv-page-heading flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 hidden lg:flex mb-6">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Events</h1>
                     <p className="text-sm text-gray-600 mt-1">Manage, schedule, and track all EP events.</p>
@@ -1209,13 +1210,14 @@ export default function Events({ events: backendEvents, defaultFormFields = [], 
             </div>
 
             {/* Summary Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="lv-summary grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {summaryCards.map((card, idx) => (
-                    <div
+                    <button type="button"
                         key={idx}
                         onClick={() => setActiveStatusFilter(['All', 'Upcoming', 'All', 'Cancelled'][idx])}
-                        className={`p-5 rounded-2xl cursor-pointer transition-all duration-300 hover:scale-[1.02] ${card.dark ? 'bg-gray-900 text-white shadow-lg' : 'bg-white text-gray-900 shadow-sm border border-gray-100'}`}
+                        className={`text-left p-5 rounded-2xl cursor-pointer transition-colors ${card.dark ? 'bg-gray-900 text-white shadow-lg' : 'bg-white text-gray-900 shadow-sm border border-gray-100'}`}
                     >
+                        {idx === 0 && <MetricThread />}
                         <div className="flex items-center justify-between mb-3">
                             <span className={`text-sm font-medium ${card.dark ? 'text-gray-300' : 'text-gray-600'}`}>{card.label}</span>
                             <span className={`p-1.5 rounded-lg ${card.dark ? 'bg-white/10 text-white' : 'bg-gray-100 text-gray-600'}`}>{card.icon}</span>
@@ -1228,7 +1230,7 @@ export default function Events({ events: backendEvents, defaultFormFields = [], 
                             </span>
                             <span className="text-gray-500 font-medium">{card.trendLabel}</span>
                         </div>
-                    </div>
+                    </button>
                 ))}
             </div>
 
