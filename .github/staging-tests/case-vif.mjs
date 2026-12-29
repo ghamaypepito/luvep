@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { chromium, expect } from '@playwright/test';
 
 const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-assert.equal(fixture.origin, 'https://staging.epathways.co.nz');
+assert.equal(fixture.origin, 'https://luvep.com');
 assert.equal(new URL(fixture.privateUrl).origin, fixture.origin);
 const browser = await chromium.launch({ channel: 'chromium' });
 const view = { baseURL: fixture.origin, viewport: { width: 1360, height: 980 } };
