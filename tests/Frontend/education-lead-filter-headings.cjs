@@ -78,8 +78,17 @@ const rowCount = () => document.querySelectorAll('tbody tr').length;
     assert.equal(document.querySelector('input[aria-label="Updated to"]').value, '');
     for (const portal of ['sales', 'admin', 'immigration', 'agent']) {
         await render(portal);
-        const row = button('All').parentElement;
-        for (const label of statuses) assert.ok([...row.querySelectorAll('button')].some(b => b.textContent === label), `${portal} retains ${label}`);
+        const row = document.querySelector('[aria-label="Filter by stage"]');
+        const stage = name => [...row.querySelectorAll('button')].find(b => b.firstChild.textContent === name);
+        for (const label of ['All', ...statuses]) assert.ok(stage(label), `${portal} retains ${label}`);
+        if (portal === 'admin') {
+            assert.equal(stage('All').querySelector('strong').textContent, '6');
+            await act(async () => stage('Qualified').click());
+            assert.equal(rowCount(), 1);
+            assert.equal(stage('Qualified').getAttribute('aria-pressed'), 'true');
+            assert.equal(stage('All').querySelector('strong').textContent, '6');
+            await act(async () => stage('All').click());
+        } else assert.equal(row.querySelector('strong'), null);
         await act(async () => button('Filters').click());
         assert.equal(document.querySelector('input[type=date]'), null, `${portal} has no Education date filter`);
     }

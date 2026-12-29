@@ -38,6 +38,20 @@ const button = name => [...sidebar().querySelectorAll('button')].find(el => el.t
 const expanded = name => button(name)?.getAttribute('aria-expanded');
 const visible = href => [...sidebar().querySelectorAll('a')].some(el => el.getAttribute('href') === href && !el.closest('[inert]'));
 test.afterEach(async () => { if (root) await act(async () => root.unmount()); root = null; });
+test('Document Queue is a single Leads child with its own active state for both admin roles', async () => {
+    for (const role of ['admin', 'super_admin']) {
+        await render('/admin/media-drive', role);
+        assert.equal(visible('/admin/document-queue'), false);
+        await act(async () => button('Leads').click());
+        assert.equal(visible('/admin/document-queue'), true);
+        for (const href of ['/admin/document-queue', '/admin/leads', '/admin/leads/proposals-agreements']) {
+            await render(href + '?page=2', role);
+            assert.equal(expanded('Leads'), 'true');
+            assert.equal(sidebar().querySelectorAll('a[href="/admin/document-queue"]').length, 1);
+            assert.deepEqual([...sidebar().querySelectorAll('a[aria-current="page"]')].map(a => a.getAttribute('href')), [href]);
+        }
+    }
+});
 test('Marketing opens active Social and Email descendants and preserves a single open sibling branch', async () => {
     await render('/social/compose');
     assert.equal(expanded('Marketing'), 'true');

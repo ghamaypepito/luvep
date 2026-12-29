@@ -16,11 +16,11 @@ loaded.require = name => name === '@inertiajs/react' ? inertia : module.require(
 const Shell = loaded.exports.default;
 const render = (brand = 'Existing portal brand') => renderToStaticMarkup(React.createElement(Shell, { brand, nav: [{ name: 'Dashboard', href: '/admin/dashboard' }], footerNav: [{ name: 'Settings shortcut', href: '/admin/settings' }] }, React.createElement('h1', null, 'Media Drive')));
 let markup = render();
-assert.match(markup, /media-drive-workspace/); assert.match(markup, /src="\/images\/ep-logo.png"/); assert.match(markup, /alt="EP"/);
+assert.match(markup, /lv-admin/); assert.doesNotMatch(markup, /media-drive-workspace/); assert.match(markup, /src="\/images\/ep-logo.png"/); assert.match(markup, /alt="EP"/);
 assert.match(markup, /href="\/admin\/media-drive" aria-current="page"/);
 assert.doesNotMatch(markup, /Existing portal brand/);
-url = '/admin/media-drive?folder=42'; assert.match(render(), /media-drive-workspace/);
-url = '/portal/finance/media-drive'; role = 'finance'; assert.match(render(), /media-drive-workspace/);
+url = '/admin/media-drive?folder=42'; assert.match(render(), /lv-admin/);
+url = '/portal/finance/media-drive'; role = 'finance'; assert.match(render(), /media-drive-workspace/); assert.doesNotMatch(render(), /lv-admin/);
 url = '/admin/dashboard'; role = 'super_admin'; markup = render();
 assert.doesNotMatch(markup, /media-drive-workspace/); assert.doesNotMatch(markup, /src="\/images\/ep-logo.png"/); assert.match(markup, /Existing portal brand/);
 url = '/admin/leads'; markup = render('EP.');
