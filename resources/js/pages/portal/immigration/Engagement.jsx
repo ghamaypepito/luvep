@@ -204,7 +204,7 @@ function ArchiveEngagementButton({ caseId, caseName, packId, documentId }) {
  * IAA standard docs), preview each live, then generate. The Written
  * Agreement's fees are pulled from the case's visa on the Visas page.
  */
-export default function Engagement({ cases = [], documents = [], generated = [], signers = [], default_signer_id = null, me_id = null, activityLog = [], search = "", canUploadSignature = false, canArchiveEngagement = false, internalSignatureNotificationsReady = false }) {
+export default function Engagement({ cases = [], documents = [], generated = [], signers = [], default_signer_id = null, me_id = null, activityLog = [], search = "", canUploadSignature = false, canArchiveEngagement = false, internalSignatureNotificationsReady = false, loadError = false }) {
     const [query, setQuery] = useState(search);
     useEffect(() => { setQuery(search); }, [search]);
     const searchEngagements = (value) => {
@@ -297,7 +297,12 @@ export default function Engagement({ cases = [], documents = [], generated = [],
                     <h2 className="text-[12px] font-bold uppercase tracking-[0.12em] text-gray-500">Generated documents</h2>
                 </div>
 
-                {generated.length === 0 ? (
+                {loadError ? (
+                    <div role="alert" className="px-5 py-12 text-center text-sm text-red-700">
+                        Could not load the engagement documents.{" "}
+                        <button type="button" onClick={() => router.reload()} className="font-semibold underline">Try again</button>
+                    </div>
+                ) : generated.length === 0 ? (
                     <div className="px-5 py-12 text-center text-sm text-gray-400">
                         {search ? "No engagement records match your search. Clear the search to see recent records." : <>No engagement documents generated yet. Click <span className="font-semibold text-gray-600">New</span> to start.</>}
                     </div>
