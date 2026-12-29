@@ -64,10 +64,10 @@ export default function Properties({ properties = {}, filters = {}, options = {}
     const select = "rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm text-gray-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-[#1F5A8B]";
 
     return (
-        <div className="space-y-6 max-w-7xl mx-auto">
+        <div className="ac-property-page space-y-6 max-w-7xl mx-auto">
             <Head title="Properties" />
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="ac-property-heading flex flex-wrap items-center justify-between gap-3">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900">Properties</h1>
                     <p className="text-sm text-gray-500">Your managed property portfolio. Public listing details and internal records in one place.</p>
@@ -81,7 +81,7 @@ export default function Properties({ properties = {}, filters = {}, options = {}
                     </a>
                     <Link
                         href="/portal/accommodation/properties/create"
-                        className="inline-flex items-center gap-2 rounded-full bg-[#1F5A8B] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#184A73] transition-colors"
+                        className="ac-property-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white transition-colors"
                     >
                         <Plus size={18} /> Add property
                     </Link>
