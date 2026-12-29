@@ -338,14 +338,15 @@ class CommunicationService
         }
 
         $replyToEmail = $sender === null ? null : AccommodationMailIdentity::replyAddress()->address;
-        $enqueue = function () use ($recipients, $subject, $body, $attachments, $log, $cc, $bcc, $rawHtml, $fromEmail, $fromName, $replyToEmail, $brandingTemplate): void {
+        $record = $accommodation === null ? null : ($accommodation['communications_record'] ?? ['type' => 'review', 'id' => 0]);
+        $enqueue = function () use ($recipients, $subject, $body, $attachments, $log, $cc, $bcc, $rawHtml, $fromEmail, $fromName, $replyToEmail, $brandingTemplate, $record): void {
             // Cc/Bcc ride along via TemplatedMessage's envelope, same as the
             // templated client path — so a staff notice honours the template's
             // configured Cc/Bcc, not just the resolved role address.
             try {
                 Mail::to($recipients)->queue(
                     new TemplatedMessage($subject ?? '', $body, $attachments, $brandingTemplate?->banner_image, $brandingTemplate?->footer_image,
-                        $log->id, $fromEmail, $fromName, $cc, $bcc, $brandingTemplate?->branding, $rawHtml, $replyToEmail)
+                        $log->id, $fromEmail, $fromName, $cc, $bcc, $brandingTemplate?->branding, $rawHtml, $replyToEmail, accommodationRecord: $record)
                 );
             } catch (\Throwable $e) {
                 Log::error('Composed email failed', ['address' => implode(', ', $recipients), 'error' => $e->getMessage()]);

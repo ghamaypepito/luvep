@@ -245,7 +245,7 @@ class EoiSubmissionController extends Controller
         if ($email && $submission->email) {
             try {
                 \Illuminate\Support\Facades\Mail::to($submission->email)
-                    ->queue(new \App\Mail\OnboardingStageEmail($email['subject'], $email['body']));
+                    ->queue(new \App\Mail\OnboardingStageEmail($email['subject'], $email['body'], $submission->id));
             } catch (\Throwable $e) {
                 \Illuminate\Support\Facades\Log::error('Onboarding stage email failed', ['submission' => $submission->id, 'error' => $e->getMessage()]);
 

@@ -53,6 +53,7 @@ class TemplatedMessage extends Mailable implements ShouldQueue
         // the central config fallback; replies then land in this inbox.
         public ?string $replyToEmail = null,
         public ?string $replyToName = null,
+        public ?array $accommodationRecord = null,
     ) {}
 
     public function failed(\Throwable $error): void
@@ -112,9 +113,9 @@ class TemplatedMessage extends Mailable implements ShouldQueue
      */
     public function headers(): Headers
     {
-        return new Headers(
-            text: $this->logId ? ['X-Log-Id' => (string) $this->logId] : [],
-        );
+        $context = \App\Services\Accommodation\RecordCommunications::headers($this->accommodationRecord ?? null);
+
+        return new Headers(text: $context->text + ($this->logId ? ['X-Log-Id' => (string) $this->logId] : []));
     }
 
     public function content(): Content

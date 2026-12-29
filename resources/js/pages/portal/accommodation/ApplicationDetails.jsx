@@ -309,6 +309,7 @@ export default function ApplicationDetails({ submission, options = {}, allowedTr
             <Link href={`/portal/accommodation/onboarding${archived ? "?view=archived" : ""}`} className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-[#1F5A8B]">
                 <ArrowLeft size={15} /> Back to onboarding
             </Link>
+            <Link href={`/portal/accommodation/communications/enquiry/${submission.id}`} className="ml-4 text-sm font-semibold text-teal-800 hover:underline">Communications</Link>
 
             {/* Header */}
             <div className="flex flex-wrap items-start justify-between gap-4">

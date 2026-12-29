@@ -238,6 +238,7 @@ class MoveOutWorkflow
                     $message->from($sender->address, $sender->name)
                         ->replyTo(AccommodationMailIdentity::replyAddress()->address)
                         ->to($tenant->email)->subject($subject);
+                    $message->getSymfonyMessage()->getHeaders()->addTextHeader(RecordCommunications::HEADER, 'tenant:'.$tenant->id);
                     $staff = AccommodationMailIdentity::staffCopy();
                     if (in_array($action, ['check_in', 'confirm_move', 'remind'], true)
                         && ! $attachments && strcasecmp($tenant->email, $staff) !== 0) {

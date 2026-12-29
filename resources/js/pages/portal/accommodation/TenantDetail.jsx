@@ -137,6 +137,7 @@ export default function TenantDetail({ tenant, historical = [], properties = [],
             <Link href="/portal/accommodation/tenants" className="inline-flex items-center gap-2 text-sm font-semibold text-gray-500 hover:text-gray-900">
                 <ArrowLeft size={16} /> Back to tenants
             </Link>
+            <Link href={`/portal/accommodation/communications/tenant/${tenant.id}`} className="ml-4 text-sm font-semibold text-teal-800 hover:underline">Communications</Link>
 
             {/* Header */}
             <div className="flex flex-wrap items-start justify-between gap-4">

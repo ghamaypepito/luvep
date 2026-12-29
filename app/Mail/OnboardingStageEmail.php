@@ -21,7 +21,7 @@ class OnboardingStageEmail extends Mailable implements ShouldQueue
 
     public string $bodyHtml;
 
-    public function __construct(public string $subjectLine, public string $bodyText)
+    public function __construct(public string $subjectLine, public string $bodyText, public ?int $submissionId = null)
     {
         // Escape first, then linkify URLs and preserve line breaks — no raw HTML
         // from the (trusted staff) input reaches the template unescaped.
@@ -45,5 +45,11 @@ class OnboardingStageEmail extends Mailable implements ShouldQueue
             view: 'emails.onboarding-stage',
             with: ['bodyHtml' => $this->bodyHtml],
         );
+    }
+
+    public function headers(): \Illuminate\Mail\Mailables\Headers
+    {
+        return \App\Services\Accommodation\RecordCommunications::headers(isset($this->submissionId)
+            ? ['type' => 'enquiry', 'id' => $this->submissionId] : null);
     }
 }

@@ -2653,6 +2653,11 @@ Route::middleware(['auth'])->group(function () {
         });
 
         Route::middleware('portal:accommodation')->prefix('accommodation')->name('portal.accommodation.')->group(function () {
+            $communications = \App\Http\Controllers\Portal\Accommodation\CommunicationsController::class;
+            Route::get('/communications/review', [$communications, 'review'])->name('communications.review');
+            Route::post('/communications/review/{reply}', [$communications, 'assign'])->whereNumber('reply')->name('communications.assign');
+            Route::get('/communications/{kind}/{record}', [$communications, 'show'])->whereNumber('record')->name('communications.show');
+            Route::post('/communications/{kind}/{record}', [$communications, 'send'])->whereNumber('record')->name('communications.send');
             Route::get('/dashboard', [AccommodationController::class, 'dashboard'])->name('dashboard');
             Route::get('/tasks', [AccommodationController::class, 'tasks'])->name('tasks');
             Route::get('/leads', [\App\Http\Controllers\AccommodationHomeEnquiryController::class, 'index'])->name('leads.index');

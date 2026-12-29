@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Head, router } from "@inertiajs/react";
+import { Head, Link, router } from "@inertiajs/react";
 import { Calendar, Clock, Home, MapPin, X, Loader2, Send } from "lucide-react";
 import PortalPageHeader from "@/components/portal/PortalPageHeader";
 import ViewingsCalendar from "@/components/accommodation/ViewingsCalendar";
@@ -111,6 +111,7 @@ export default function AccommodationViewings({ viewings = [], statuses = [], sh
                                         <td className="px-5 py-3">
                                             <p className="text-sm font-semibold text-gray-900">{v.name}</p>
                                             <p className="text-[11px] text-gray-500">{v.email}{v.phone ? ` · ${v.phone}` : ""}</p>
+                                            <Link href={`/portal/accommodation/communications/viewing/${v.id}`} className="text-xs font-semibold text-teal-800 hover:underline">Communications</Link>
                                             {v.message && <p className="text-[11px] text-gray-400 mt-0.5 max-w-xs truncate" title={v.message}>“{v.message}”</p>}
                                         </td>
                                         <td className="px-5 py-3 text-sm text-gray-700">

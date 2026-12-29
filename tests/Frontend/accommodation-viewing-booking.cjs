@@ -17,6 +17,7 @@ const posts = [];
 const empty = () => null;
 const inertia = {
     Head: empty,
+    Link: ({ children, ...props }) => React.createElement('a', props, children),
     usePage: () => ({ props: {} }),
     useForm(initial) {
         const [data, setData] = React.useState(initial);
@@ -85,6 +86,7 @@ const submit = (form) => act(async () => form.dispatchEvent(new Event('submit', 
     assert.match(document.body.textContent, /1 booking/);
     assert.match(document.body.textContent, /sample@example.test/);
     assert.match(document.body.textContent, /0211234567/);
+    assert.equal(document.querySelector('a[href="/portal/accommodation/communications/attendee/1"]').textContent, 'Communications');
     const property = document.querySelector('select');
     await act(async () => {
         property.value = '1';

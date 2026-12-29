@@ -58,6 +58,7 @@ class ExaltEmailController extends Controller
             accommodation: [
                 'recipient_name' => $message['recipient_name'],
                 'onboarding' => $message['onboarding'],
+                'communications_record' => $message['communications_record'],
             ],
         );
         if ($log->status === MessageLog::STATUS_FAILED) {
@@ -121,6 +122,8 @@ class ExaltEmailController extends Controller
         $onboardingId = isset($data['onboarding_id']) ? (int) $data['onboarding_id'] : null;
         $milestone = $onboardingId ? app(OnboardingEmailMilestones::class)->prepare($onboardingId, $template->key, $email, $record) : null;
         [$recordFields, $buttons] = $actions->resolve($action, $email, $record, $preview, $onboardingId);
+        $agreement = ! $preview && in_array($action, ['agreement', 'signed_agreement'], true)
+            ? \App\Models\AccommodationAgreement::find($record) : null;
 
         return [
             ...$templates->render($template, $data['fields'] ?? [], $recordFields, $buttons),
@@ -131,6 +134,15 @@ class ExaltEmailController extends Controller
                 // Only the routine registration acknowledgement has no client action or document.
                 'auto_staff_copy' => $template->key === 'exalt_client_01',
                 'signing_agreement_id' => $action === 'agreement' ? $record : null,
+                'communications_record' => match (true) {
+                    $milestone !== null => ['type' => 'enquiry', 'id' => $onboardingId],
+                    $action === 'attendance' => ['type' => 'attendee', 'id' => $record],
+                    $action === 'pre_tenancy' && $record > 0 => ['type' => 'enquiry', 'id' => $record],
+                    $action === 'welcome' && $record > 0 => ['type' => 'tenant', 'id' => $record],
+                    (bool) $agreement?->tenant_id => ['type' => 'tenant', 'id' => $agreement->tenant_id],
+                    (bool) $agreement?->eoi_submission_id => ['type' => 'enquiry', 'id' => $agreement->eoi_submission_id],
+                    default => null,
+                },
             ]),
         ];
     }
