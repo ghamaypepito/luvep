@@ -18,7 +18,7 @@ class AccommodationMailIdentityTest extends TestCase
     public function only_routine_viewing_messages_copy_staff_automatically(): void
     {
         config(['mail.from.address' => 'support@example.test', 'mail.from.name' => 'Support QA', 'services.contact.reply_to' => 'monitored@example.test']);
-        $booking = (new Booking)->setRelation('property', null);
+        $booking = (new Booking(['service_type' => 'Accommodation Viewing']))->setRelation('property', null);
 
         foreach ([
             new AccommodationViewingBooked('Test Tenant', 'Test Property', '1 January', '10:00 am'),
@@ -35,6 +35,9 @@ class AccommodationMailIdentityTest extends TestCase
         $this->assertSame('support@example.test', $invite->from->address);
         $this->assertSame(['monitored@example.test'], array_column($invite->replyTo, 'address'));
         $this->assertSame([], $invite->cc);
+
+        $booking->service_type = 'Immigration Consultation';
+        $this->assertSame([], (new ViewingConfirmationMail($booking))->envelope()->cc);
     }
 
     #[Test]

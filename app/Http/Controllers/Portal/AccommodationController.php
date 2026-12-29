@@ -87,7 +87,7 @@ class AccommodationController extends Controller
     public function resendViewingConfirmation($id)
     {
         try {
-            $booking = Booking::with('property')->findOrFail($id);
+            $booking = $this->viewingBookings()->with('property')->findOrFail($id);
             if (empty($booking->email)) {
                 return back()->with('error', 'This booking has no email address.');
             }
