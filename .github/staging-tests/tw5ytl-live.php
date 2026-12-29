@@ -26,6 +26,27 @@ $alerts = fn (array $ids) => DB::table('notifications')->where('type', Accommoda
     ->whereIn('data->link', array_map(fn ($id) => "/portal/accommodation/communications/enquiry/{$id}", $ids));
 
 try {
+    if ($mode === 'diagnose') {
+        $config = config('services.imap');
+        echo 'Monitored mailbox matches the configured Reply-To: '.(
+            strcasecmp((string) $config['username'], AccommodationMailIdentity::replyAddress()->address) === 0 ? 'yes' : 'no'
+        ).PHP_EOL;
+        $client = (new \Webklex\PHPIMAP\ClientManager())->make([
+            'host' => $config['host'], 'port' => $config['port'], 'encryption' => $config['encryption'],
+            'validate_cert' => true, 'username' => $config['username'], 'password' => $config['password'],
+            'protocol' => 'imap', 'timeout' => 25,
+        ]);
+        $client->connect();
+        $messages = $client->getFolder($config['folder'] ?? 'INBOX')->query()->subject($subject)
+            ->setFetchBody(false)->setFetchFlags(false)->leaveUnread()->limit(5)->get();
+        $replies = $messages->filter(fn ($email) => (string) $email->getSubject() === "Re: {$subject}");
+        echo 'Exact QA replies in monitored folder: '.$replies->count().PHP_EOL;
+        foreach ($replies as $reply) {
+            $parent = (string) ($reply->getInReplyTo() ?? '');
+            echo 'Reply has the application thread identifier: '.(str_contains($parent, '@accommodation.luvep.com') ? 'yes' : 'no').PHP_EOL;
+        }
+        exit;
+    }
     if ($mode === 'cleanup') {
         DB::transaction(function () use ($records, $address, $subject, $alerts) {
             $items = $records->get();
