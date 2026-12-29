@@ -3,7 +3,7 @@
 namespace App\Services\Immigration;
 
 use App\Http\Controllers\Concerns\SyncsIntakeToCase;
-use App\Models\{Assessment, FamilyIntake, Lead, PreScreening, ResidentIntake, StudentIntake, VisitorIntake, WorkIntake};
+use App\Models\{Assessment, CaseVifLink, FamilyIntake, Lead, PreScreening, ResidentIntake, StudentIntake, VisitorIntake, WorkIntake};
 use App\Support\AssessmentFormSchema;
 use Illuminate\Database\Eloquent\Model;
 
@@ -72,6 +72,9 @@ class CaseSubmittedAssessments
             }
 
             $link = ($this->links ??= new AssessmentCaseLink)->resolve($source, $assessment);
+            if ($link['explicit_vif_link'] ?? false) {
+                continue;
+            }
             if ($link['case_id'] !== $case->id) {
                 $review = $review || $hasLink || $link['conversion_blocked'];
                 continue;
@@ -102,6 +105,9 @@ class CaseSubmittedAssessments
                 continue;
             }
             $link = ($this->links ??= new AssessmentCaseLink)->resolve($source, null);
+            if ($link['explicit_vif_link'] ?? false) {
+                continue;
+            }
             if ($link['case_id'] !== $case->id) {
                 $review = true;
                 continue;
@@ -120,9 +126,26 @@ class CaseSubmittedAssessments
             }
         }
 
+        $workflow = app(CaseVifWorkflow::class);
+        foreach (CaseVifLink::where('lead_id', $case->id)->whereNotNull('submitted_at')->get() as $link) {
+            $target = $workflow->target($case, $link->dependent_id);
+            $source = $workflow->source($link->source_type, $link->source_id);
+            if (! $target || (int) $target['visa']->id !== $link->visa_type_id || ! $source
+                || ! $workflow->submitted($source) || AssessmentCaseLink::hasApplicantConflict($source, $target['identity'])) {
+                $review = true;
+                continue;
+            }
+            $type = $link->source_type;
+            $forms[$type.':'.$source->id] = array_replace($this->describe($source, $type, true), [
+                'submitted_at' => $link->submitted_at->toIso8601String(),
+                'applicant' => $workflow->summary($target)['applicant'], 'visa' => $target['visa']->name,
+                'dependent_id' => $link->dependent_id,
+            ]);
+        }
+
         $forms = collect($forms)->sortByDesc(fn (array $form) => [$form['linked'], $form['submitted_at'], $form['id']])->values();
         return [
-            'matching' => $expected ? $forms->firstWhere('type', $expected) : null,
+            'matching' => $expected ? $forms->first(fn ($form) => $form['type'] === $expected && ! isset($form['dependent_id'])) : null,
             'forms' => $forms->all(),
             'review' => $review,
         ];

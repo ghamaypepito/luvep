@@ -112,6 +112,8 @@ class CaseProfileController extends Controller
             'vif' => $matchingVif,
             'submittedAssessmentVifs' => $otherVifs,
             'submittedAssessmentNeedsReview' => $submitted['review'],
+            'caseVifTargets' => \App\Services\Immigration\CaseVifWorkflow::permitted(request())
+                ? app(\App\Services\Immigration\CaseVifWorkflow::class)->targets($lead) : [],
             // Build 11.D Phase 4 — checklist resolution delegated to
             // CaseChecklistService. `items` is the flat list (kept for
             // backward-compat with the existing table view); `grouped`

@@ -33,6 +33,15 @@ class CaseAssessmentDraft
     /** The caller holds the case row lock and has checked its existing assessment link. */
     public function create(Lead $lead, VisaType $visa, string $intakeClass): Assessment
     {
+        $assessment = $this->createForApplicant($lead, $visa, $intakeClass);
+        $lead->forceFill(['assessment_id' => $assessment->id])->save();
+
+        return $assessment;
+    }
+
+    /** Create a draft for a case-scoped request without replacing the current case assessment. */
+    public function createForApplicant(Lead $lead, VisaType $visa, string $intakeClass): Assessment
+    {
         $intake = $intakeClass::create([
             'intake_id' => 'CASE-'.Str::uuid(),
             'status' => 'Draft',
@@ -46,7 +55,7 @@ class CaseAssessmentDraft
                 : []),
         ]);
 
-        $assessment = Assessment::create([
+        return Assessment::create([
             'visa_type_id' => $visa->id,
             'intakeable_type' => $intakeClass,
             'intakeable_id' => $intake->id,
@@ -57,8 +66,5 @@ class CaseAssessmentDraft
             'status' => 'draft',
             'payment_status' => 'pending',
         ]);
-        $lead->forceFill(['assessment_id' => $assessment->id])->save();
-
-        return $assessment;
     }
 }

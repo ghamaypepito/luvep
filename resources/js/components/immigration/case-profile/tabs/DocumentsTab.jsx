@@ -2,6 +2,7 @@ import MediaAttachButton from '@/components/media/MediaAttachButton';
 import RecentVisaDialog from "./RecentVisaDialog";
 import AssignChecklistDialog from "./AssignChecklistDialog";
 import OtherDocumentsUpload from "./OtherDocumentsUpload";
+import CaseVifActions from "../CaseVifActions";
 import smcIntakeDocuments from "@/data/smcIntakeDocuments.json";
 import AddRecentVisaCategory from "./AddRecentVisaCategory";
 import ProofReviewModal from '@/components/payments/ProofReviewModal';
@@ -115,6 +116,7 @@ export default function DocumentsTab({
     vif = null,
     submittedAssessmentVifs = [],
     submittedAssessmentNeedsReview = false,
+    caseVifTargets = [],
     engagement = {},
 }) {
     // Build 12 phase 6 — document-anchored threads render on their document's
@@ -400,6 +402,7 @@ export default function DocumentsTab({
 
     const submittedAssessments = (
         <>
+            {caseVifTargets.length > 0 && <CaseVifActions key={lead.id} leadId={lead.id} targets={caseVifTargets} />}
             {submittedAssessmentNeedsReview && (
                 <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                     An assessment link needs review. Check the applicant and case in Visa Assessment before using that form.
@@ -2513,7 +2516,7 @@ const isVifLabel = (label) => /visa information form/i.test(label || "");
 // Standalone fallback card — only shown when the checklist has no VIF row to
 // host the generator (e.g. a visa type whose checklist omits it).
 function VifSource({ vif }) {
-    return <>{vif.source_label}{vif.reference && ` · ${vif.reference}`}{vif.submitted_at && ` · Submitted ${formatDate(vif.submitted_at)}`}</>;
+    return <>{vif.source_label}{vif.reference && ` · ${vif.reference}`}{vif.applicant && ` · ${vif.applicant}`}{vif.visa && ` · ${vif.visa}`}{vif.submitted_at && ` · Submitted ${formatDate(vif.submitted_at)}`}</>;
 }
 
 function VifCard({ vif }) {

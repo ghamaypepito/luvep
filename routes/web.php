@@ -353,6 +353,8 @@ Route::post('/assessment/{token}/pay', [AssessmentController::class, 'simulatePa
 Route::get('/assessment/{token}/book', [AssessmentController::class, 'showBook'])->name('assessment.book');
 Route::post('/assessment/{token}/book', [AssessmentController::class, 'claimSlot'])->name('assessment.book.claim');
 Route::get('/assessment/{token}/booked', [AssessmentController::class, 'booked'])->name('assessment.booked');
+Route::match(['GET', 'POST'], '/private-vif/{publicId}', [\App\Http\Controllers\Immigration\CaseVifController::class, 'privateForm'])
+    ->whereUuid('publicId')->middleware(['signed:relative', 'throttle:60,1'])->name('case-vif.private');
 
 // Keep the old path working for any in-flight bookmarks / external links.
 Route::permanentRedirect('/resident-intake', '/resident-interest');
@@ -2443,6 +2445,9 @@ Route::middleware(['auth'])->group(function () {
                 ->name('cases.decision-dates');
             Route::post('/cases/{lead}/assessment-invitation', [\App\Http\Controllers\Immigration\CaseAssessmentInvitationController::class, 'store'])
                 ->name('cases.assessment-invitation');
+            Route::post('/cases/{lead}/vif/request', [\App\Http\Controllers\Immigration\CaseVifController::class, 'requestForm'])->name('cases.vif.request');
+            Route::post('/cases/{lead}/vif/review', [\App\Http\Controllers\Immigration\CaseVifController::class, 'review'])->name('cases.vif.review');
+            Route::post('/cases/{lead}/vif/link', [\App\Http\Controllers\Immigration\CaseVifController::class, 'link'])->name('cases.vif.link');
             // On-demand AI note (OpenRouter) on what's missing from the assessment.
             Route::get('/cases/{lead}/assessment-ai-note', [\App\Http\Controllers\Immigration\CaseProfileController::class, 'assessmentAiNote'])
                 ->name('cases.assessment-ai-note');
