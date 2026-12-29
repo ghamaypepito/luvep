@@ -2341,6 +2341,9 @@ class ImmigrationController extends Controller
                 if ($link['conversion_blocked']) {
                     return back()->with('error', $link['conversion_issue']);
                 }
+                if ($link['explicit_vif_link'] ?? false) {
+                    return redirect($link['case_url'])->with('success', 'This VIF is already linked to the case.');
+                }
                 // Find-or-create the Lead. Emails are NOT unique to a person
                 // (a parent often registers several people under one email),
                 // so a same-email lead is only the right target when the NAME
@@ -2487,6 +2490,14 @@ class ImmigrationController extends Controller
             return back()->with('error', 'Could not find this assessment.');
         }
 
+        $link = \App\Models\CaseVifLink::where('source_type', 'free')->where('source_id', $lead->id)->first();
+        if ($link) {
+            $case = Lead::immigrationCase()->find($link->lead_id);
+
+            return $case ? redirect("/portal/immigration/cases/{$case->id}/profile?tab=documents")
+                ->with('success', 'This VIF is already linked to the case.') : back()->with('error', 'The VIF case link needs staff review.');
+        }
+
         if (! $lead->is_immigration_case) {
             $lead->fill([
                 'is_immigration_case' => true,
@@ -2512,6 +2523,9 @@ class ImmigrationController extends Controller
             $link = (new AssessmentCaseLink)->resolve($intake, null);
             if ($link['conversion_blocked']) {
                 return back()->with('error', $link['conversion_issue']);
+            }
+            if ($link['explicit_vif_link'] ?? false) {
+                return redirect($link['case_url'])->with('success', 'This VIF is already linked to the case.');
             }
             // Match a same-email lead only when the full name also matches —
             // families share an inbox, so email alone would hijack a relative.
