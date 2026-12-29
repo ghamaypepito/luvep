@@ -15,7 +15,7 @@ use Tests\TestCase;
 class AccommodationMailIdentityTest extends TestCase
 {
     #[Test]
-    public function viewing_and_onboarding_messages_use_support_and_copy_accommodation_staff(): void
+    public function only_routine_viewing_messages_copy_staff_automatically(): void
     {
         config(['mail.from.address' => 'support@example.test', 'mail.from.name' => 'Support QA', 'services.contact.reply_to' => 'monitored@example.test']);
         $booking = (new Booking)->setRelation('property', null);
@@ -23,7 +23,6 @@ class AccommodationMailIdentityTest extends TestCase
         foreach ([
             new AccommodationViewingBooked('Test Tenant', 'Test Property', '1 January', '10:00 am'),
             new ViewingConfirmationMail($booking),
-            new OnboardingStageEmail('Pre-tenancy form', 'Please complete the form.'),
         ] as $mail) {
             $envelope = $mail->envelope();
             $this->assertSame('Support QA', $envelope->from->name);
@@ -31,6 +30,11 @@ class AccommodationMailIdentityTest extends TestCase
             $this->assertSame(['monitored@example.test'], array_column($envelope->replyTo, 'address'));
             $this->assertSame(['janille@janilles.me'], array_column($envelope->cc, 'address'));
         }
+
+        $invite = (new OnboardingStageEmail('Pre-tenancy', 'https://example.test/apply/private'))->envelope();
+        $this->assertSame('support@example.test', $invite->from->address);
+        $this->assertSame(['monitored@example.test'], array_column($invite->replyTo, 'address'));
+        $this->assertSame([], $invite->cc);
     }
 
     #[Test]

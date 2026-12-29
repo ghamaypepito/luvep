@@ -91,6 +91,7 @@ class ExaltEmailTemplatesTest extends TestCase
             ...$this->payload(3, $attendee->id), 'email' => 'someone-else@example.test',
         ])->assertUnprocessable()->assertJsonValidationErrors('action_id');
         $this->send(3, $attendee->id);
+        $this->assertSame([], Mail::queued(TemplatedMessage::class)->values()[1]->envelope()->cc);
         $confirm = $this->button(1, 'Confirm Attendance');
         $decline = $this->button(1, 'Decline Attendance');
         $this->get($confirm)->assertOk();
@@ -134,9 +135,23 @@ class ExaltEmailTemplatesTest extends TestCase
         Mail::assertQueued(\App\Mail\AccommodationSigningNotice::class, fn ($notice) =>
             $notice->hasTo('janille@janilles.me') && $notice->agreementId === $agreement->id);
         $queued = Mail::queued(TemplatedMessage::class)->values();
-        $this->assertSame(['janille@janilles.me'], array_column($queued[0]->envelope()->cc, 'address'));
+        $this->assertSame([], $queued[0]->envelope()->cc);
         $this->assertSame([], $queued[1]->envelope()->cc);
         $this->assertSame([], $queued[2]->envelope()->cc);
+    }
+
+    public function test_registration_copies_exclude_attachments_and_links_even_in_custom_fields(): void
+    {
+        $registration = $this->payload(1);
+        $this->post(self::COMPOSE.'/exalt-template/send', $registration + [
+            'attachments' => [UploadedFile::fake()->create('private.pdf', 1, 'application/pdf')],
+        ])->assertSessionHasNoErrors();
+        $registration['fields']['First Name'] = 'See https://example.test/agreement/private/sign';
+        $this->post(self::COMPOSE.'/exalt-template/send', $registration)->assertSessionHasNoErrors();
+        Mail::assertQueued(TemplatedMessage::class, 2);
+        foreach (Mail::queued(TemplatedMessage::class) as $mail) {
+            $this->assertSame([], $mail->envelope()->cc);
+        }
     }
 
     public function test_registration_and_welcome_validate_free_fields_and_attachments(): void

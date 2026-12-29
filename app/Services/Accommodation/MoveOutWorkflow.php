@@ -233,13 +233,14 @@ class MoveOutWorkflow
             $property = $record->property?->address ?: ($record->property?->name ?? $record->property_label);
             $body = "Hi {$tenant->display_name},\n\nProperty: {$property}\n\n{$body}\n\nExalt Property Management";
             try {
-                $sent = Mail::raw($body, function ($message) use ($tenant, $subject, $attachments, $renewalUrl) {
+                $sent = Mail::raw($body, function ($message) use ($tenant, $subject, $attachments, $action) {
                     $sender = AccommodationMailIdentity::address();
                     $message->from($sender->address, $sender->name)
                         ->replyTo(AccommodationMailIdentity::replyAddress()->address)
                         ->to($tenant->email)->subject($subject);
                     $staff = AccommodationMailIdentity::staffCopy();
-                    if ($renewalUrl === null && strcasecmp($tenant->email, $staff) !== 0) {
+                    if (in_array($action, ['check_in', 'confirm_move', 'remind'], true)
+                        && ! $attachments && strcasecmp($tenant->email, $staff) !== 0) {
                         $message->cc($staff);
                     }
                     foreach ($attachments as $file) {

@@ -78,7 +78,7 @@ class AccommodationComposeTest extends TestCase
         Mail::assertQueuedCount(2);
         Mail::assertQueued(TemplatedMessage::class, fn ($mail) => $mail->hasTo('owner@example.test')
             && $mail->fromEmail === 'support@example.test' && $mail->replyToEmail === 'monitored@example.test'
-            && array_column($mail->envelope()->cc, 'address') === ['janille@janilles.me']);
+            && $mail->envelope()->cc === []);
         $log = MessageLog::where('source', MessageLog::SOURCE_ACCOMMODATION_COMPOSE)->where('recipient_address', 'owner@example.test')->sole();
         $log->update(['status' => MessageLog::STATUS_SENT, 'sent_at' => now()]);
         $path = $log->compose_details['attachments'][0]['path'];
@@ -112,6 +112,18 @@ class AccommodationComposeTest extends TestCase
         $this->get(self::PATH."/sent/{$log->id}/attachments/0")->assertForbidden();
         $this->getJson(self::PATH.'/contacts?type=owner')->assertForbidden();
         $this->get('/portal/education/compose')->assertInertia(fn ($page) => $page->has('sent', 1)->where('sent.0.id', $other->id));
+    }
+
+    public function test_freeform_compose_does_not_automatically_copy_staff_on_private_links(): void
+    {
+        Mail::fake();
+        $this->actingAs(User::factory()->create(['role' => 'accommodation']));
+        $this->post(self::PATH.'/send', [
+            'emails' => ['tenant@example.test'], 'subject' => 'Your agreement',
+            'body' => '<p>https://example.test/agreement/tenant-only/sign</p>',
+        ])->assertSessionHasNoErrors();
+        Mail::assertQueued(TemplatedMessage::class, fn ($mail) => $mail->hasTo('tenant@example.test')
+            && $mail->envelope()->cc === [] && $mail->envelope()->bcc === []);
     }
 
     public function test_accommodation_compose_copies_distinct_addresses_for_contacts_and_typed_recipients(): void

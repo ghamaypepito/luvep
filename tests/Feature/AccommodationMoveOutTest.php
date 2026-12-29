@@ -223,12 +223,14 @@ class AccommodationMoveOutTest extends TestCase
         $this->action($record, 'check_in')->assertSessionHasNoErrors();
         $checkIn = Event::dispatched(MessageSent::class)->last()[0]->message;
         $this->assertSame('Check in about your tenancy', $checkIn->getSubject());
+        $this->assertSame(config('accommodation.mail.staff_copy'), $checkIn->getCc()[0]->getAddress());
         $this->assertStringContainsString('coming to an end on 31 December 2026', $checkIn->getTextBody());
 
         $this->action($record, 'renew', ['notes' => 'Tenant replied asking for another 12 months.'])->assertSessionHasNoErrors();
         $message = Event::dispatched(MessageSent::class)->last()[0]->message;
         $this->assertSame($tenant->email, $message->getTo()[0]->getAddress());
         $this->assertSame('Thank you for choosing to renew', $message->getSubject());
+        $this->assertSame([], $message->getCc());
         $this->assertStringContainsString('please complete the pre-tenancy form', $message->getTextBody());
         $this->action($record, 'send_renewal_agreement', $review())->assertInvalid(['action']);
         $this->assertSame(1, preg_match('~/apply/tenancy-renewal/[A-Za-z0-9]{64}~', $message->getTextBody(), $match));
@@ -273,6 +275,7 @@ class AccommodationMoveOutTest extends TestCase
         $this->action($record, 'send_renewal_agreement', $review())->assertSessionHasNoErrors();
         $message = Event::dispatched(MessageSent::class)->last()[0]->message;
         $this->assertSame('Your new agreement is ready to sign', $message->getSubject());
+        $this->assertSame([], $message->getCc());
         $this->assertStringContainsString('Thank you for completing the pre-tenancy form.', $message->getTextBody());
         $this->assertSame($tenant->email, $message->getTo()[0]->getAddress());
         $this->assertSame('agreement-for-signing.pdf', $message->getAttachments()[0]->getFilename());

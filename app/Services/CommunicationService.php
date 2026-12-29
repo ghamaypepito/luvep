@@ -337,17 +337,7 @@ class CommunicationService
             return $log;
         }
 
-        $replyToEmail = null;
-        if ($sender !== null) {
-            $replyToEmail = AccommodationMailIdentity::replyAddress()->address;
-            $staffCopy = AccommodationMailIdentity::staffCopy();
-            if (($accommodation['auto_staff_copy'] ?? true) && ! in_array($staffCopy, $recipients, true)) {
-                $cc = collect($this->parseAddresses($cc))->push($staffCopy)->unique(fn ($email) => strtolower($email))->implode(', ');
-            }
-            if ($accommodation['auto_staff_copy'] ?? true) {
-                $bcc = collect($this->parseAddresses($bcc))->reject(fn ($email) => strcasecmp($email, $staffCopy) === 0)->implode(', ');
-            }
-        }
+        $replyToEmail = $sender === null ? null : AccommodationMailIdentity::replyAddress()->address;
         $enqueue = function () use ($recipients, $subject, $body, $attachments, $log, $cc, $bcc, $rawHtml, $fromEmail, $fromName, $replyToEmail, $brandingTemplate): void {
             // Cc/Bcc ride along via TemplatedMessage's envelope, same as the
             // templated client path — so a staff notice honours the template's

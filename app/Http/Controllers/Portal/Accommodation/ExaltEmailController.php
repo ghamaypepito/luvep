@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Portal\Accommodation;
 
 use App\Http\Controllers\Controller;
+use App\Mail\AccommodationMailIdentity;
 use App\Models\AccommodationViewingAttendee as Attendee;
 use App\Models\AccommodationViewingSlot as Slot;
 use App\Models\MessageLog;
@@ -48,12 +49,15 @@ class ExaltEmailController extends Controller
             $attachments[] = ['path' => $path, 'name' => $file->getClientOriginalName()];
         }
 
+        $staff = AccommodationMailIdentity::staffCopy();
+        $copyStaff = $message['auto_staff_copy'] && ! $attachments && $staff !== $message['email']
+            && ! preg_match('~https?://|href\s*=|/agreement/|/apply/|signature=~i', html_entity_decode($message['subject']."\n".$message['body']));
         $log = $communications->sendComposedEmail(
             $message['email'], $message['subject'], $message['body'], $attachments, rawHtml: true,
+            cc: $copyStaff ? $staff : null,
             accommodation: [
                 'recipient_name' => $message['recipient_name'],
                 'onboarding' => $message['onboarding'],
-                'auto_staff_copy' => $message['auto_staff_copy'],
             ],
         );
         if ($log->status === MessageLog::STATUS_FAILED) {
@@ -124,8 +128,8 @@ class ExaltEmailController extends Controller
             'recipient_name' => $data['fields']['First Name'] ?? null,
             'onboarding' => $milestone,
             ...($preview ? [] : [
-                'auto_staff_copy' => ! in_array($action, ['agreement', 'signed_agreement', 'invoice'], true)
-                    && ! ($action === 'pre_tenancy' && $record > 0),
+                // Only the routine registration acknowledgement has no client action or document.
+                'auto_staff_copy' => $template->key === 'exalt_client_01',
                 'signing_agreement_id' => $action === 'agreement' ? $record : null,
             ]),
         ];

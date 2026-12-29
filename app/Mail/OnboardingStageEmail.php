@@ -35,7 +35,6 @@ class OnboardingStageEmail extends Mailable implements ShouldQueue
         return new Envelope(
             from: AccommodationMailIdentity::address(),
             replyTo: [AccommodationMailIdentity::replyAddress()],
-            cc: [AccommodationMailIdentity::staffCopy()],
             subject: $this->subjectLine,
         );
     }
