@@ -244,6 +244,10 @@ Route::post('/webhook/zernio', [App\Http\Controllers\AiAdsWebhookController::cla
 
 Route::get('/accommodation', [PublicAccommodationController::class, 'index']);
 
+Route::get('/accommodation/help-me-find-a-home', [\App\Http\Controllers\AccommodationHomeEnquiryController::class, 'create'])->name('accommodation.home-enquiry.create');
+Route::post('/accommodation/help-me-find-a-home', [\App\Http\Controllers\AccommodationHomeEnquiryController::class, 'store'])
+    ->middleware('throttle:8,1')->name('accommodation.home-enquiry.store');
+
 $viewingBooking = \App\Http\Controllers\Portal\Accommodation\ViewingBookingController::class;
 Route::get('/accommodation/book-viewing/{property}', [$viewingBooking, 'show'])
     ->middleware('signed')->name('accommodation.viewing-booking');
@@ -262,6 +266,8 @@ Route::get('/accommodation/expression-of-interest-cold', [PublicAccommodationCon
 Route::post('/accommodation/expression-of-interest-cold', [PublicAccommodationController::class, 'eoiStore'])->name('accommodation.eoi.store');
 Route::get('/accommodation/expression-of-interest-hot', [PublicAccommodationController::class, 'eoiHotForm'])->name('accommodation.eoi-hot');
 Route::post('/accommodation/expression-of-interest-hot', [PublicAccommodationController::class, 'eoiHotStore'])->name('accommodation.eoi-hot.store');
+Route::post('/accommodation/renewal-request', [\App\Http\Controllers\AccommodationRenewalRequestController::class, 'store'])
+    ->middleware('throttle:5,1')->name('accommodation.renewal-request.store');
 
 // Native Pre-Tenancy form — the tokenised public form the onboarding email
 // links to (replaces the external Google Form). No auth: the token is the
@@ -347,6 +353,8 @@ Route::post('/assessment/{token}/pay', [AssessmentController::class, 'simulatePa
 Route::get('/assessment/{token}/book', [AssessmentController::class, 'showBook'])->name('assessment.book');
 Route::post('/assessment/{token}/book', [AssessmentController::class, 'claimSlot'])->name('assessment.book.claim');
 Route::get('/assessment/{token}/booked', [AssessmentController::class, 'booked'])->name('assessment.booked');
+Route::match(['GET', 'POST'], '/private-vif/{publicId}', [\App\Http\Controllers\Immigration\CaseVifController::class, 'privateForm'])
+    ->whereUuid('publicId')->middleware(['signed:relative', 'throttle:60,1'])->name('case-vif.private');
 
 // Keep the old path working for any in-flight bookmarks / external links.
 Route::permanentRedirect('/resident-intake', '/resident-interest');
@@ -555,6 +563,14 @@ Route::post('/api/sync-calendar', [App\Http\Controllers\SyncController::class, '
 // middleware nested below narrows each section ('portal:admin', 'portal:sales', …).
 Route::middleware(['auth'])->group(function () {
 
+    Route::get('/portal/staff-email', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'staffEmail']);
+    Route::get('/portal/unified-crm/gmail/connect', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'connectGmail'])
+        ->middleware('throttle:6,1');
+    Route::get('/portal/unified-crm/gmail/callback', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'gmailCallback'])
+        ->middleware('throttle:10,1');
+    Route::post('/portal/unified-crm/gmail/disconnect', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'disconnectGmail'])
+        ->middleware('throttle:6,1');
+
     Route::get('/help-center', [\App\Http\Controllers\HelpCenterController::class, 'index'])->name('help-center');
 
     Route::get('/creative-requests', [\App\Http\Controllers\CreativeRequestController::class, 'index'])->name('creative.index');
@@ -566,7 +582,18 @@ Route::middleware(['auth'])->group(function () {
     Route::post('/creative-requests/{creative}/restore', [\App\Http\Controllers\CreativeRequestController::class, 'restore'])->whereNumber('creative')->withTrashed();
     Route::get('/creative-requests/{creative}/attachments/{index}', [\App\Http\Controllers\CreativeRequestController::class, 'attachment'])->whereNumber(['creative', 'index']);
 
+    Route::get('/clients/{lead}/payment-refunds', [\App\Http\Controllers\CaseRefundController::class, 'index'])->whereNumber('lead');
+    Route::post('/clients/{lead}/payment-refunds', [\App\Http\Controllers\CaseRefundController::class, 'store'])->whereNumber('lead');
+    Route::get('/admin/refund-requests', [\App\Http\Controllers\CaseRefundVerificationController::class, 'index'])->name('refund-requests.index');
+    Route::post('/admin/refund-requests/{refund}/approve', [\App\Http\Controllers\CaseRefundVerificationController::class, 'approve'])->whereNumber('refund');
+    Route::post('/admin/refund-requests/{refund}/decline', [\App\Http\Controllers\CaseRefundVerificationController::class, 'decline'])->whereNumber('refund');
+    Route::post('/clients/{lead}/payment-refunds/{refund}/complete', [\App\Http\Controllers\CaseRefundController::class, 'complete'])->whereNumber(['lead', 'refund']);
+    Route::get('/clients/{lead}/payment-refunds/{refund}/proof', [\App\Http\Controllers\CaseRefundController::class, 'proof'])->whereNumber(['lead', 'refund']);
     Route::get('/clients/{lead}/payment-proofs/{document}/review-options', [\App\Http\Controllers\PaymentProofController::class, 'options'])->whereNumber(['lead', 'document']);
+    Route::patch('/clients/{lead}/payment-proofs/{document}/payment-link', [\App\Http\Controllers\PaymentProofController::class, 'relink'])
+        ->whereNumber(['lead', 'document']);
+    Route::delete('/clients/{lead}/payment-proofs/{document}', [\App\Http\Controllers\PaymentProofController::class, 'destroy'])
+        ->whereNumber(['lead', 'document'])->name('clients.payment-proofs.destroy');
 
     // Shared client handoff: role and record access are enforced by the controller.
     Route::get('/clients/{lead}/pathways', [\App\Http\Controllers\ClientPathwayController::class, 'index'])->whereNumber('lead');
@@ -644,6 +671,10 @@ Route::middleware(['auth'])->group(function () {
     Route::middleware('portal:super_admin')->group(function () {
         Route::get('/admin/marketing-connectors', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'index']);
         Route::post('/admin/marketing-connectors', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'update']);
+        Route::post('/admin/marketing-connectors/unified-crm', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'saveUnifiedCrm']);
+        Route::post('/admin/marketing-connectors/unified-crm/import', \App\Http\Controllers\Admin\CrmEmailSetupController::class)
+            ->middleware('throttle:8,1');
+        Route::post('/admin/marketing-connectors/unified-crm/verify', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'verifyUnifiedCrm'])->middleware('throttle:8,1');
         Route::post('/admin/marketing-connectors/test', [\App\Http\Controllers\Admin\GhlConnectorController::class, 'test'])->middleware('throttle:5,1');
         Route::get('/admin/ai-connectors', [\App\Http\Controllers\Admin\ClaudeConnectorController::class, 'index']);
         Route::post('/admin/ai-connectors', [\App\Http\Controllers\Admin\ClaudeConnectorController::class, 'update']);
@@ -676,26 +707,42 @@ Route::middleware(['auth'])->group(function () {
             ->name('admin.module-management.portals');
     });
 
-    // Only Admin and Super Admin manage partners, irrespective of staff portal grants.
-    Route::middleware(['portal:admin', 'can:administer-accounts', 'module:agents'])->group(function () {
+    // Explicit affiliate grants open this workspace without granting the Admin area.
+    Route::middleware(['can:manage-affiliates', 'module:agents'])->group(function () {
         Route::get('/admin/agents', [\App\Http\Controllers\Admin\AgentModuleController::class, 'index'])
             ->name('admin.agents.index');
         Route::get('/admin/agents/agreements', [\App\Http\Controllers\Admin\AgentModuleController::class, 'agreements'])
             ->name('admin.agents.agreements');
-        Route::controller(\App\Http\Controllers\Admin\AffiliateApplicationController::class)->prefix('/admin/agents/applications')->name('admin.agents.applications.')->group(function () {
+        Route::controller(\App\Http\Controllers\Admin\AffiliateApplicationController::class)->middleware('can:administer-accounts')->prefix('/admin/agents/applications')->name('admin.agents.applications.')->group(function () {
             Route::get('/', 'index')->name('index');
+            Route::get('/register', 'create')->name('register');
+            Route::post('/register', 'store')->name('store');
             Route::get('/{application}', 'show')->name('show');
+            Route::post('/{application}/send-verification', 'sendVerification')->middleware('throttle:10,1')->name('send-verification');
             Route::post('/{application}/approve', 'approve')->name('approve');
             Route::post('/{application}/decline', 'decline')->name('decline');
+            Route::post('/{application}/archive', 'archive')->name('archive');
+            Route::delete('/{application}', 'destroy')->name('destroy');
+            Route::post('/{application}/representative', 'representative')->name('representative');
         });
+        Route::controller(\App\Http\Controllers\Admin\AffiliateCompanyController::class)
+            ->middleware('can:administer-accounts')->prefix('/admin/agents/applications/{application}/company')->name('admin.agents.company.')->group(function () {
+                Route::patch('/', 'update')->name('update');
+                Route::post('/representatives', 'storeRepresentative')->name('representatives.store');
+                Route::patch('/representatives/{representative}', 'updateRepresentative')->whereNumber('representative')->name('representatives.update');
+                Route::post('/representatives/{representative}/invite', 'inviteRepresentative')->whereNumber('representative')->middleware('throttle:10,1')->name('representatives.invite');
+                Route::delete('/representatives/{representative}', 'removeRepresentative')->whereNumber('representative')->name('representatives.remove');
+            });
         Route::post('/admin/agents/{agent}/lifecycle', [\App\Http\Controllers\Admin\AgentModuleController::class, 'lifecycle'])
-            ->withTrashed()->name('admin.agents.lifecycle');
+            ->middleware('can:administer-accounts')->withTrashed()->name('admin.agents.lifecycle');
         Route::post('/admin/agents/{agent}/agreement/send', [\App\Http\Controllers\Admin\AgentModuleController::class, 'sendAgreement'])
             ->name('admin.agents.agreement.send');
         Route::get('/admin/agents/{agent}', [\App\Http\Controllers\Admin\AgentModuleController::class, 'show'])
             ->withTrashed()->name('admin.agents.show');
         Route::match(['get', 'post'], '/admin/agents/{agent}/agreement/preview', [\App\Http\Controllers\Admin\AgentModuleController::class, 'previewAgreement'])
             ->name('admin.agents.agreement.preview');
+        Route::post('/admin/agents/{agent}/agreement/download-preview', [\App\Http\Controllers\Admin\AgentModuleController::class, 'downloadAgreementPreview'])
+            ->name('admin.agents.agreement.download-preview');
         Route::post('/admin/agents/{agent}/agreement/generate', [\App\Http\Controllers\Admin\AgentModuleController::class, 'generateAgreement'])
             ->name('admin.agents.agreement.generate');
         Route::post('/admin/agents/{agent}/agreement/sign', [\App\Http\Controllers\Admin\AgentModuleController::class, 'signAgreement'])
@@ -754,12 +801,100 @@ Route::middleware(['auth'])->group(function () {
 
     // Admin area — admin role only; department-portal staff are kept out by 'portal:admin'.
     Route::middleware('portal:admin')->group(function () {
-        Route::redirect('/admin', '/admin/dashboard');
-        Route::get('/admin/dashboard', function () {
-            return inertia('admin/Dashboard', [
-                'ticketSummary' => \App\Models\SystemTicket::dashboardSummary(),
+        Route::get('/portal/marketing/dashboard', \App\Http\Controllers\Portal\MarketingDashboardController::class)
+            ->middleware(['module:marketing_portal', \App\Http\Middleware\EnsureSocialTeamAccess::class])
+            ->name('portal.marketing.dashboard');
+        Route::get('/portal/unified-crm/{workspace?}/{screen?}/{record?}/{tab?}', function (\Illuminate\Http\Request $request) {
+            abort_unless(\App\Support\UnifiedCrmAccess::enabled(), 404);
+            abort_unless(\App\Support\CaseRecordAccess::canManage($request), 403);
+
+            if ($request->header('X-Inertia')) {
+                return \Inertia\Inertia::location($request->getRequestUri());
+            }
+
+            return view('unified-crm', [
+                'adminHome' => $request->user()->isSuperAdmin() ? route('admin.super-dashboard') : url('/admin/dashboard'),
             ]);
-        });
+        })->where([
+            'workspace' => 'triage|intake|education|immigration|english|accommodation',
+            'screen' => 'inbox|contacts|view|follow-ups|account',
+            'record' => '[a-zA-Z0-9_-]+',
+            'tab' => '[a-z-]+',
+        ])->name('portal.unified-crm');
+        Route::post('/portal/unified-crm/email-account/link', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'linkHighLevelAccount'])
+            ->middleware('throttle:6,1');
+        Route::get('/portal/unified-crm/email-account/connection', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'checkEmailConnection'])
+            ->middleware('throttle:10,1');
+        Route::post('/portal/unified-crm/email-account', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'saveEmailAccount']);
+        Route::post('/portal/unified-crm/contact-layout', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'saveContactLayout']);
+        Route::post('/portal/unified-crm/leads/{lead}/program-notes/{program}', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'saveProgramNote'])->whereNumber('program');
+        Route::post('/portal/unified-crm/contact-summaries', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'summaries']);
+        Route::get('/portal/unified-crm/contacts/{lead}/avatar/{document}', [LeadDocumentController::class, 'crmAvatar'])
+            ->whereNumber(['lead', 'document'])->name('portal.unified-crm.avatar');
+        Route::get('/portal/unified-crm/data', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'show']);
+        Route::get('/portal/unified-crm/tasks/today', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'todayTasks']);
+        Route::post('/portal/unified-crm/tasks/{task}/complete', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'completeTodayTask'])->whereNumber('task');
+        Route::post('/portal/unified-crm/data', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'save']);
+        Route::post('/portal/unified-crm/unassigned-leads', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'addUnassignedLead'])
+            ->middleware('throttle:15,1');
+        Route::get('/portal/unified-crm/education-programs', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'educationPrograms'])
+            ->middleware('throttle:60,1');
+        Route::post('/portal/unified-crm/contacts/{lead}/education-pathway', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'updateEducationPathway'])
+            ->whereNumber('lead')->middleware('throttle:20,1');
+        Route::post('/portal/unified-crm/contacts/{lead}/payments/{record}', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'recordPayment'])
+            ->whereNumber('lead')->where('record', 'finance-[0-9]+')->middleware('throttle:20,1');
+        Route::get('/portal/unified-crm/contacts/{lead}/payments', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'payments'])
+            ->whereNumber('lead');
+        Route::get('/portal/unified-crm/contacts/{lead}/payments/{record}/preview', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'invoicePreview'])
+            ->whereNumber('lead')->where('record', '(finance|document)-[0-9]+')->middleware('throttle:60,1')->name('unified-crm.invoice-preview');
+        Route::get('/portal/unified-crm/contacts/{lead}/proposals/{record}/preview', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'proposalPreview'])
+            ->whereNumber('lead')->where('record', 'current|review|approval-[0-9]+|proposal-[0-9]+|agreement-[0-9]+|signed-document-[0-9]+|signed-agreement-[0-9]+')
+            ->middleware('throttle:60,1')->name('unified-crm.proposal-preview');
+        Route::post('/portal/unified-crm/contacts/{lead}/proposals/services', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'agreementServices'])
+            ->whereNumber('lead')->middleware('throttle:30,1');
+        Route::post('/portal/unified-crm/contacts/{lead}/proposals/{kind}/review', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'reviewSubmission'])
+            ->whereNumber('lead')->whereIn('kind', ['proposal', 'agreement'])->middleware('throttle:20,1');
+        Route::post('/portal/unified-crm/contacts/{lead}/proposals', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'submitForVerification'])
+            ->whereNumber('lead')->middleware('throttle:15,1');
+        Route::get('/portal/unified-crm/contacts/{lead}/proposals', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'proposals'])
+            ->whereNumber('lead');
+        Route::get('/portal/unified-crm/contacts/{lead}/files', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'contactFiles'])
+            ->whereNumber('lead');
+        Route::post('/portal/unified-crm/contacts/{lead}/files', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'uploadContactFiles'])
+            ->whereNumber('lead')->middleware('throttle:20,1');
+        Route::post('/portal/unified-crm/contacts/{lead}/documents', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'reviewDocument'])
+            ->whereNumber('lead')->middleware('throttle:60,1');
+        Route::post('/portal/unified-crm/contacts/{lead}/files/{document}', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'manageContactFile'])
+            ->whereNumber(['lead', 'document'])->middleware('throttle:30,1');
+        Route::get('/portal/unified-crm/contacts/{lead}/personal-information', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'personal'])
+            ->whereNumber('lead');
+        Route::post('/portal/unified-crm/contacts/{lead}/personal-information', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'updatePersonal'])
+            ->whereNumber('lead');
+        Route::get('/portal/unified-crm/contacts/{lead}/assessment', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'assessment'])
+            ->whereNumber('lead');
+        Route::post('/portal/unified-crm/contacts/{lead}/assessment', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'updateAssessment'])
+            ->whereNumber('lead');
+        Route::get('/portal/unified-crm/contacts/{lead}/employment-finances', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'employmentFinances'])
+            ->whereNumber('lead');
+        Route::post('/portal/unified-crm/contacts/{lead}/employment-finances', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'updateEmploymentFinances'])
+            ->whereNumber('lead');
+        Route::get('/portal/unified-crm/contacts/{lead}/education-details', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'educationDetails'])
+            ->whereNumber('lead');
+        Route::post('/portal/unified-crm/contacts/{lead}/education-details', [\App\Http\Controllers\UnifiedCrmContactProfileController::class, 'updateEducationDetails'])
+            ->whereNumber('lead');
+        Route::get('/portal/unified-crm/contacts/{lead}/emails', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'emailHistory'])->whereNumber('lead');
+        Route::post('/portal/unified-crm/contacts/{lead}/emails', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'sendEmail'])
+            ->whereNumber('lead')->middleware('throttle:10,1');
+        Route::get('/portal/unified-crm/reply-access', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'replyAccess'])
+            ->middleware('throttle:20,1');
+        Route::post('/portal/unified-crm/messages/{key}/reply', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'reply'])
+            ->where('key', '[a-f0-9]{64}')->middleware('throttle:20,1');
+        Route::get('/portal/unified-crm/messages/{key}', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'messages'])
+            ->where('key', '[a-f0-9]{64}');
+
+
+        Route::redirect('/admin', '/admin/dashboard');
+        Route::get('/admin/dashboard', \App\Http\Controllers\Admin\DashboardController::class);
         Route::get('/admin/team-cards', fn () => inertia('admin/TeamCards'))->name('admin.team-cards');
         Route::get('/admin/leads', [LeadController::class, 'index'])->name('admin.leads');
         Route::get('/admin/leads/proposals-agreements', [SalesController::class, 'proposalsAgreementsPage'])->name('admin.leads.proposals-agreements');
@@ -803,6 +938,8 @@ Route::middleware(['auth'])->group(function () {
             Route::delete('/admin/users/{id}', [UserController::class, 'destroy']);
             Route::post('/admin/users/{id}/restore', [UserController::class, 'restore']);
             Route::post('/admin/users/{id}/toggle-active', [UserController::class, 'toggleActive']);
+            Route::post('/admin/users/{id}/highlevel-delete', [UserController::class, 'deleteHighLevelStaff'])->middleware('throttle:5,1');
+            Route::post('/admin/users/{id}/highlevel-sync', [UserController::class, 'retryHighLevel'])->middleware('throttle:10,1');
         });
 
         Route::get('/admin/activity-logs', [ActivityLogController::class, 'index'])->name('admin.activity-logs');
@@ -880,7 +1017,7 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/admin/tasks/workspace', [App\Http\Controllers\AdminWorkspaceController::class, 'show']);
         Route::post('/admin/tasks/workspace', [App\Http\Controllers\AdminWorkspaceController::class, 'save']);
         Route::post('/admin/tasks/layout', [App\Http\Controllers\AdminWorkspaceController::class, 'layout']);
-        Route::match(['get','post'],'/admin/tasks/workspace/{task}/files', [App\Http\Controllers\AdminWorkspaceController::class, 'files'])->whereNumber('task');
+        Route::match(['get', 'post'], '/admin/tasks/workspace/{task}/files', [App\Http\Controllers\AdminWorkspaceController::class, 'files'])->whereNumber('task');
         Route::get('/admin/my-task-calendar', [App\Http\Controllers\Admin\PersonalCalendarController::class, 'index'])->name('admin.personal-calendar.index');
         Route::post('/admin/my-task-calendar', [App\Http\Controllers\Admin\PersonalCalendarController::class, 'store'])->name('admin.personal-calendar.store');
         Route::patch('/admin/my-task-calendar/{id}', [App\Http\Controllers\Admin\PersonalCalendarController::class, 'update'])->whereNumber('id')->name('admin.personal-calendar.update');
@@ -962,6 +1099,8 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/{agent}/approve', [$affiliateInvitations, 'approve'])->name('approve');
             Route::post('/{agent}/grant-early-access', [$affiliateInvitations, 'grantEarlyAccess'])->name('grant-early-access');
             Route::post('/{agent}/resend', [$affiliateInvitations, 'resend'])->middleware('throttle:10,1')->name('resend');
+            Route::post('/{agent}/credentials/{representative?}', [$affiliateInvitations, 'generateCredentials'])
+                ->whereNumber('representative')->middleware('throttle:10,1')->name('credentials');
         });
 
     // Lead Portal invitations — admin approval / rejection / revocation.
@@ -984,14 +1123,18 @@ Route::middleware(['auth'])->group(function () {
             ->middleware('can:administer-accounts')->whereNumber('id')->name('admin.portal-invitation.family-review');
         Route::post('/admin/leads/{id}/portal-invitation/family-cases', [LeadPortalInvitationController::class, 'grantFamilyCases'])
             ->middleware('can:administer-accounts')->whereNumber('id')->name('admin.portal-invitation.family-cases');
+        Route::get('/admin/leads/{id}/portal-invitation/login-details', [LeadPortalInvitationController::class, 'loginDetails'])
+            ->middleware('can:administer-accounts')->whereNumber('id')->name('admin.portal-invitation.login-details');
         Route::post('/admin/leads/{id}/portal-invitation/reset-password', [LeadPortalInvitationController::class, 'resetPassword'])
-            ->name('admin.portal-invitation.reset-password');
+            ->middleware(['can:administer-accounts', 'throttle:10,1'])->whereNumber('id')->name('admin.portal-invitation.reset-password');
     });
 
     $employerPortal = \App\Http\Controllers\Immigration\EmployerPortalController::class;
     Route::middleware('module:employer_portal_invitation')->group(function () use ($employerPortal) {
         Route::get('/admin/portal-invitations/employers', [$employerPortal, 'invitations'])->name('admin.employer-portal-invitations');
         Route::post('/admin/portal-invitations/employers/{employer}/generate', [$employerPortal, 'generate'])->whereNumber('employer');
+        Route::post('/admin/portal-invitations/employers/{employer}/reset-password', [$employerPortal, 'resetInvitationPassword'])
+            ->middleware(['can:administer-accounts', 'throttle:10,1'])->whereNumber('employer');
     });
     Route::get('/portal/employer/dashboard', [$employerPortal, 'dashboard'])->name('employer-portal.dashboard');
     Route::get('/portal/employer/track/{employer}', [$employerPortal, 'track'])->whereNumber('employer')->name('employer-portal.track');
@@ -1254,6 +1397,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/admin/leads/{id}/engagement/generate', [LeadDocumentController::class, 'generateEngagement'])
             ->name('admin.leads.engagement.generate');
         Route::post('/admin/leads/{id}/engagement/prepare', [\App\Http\Controllers\EngagementWorkflowController::class, 'prepare']);
+        Route::get('/admin/leads/{id}/engagement/invoices/{invoice}/revision', [\App\Http\Controllers\EngagementWorkflowController::class, 'invoiceRevision'])->whereNumber('invoice');
+        Route::post('/admin/leads/{id}/engagement/invoices/{invoice}/revision', [\App\Http\Controllers\EngagementWorkflowController::class, 'prepareInvoiceRevision'])->whereNumber('invoice');
         Route::get('/admin/leads/{id}/engagement/defaults', [\App\Http\Controllers\EngagementWorkflowController::class, 'defaults']);
         Route::post('/admin/leads/{id}/engagement/save', [\App\Http\Controllers\EngagementWorkflowController::class, 'save']);
         Route::post('/admin/leads/{id}/engagement/review', [\App\Http\Controllers\EngagementWorkflowController::class, 'review']);
@@ -1290,6 +1435,8 @@ Route::middleware(['auth'])->group(function () {
             ->whereUuid('key')->name('admin.leads.invoice.draft.send');
         Route::delete('/admin/leads/{id}/invoice/documents', [LeadDocumentController::class, 'destroyInvoices'])
             ->name('admin.leads.invoice.destroy');
+        Route::delete('/admin/leads/{id}/invoice/documents/{invoice}', [LeadDocumentController::class, 'removeInvoice'])
+            ->whereNumber('invoice')->name('admin.leads.invoice.remove');
         // Live HTML preview of the same Blade template — feeds the iframe
         // on the Proposal & Agreements "New" modal. Cheap: renders the
         // view without going through dompdf.
@@ -1553,6 +1700,12 @@ Route::middleware(['auth'])->group(function () {
             Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications');
 
             // Portal-scoped lead detail URL (sales user lands at /portal/sales/leads/{id})
+            Route::get('/leads/{lead}/crm-email', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'salesEmail'])
+                ->whereNumber('lead')->name('crm-email.show');
+            Route::get('/leads/{lead}/crm-email/history', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'emailHistory'])
+                ->whereNumber('lead')->middleware('throttle:20,1,sales-crm-email-read')->name('crm-email.history');
+            Route::post('/leads/{lead}/crm-email/history', [\App\Http\Controllers\UnifiedCrmPreviewController::class, 'sendEmail'])
+                ->whereNumber('lead')->middleware('throttle:10,1,sales-crm-email-send')->name('crm-email.send');
             Route::get('/leads/{id}', [LeadController::class, 'show'])->name('leads.show');
         });
 
@@ -1862,6 +2015,7 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/cost-breakdowns', [\App\Http\Controllers\EducationCostBreakdownController::class, 'generate']);
 
             Route::get('/dashboard', [EducationController::class, 'dashboard'])->name('dashboard');
+            Route::get('/visa-application-process', fn () => inertia('portal/education/VisaApplicationProcess'))->name('visa-application-process');
             Route::get('/leads', [EducationController::class, 'leads'])->name('leads');
             Route::get('/leads/proposals-agreements', [SalesController::class, 'proposalsAgreementsPage'])->name('leads.proposals-agreements');
             // Events tab — registrants for one event (JSON drawer), same as sales.
@@ -2278,6 +2432,8 @@ Route::middleware(['auth'])->group(function () {
                 ->name('cases.documents.recent-visa-category');
             Route::post('/cases/{lead}/documents/{document}/recent-visa', [\App\Http\Controllers\Immigration\CaseProfileController::class, 'moveDocumentToRecentVisa'])
                 ->whereNumber('document')->name('cases.documents.recent-visa');
+            Route::patch('/cases/{lead}/documents/{document}/checklist', [\App\Http\Controllers\Immigration\CaseProfileController::class, 'assignDocumentToChecklist'])
+                ->whereNumber('document')->name('cases.documents.assign-checklist');
             // Edit the applicant's personal details from the Case Profile "Personal" tab.
             Route::post('/cases/{lead}/personal', [\App\Http\Controllers\Immigration\CaseProfileController::class, 'updatePersonal'])
                 ->name('cases.personal');
@@ -2285,6 +2441,9 @@ Route::middleware(['auth'])->group(function () {
                 ->name('cases.decision-dates');
             Route::post('/cases/{lead}/assessment-invitation', [\App\Http\Controllers\Immigration\CaseAssessmentInvitationController::class, 'store'])
                 ->name('cases.assessment-invitation');
+            Route::post('/cases/{lead}/vif/request', [\App\Http\Controllers\Immigration\CaseVifController::class, 'requestForm'])->name('cases.vif.request');
+            Route::post('/cases/{lead}/vif/review', [\App\Http\Controllers\Immigration\CaseVifController::class, 'review'])->name('cases.vif.review');
+            Route::post('/cases/{lead}/vif/link', [\App\Http\Controllers\Immigration\CaseVifController::class, 'link'])->name('cases.vif.link');
             // On-demand AI note (OpenRouter) on what's missing from the assessment.
             Route::get('/cases/{lead}/assessment-ai-note', [\App\Http\Controllers\Immigration\CaseProfileController::class, 'assessmentAiNote'])
                 ->name('cases.assessment-ai-note');
@@ -2496,6 +2655,9 @@ Route::middleware(['auth'])->group(function () {
         Route::middleware('portal:accommodation')->prefix('accommodation')->name('portal.accommodation.')->group(function () {
             Route::get('/dashboard', [AccommodationController::class, 'dashboard'])->name('dashboard');
             Route::get('/tasks', [AccommodationController::class, 'tasks'])->name('tasks');
+            Route::get('/leads', [\App\Http\Controllers\AccommodationHomeEnquiryController::class, 'index'])->name('leads.index');
+            Route::get('/leads/home-enquiries/{enquiry}', [\App\Http\Controllers\AccommodationHomeEnquiryController::class, 'show'])
+                ->whereNumber('enquiry')->name('leads.home-enquiry');
             Route::get('/leads/{id}', [LeadController::class, 'show'])->name('leads.show');
 
             // Property viewing bookings from the public /accommodation page —
@@ -2553,7 +2715,12 @@ Route::middleware(['auth'])->group(function () {
             // `applications.*` to match the model/controller; the canonical URL
             // is /onboarding, with /applications kept as a backwards-compat alias.
             Route::get('/onboarding', [EoiSubmissionController::class, 'index'])->name('onboarding');
+            $intakeReview = \App\Http\Controllers\Portal\Accommodation\IntakeReviewController::class;
+            Route::get('/duplicate-review', [$intakeReview, 'duplicates'])->name('duplicate-review');
+            Route::post('/duplicate-review', [$intakeReview, 'reviewDuplicate'])->name('duplicate-review.store');
             Route::get('/renewals', [\App\Http\Controllers\Portal\Accommodation\MoveOutController::class, 'index'])->name('renewals');
+            Route::get('/renewals/requests', [$intakeReview, 'renewals'])->name('renewals.requests');
+            Route::post('/renewals/requests/{inquiry}/review', [$intakeReview, 'reviewRenewal'])->whereNumber('inquiry')->name('renewals.requests.review');
             Route::put('/tenants/{tenant}/pathway', [\App\Http\Controllers\Portal\Accommodation\MoveOutController::class, 'setPathway'])->name('tenants.pathway');
             Route::prefix('move-out')->name('move-out.')->controller(\App\Http\Controllers\Portal\Accommodation\MoveOutController::class)->group(function () {
                 Route::get('/', 'index')->name('index');

@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Mail\TemplatedMessage;
+use App\Models\EmailBranding;
 use App\Models\MessageTemplate;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -84,6 +86,51 @@ class MessageTemplateBrandingTest extends TestCase
         $template = MessageTemplate::where('key', 'plain_template')->first();
         $this->assertNull($template->banner_image);
         $this->assertNull($template->footer_image);
+    }
+
+    public function test_no_branding_can_be_saved_and_is_applied_to_a_test_email(): void
+    {
+        Mail::fake();
+        $this->actingAs($this->admin());
+        $this->post('/admin/message-templates', [
+            'key' => 'no_branding_test',
+            'name' => 'Plain template',
+            'department' => 'education',
+            'channels' => ['email'],
+            'email_subject' => 'Welcome',
+            'email_body' => 'Plain body retained.',
+            'branding' => EmailBranding::NONE,
+            'is_active' => true,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+
+        $template = MessageTemplate::where('key', 'no_branding_test')->sole();
+        $this->get("/admin/message-templates/{$template->id}")
+            ->assertOk()->assertInertia(fn ($page) => $page
+                ->where('template.branding', EmailBranding::NONE)
+                ->where('brandingOptions', fn ($options) => collect($options)->contains([
+                    'value' => EmailBranding::NONE, 'label' => 'No branding', 'banner_url' => null, 'footer_url' => null,
+                ])));
+        $this->post("/admin/message-templates/{$template->id}/test", ['email' => 'branding-test@example.com'])
+            ->assertRedirect()->assertSessionHas('success');
+        Mail::assertQueued(TemplatedMessage::class, function (TemplatedMessage $mail) {
+            $this->assertSame(EmailBranding::NONE, $mail->branding);
+            $html = $mail->render();
+            $this->assertStringContainsString('Plain body retained.', $html);
+            $this->assertStringNotContainsString('alt="EP" width="600"', $html);
+            $this->assertStringNotContainsString('Book your free consultation with EP', $html);
+
+            return $mail->hasTo('branding-test@example.com');
+        });
+    }
+
+    public function test_no_branding_keeps_an_explicit_banner_upload(): void
+    {
+        Storage::fake('public');
+        $path = UploadedFile::fake()->image('custom.png')->store('templates/banners', 'public');
+        $html = (new TemplatedMessage('Subject', 'Body', [], bannerImage: $path, branding: EmailBranding::NONE))->render();
+
+        $this->assertStringContainsString(Storage::disk('public')->url($path), $html);
+        $this->assertStringNotContainsString('Book your free consultation with EP', $html);
     }
 
     public function test_remove_flag_clears_saved_banner(): void

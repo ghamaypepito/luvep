@@ -4,6 +4,7 @@ namespace App\Services\Immigration;
 
 use App\Http\Controllers\Concerns\SyncsIntakeToCase;
 use App\Models\Assessment;
+use App\Models\CaseVifLink;
 use App\Models\Lead;
 use App\Models\PreScreening;
 use Illuminate\Database\Eloquent\Model;
@@ -18,6 +19,7 @@ class AssessmentCaseLink
     private $pre;
     private $byAssessment;
     private $byIdentity;
+    private $vifLinks;
 
     public function __construct()
     {
@@ -29,10 +31,25 @@ class AssessmentCaseLink
         $this->pre = PreScreening::with(['lead' => fn ($q) => $q->withTrashed()])
             ->where(fn ($q) => $q->whereNotNull('lead_id')->orWhereNotNull('converted_lead_id'))
             ->get()->keyBy(fn ($p) => $p->subject_type.':'.$p->subject_id);
+        $this->vifLinks = CaseVifLink::all()->keyBy(fn ($link) => $link->source_type.':'.$link->source_id);
     }
 
     public function resolve(Model $intake, ?Assessment $assessment): array
     {
+        $type = $intake instanceof Lead ? 'free' : \App\Support\AssessmentFormSchema::typeForClass($intake::class);
+        $explicit = $this->vifLinks->get($type.':'.$intake->id);
+        if ($explicit) {
+            $case = $this->cases->get($explicit->lead_id);
+            $active = $case && ! $case->trashed() && ($explicit->dependent_id !== null || ! self::hasApplicantConflict($intake, $case));
+
+            return [
+                'case_id' => $active ? $case->id : null,
+                'case_url' => $active ? "/portal/immigration/cases/{$case->id}/profile?tab=documents" : null,
+                'conversion_blocked' => ! $active,
+                'conversion_issue' => $active ? null : 'The VIF case link needs staff review.',
+                'explicit_vif_link' => true,
+            ];
+        }
         $pre = $this->pre->get($intake->getMorphClass().':'.$intake->getKey());
         $matches = $assessment ? $this->byAssessment->get($assessment->id, collect()) : collect();
         if ($matches->isEmpty() && $pre?->converted_lead_id && $this->cases->has($pre->converted_lead_id)) {
@@ -73,25 +90,30 @@ class AssessmentCaseLink
 
     public static function hasApplicantConflict(Model $intake, Lead $lead): bool
     {
+        return self::applicantConflictField($intake, $lead) !== null;
+    }
+
+    public static function applicantConflictField(Model $intake, Lead $lead): ?string
+    {
         if ($intake->dob && $lead->dob && ! $intake->dob->isSameDay($lead->dob)) {
-            return true;
+            return 'date of birth';
         }
 
         $normalize = static fn ($name) => Str::lower(Str::squish((string) $name));
         $names = [
-            [$normalize($intake->first_name), $normalize($lead->first_name)],
-            [$normalize($intake->last_name ?? $intake->family_name), $normalize($lead->last_name)],
+            'first name' => [$normalize($intake->first_name), $normalize($lead->first_name)],
+            'last name' => [$normalize($intake->last_name ?? $intake->family_name), $normalize($lead->last_name)],
         ];
-        foreach ($names as [$submitted, $stored]) {
+        foreach ($names as $field => [$submitted, $stored]) {
             if ($submitted !== '' && $stored !== '' && $submitted !== $stored) {
                 // Matching passport numbers and birth dates can support a recorded name change.
                 $passport = Str::upper(trim((string) $intake->passport_number));
 
-                return ! ($intake->dob && $lead->dob && $passport !== ''
-                    && $passport === Str::upper(trim((string) $lead->passport_number)));
+                return $intake->dob && $lead->dob && $passport !== ''
+                    && $passport === Str::upper(trim((string) $lead->passport_number)) ? null : $field;
             }
         }
 
-        return false;
+        return null;
     }
 }

@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build",
+    "build:unified-crm": "node scripts/build-unified-crm.mjs",
+    "build": "vite build && npm run build:unified-crm",
     "dev": "vite"
   },
   "devDependencies": {

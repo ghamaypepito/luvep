@@ -1,15 +1,19 @@
+import UnifiedCrmIntro from './UnifiedCrmIntro';
 import { UserViewButton } from '../admin/UserViewControls';
 import ProfileMenu from '../hr/ProfileMenu';
 import PreviewBanner from '../hr/PreviewBanner';
 import '../../../css/hr.css';
+import '../../../css/admin-dashboard.css';
+import '../../../css/immigration-portal.css';
 import { Link, usePage, router } from "@inertiajs/react";
 import { useState, useEffect } from "react";
-import { Menu, X, Settings, LogOut, ChevronDown, Eye, ArrowLeft, Sparkles, LayoutGrid, GraduationCap, Languages, Globe, Building2, Building, Wallet, UserRound, Users, KeyRound, FolderOpen, BookOpen } from "lucide-react";
+import { PanelLeft, ChevronRight, Menu, X, Mail, Settings, LogOut, ChevronDown, Eye, ArrowLeft, Sparkles, LayoutGrid, GraduationCap, Languages, Globe, Building2, Building, Wallet, UserRound, UserCheck, Users, KeyRound, FolderOpen, BookOpen } from "lucide-react";
 
 // Admin-area restricted modules that, when granted via Module Management, should
 // surface as a sidebar link for a NON-admin staffer (admins already see them in
 // the admin sidebar). Keyed by the module key from config/modules.php.
 const MODULE_NAV = {
+    agents: { name: "Affiliate Partners", href: "/admin/agents", icon: <UserCheck size={20} /> },
     portal_invitation: { name: "Portal Invitations", href: "/admin/portal-invitations", icon: <KeyRound size={20} /> },
 };
 
@@ -58,12 +62,24 @@ export default function DashboardLayout({
     settingsHref = null,
     settingsNav = [],
     footerNav = [],
+    immigration = false,
+    viewSwitch = null,
+    educationView = null,
 }) {
     const { hr } = usePage().props;
     const [sidebarOpen, setSidebarOpen] = useState(false);
-    const { url, props } = usePage();
+    const [showUnifiedCrm, setShowUnifiedCrm] = useState(false);
+    const { url, props, component } = usePage();
     const user = props.auth?.user;
-    const isMediaDrive = url.split(/[?#]/)[0].endsWith('/media-drive') && user?.role !== 'lead';
+    const [folded, setFolded] = useState(false);
+    const path = url.split(/[?#]/)[0].replace(/\/$/, "");
+    const adminWorkspace = path.startsWith("/admin/system-tickets/") || ["/admin/system-tickets", "/admin/super-dashboard", "/admin/dashboard", "/admin/media-drive", "/admin/leads", "/admin/document-queue"].includes(path);
+    const isMediaDrive = path.endsWith('/media-drive') && user?.role !== 'lead';
+    const accommodation = !isMediaDrive && path.startsWith("/portal/accommodation/");
+    const adminTheme = adminWorkspace || accommodation;
+    const workspace = adminTheme || immigration || educationView?.modern;
+    const educationClass = educationView ? (educationView.modern ? "edu-portal" : "edu-classic") : "";
+    const shell = workspace ? `lv-shell ${immigration ? "im-portal" : "lv-admin"} ${folded ? "lv-folded" : ""}` : "";
 
     // Department portals this user can switch between (their role + any granted
     // in Module Management). Empty unless there's more than one.
@@ -78,7 +94,7 @@ export default function DashboardLayout({
     const moduleExtras = isPrivileged
         ? []
         : Object.entries(MODULE_NAV)
-            .filter(([key]) => grantedModules.includes(key))
+            .filter(([key]) => grantedModules.includes(key) && (key !== "agents" || props.auth?.can_manage_affiliates))
             .map(([, item]) => item);
 
     const epAgent = props.auth?.ep_agent;
@@ -107,7 +123,7 @@ export default function DashboardLayout({
         ...nav.slice(0, drivePosition),
         ...(driveRoles.includes(user?.role)?[{name:user.role==='lead'?'Shared folders':'Media Drive',href:driveHref,icon:<FolderOpen size={20}/>}]:[]),
         ...nav.slice(drivePosition),
-        ...(portalPath !== 'accommodation' && grantedModules.includes('accommodation_finance')
+        ...((!isPrivileged || portalPath) && portalPath !== 'accommodation' && grantedModules.includes('accommodation_finance')
             ? [{ name: "Accommodation Finance", href: "/portal/accommodation/rent-utilities", icon: <Wallet size={20} /> }] : []),
         ...(hr?.enabled && (hr?.employee || Object.values(hr?.permissions || {}).some(Boolean)) ? [{name: "HR Portal", href: "/portal/hr/dashboard", icon: <LayoutGrid size={20} />}]: []),
         ...(moduleExtras.length > 0 ? [{ section: true, name: "Tools" }, ...moduleExtras] : []),
@@ -168,8 +184,9 @@ export default function DashboardLayout({
         if (! item.children) return null;
         let best = null;
         for (const c of item.children) {
-            if (! isPathMatch(c.href)) continue;
-            if (! best || c.href.length > best.href.length) best = c;
+            const candidate = c.children ? activeChildFor(c) : c;
+            if (! candidate?.href || ! isPathMatch(candidate.href)) continue;
+            if (! best || candidate.href.length > best.href.length) best = candidate;
         }
         return best;
     };
@@ -181,30 +198,32 @@ export default function DashboardLayout({
     // menus. At rest only the group containing the current page is open.
     // The active group: a nav group whose child matches the URL, or the Portals
     // group whenever the user is anywhere inside one of their portals.
-    const activeGroupName = () => {
-        if (settingsGroup && isAccordionActive(settingsGroup)) return settingsGroup.name;
-        for (const item of navWithPortals) {
-            if (item.children && isAccordionActive(item)) return item.name;
+    const activeGroupPath = (items) => {
+        for (const item of items) {
+            if (item.children && isAccordionActive(item)) {
+                return [item.name, ...activeGroupPath(item.children)];
+            }
         }
-        if (portals.length > 1 && currentPortal) return "Portals";
-        return null;
+        return [];
     };
-
-    const [openAccordions, setOpenAccordions] = useState(() => {
-        const g = activeGroupName();
-        return g ? { [g]: true } : {};
-    });
+    const activeAccordions = () => {
+        const path = activeGroupPath([...(settingsGroup ? [settingsGroup] : []), ...navWithPortals]);
+        if (!path.length && portals.length > 1 && currentPortal) path.push("Portals");
+        return Object.fromEntries(path.map((_, index) => [path.slice(0, index + 1).join(">"), true]));
+    };
+    const [openAccordions, setOpenAccordions] = useState(activeAccordions);
 
     useEffect(() => {
-        // On navigation, open the active group and collapse every other one.
-        const g = activeGroupName();
-        setOpenAccordions(g ? { [g]: true } : {});
+        setOpenAccordions(activeAccordions());
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [url]);
 
-    // Opening a group closes the others (accordion behaviour).
-    const toggleAccordion = (name) =>
-        setOpenAccordions((prev) => (prev[name] ? {} : { [name]: true }));
+    // Keep the opened branch and its ancestors; close sibling branches.
+    const toggleAccordion = (path) => setOpenAccordions(previous => {
+        const key = path.join(">");
+        const opened = previous[key] ? path.slice(0, -1) : path;
+        return Object.fromEntries(opened.map((_, index) => [opened.slice(0, index + 1).join(">"), true]));
+    });
 
     const handleLogout = () => router.post("/logout");
 
@@ -221,24 +240,27 @@ export default function DashboardLayout({
         return "Dashboard";
     };
 
-    const renderNavGroup = (item) => {
-        const open = !!openAccordions[item.name];
+    const renderNavGroup = (item, ancestors = []) => {
+        const path = [...ancestors, item.name];
+        const key = path.join(">");
+        const open = !!openAccordions[key];
         const activeChild = activeChildFor(item);
         const groupActive = activeChild !== null;
         // Aggregate any child (or own) badge counts onto the group
         // header so a collapsed group still signals pending items.
-        const groupBadge = (Number(item.badge) || 0)
-            + item.children.reduce((s, c) => s + (Number(c.badge) || 0), 0);
-        const groupBadgeTone = [item, ...item.children].some((x) => x.badgeTone === "danger")
+        const descendants = (node) => [node, ...(node.children || []).flatMap(descendants)];
+        const groupItems = descendants(item);
+        const groupBadge = groupItems.reduce((sum, child) => sum + (Number(child.badge) || 0), 0);
+        const groupBadgeTone = groupItems.some((x) => x.badgeTone === "danger")
             ? "danger"
-            : [item, ...item.children].some((x) => x.badgeTone === "warning")
+            : groupItems.some((x) => x.badgeTone === "warning")
                 ? "warning"
                 : "default";
         return (
-            <div key={item.name} className="flex flex-col">
+            <div key={key} className="flex flex-col">
                 <button
                     type="button"
-                    onClick={() => toggleAccordion(item.name)}
+                    onClick={() => toggleAccordion(path)}
                     aria-expanded={open}
                     className={`flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-200 group w-full text-left ${
                         groupActive
@@ -265,8 +287,9 @@ export default function DashboardLayout({
                     }`}
                 >
                     <div className="overflow-hidden" inert={!open}>
-                        <div className="pl-4 pt-0.5 pb-0.5 flex flex-col gap-0.5 border-l border-gray-100 ml-6 mt-0.5">
+                        <div className={`pt-0.5 pb-0.5 flex flex-col gap-0.5 border-l border-gray-100 mt-0.5 ${ancestors.length ? "pl-2 ml-2" : "pl-4 ml-6"}`}>
                             {item.children.map((child) => {
+                                if (child.children) return renderNavGroup(child, path);
                                 const childActive = child === activeChild;
                                 return (
                                     <Link
@@ -302,12 +325,12 @@ export default function DashboardLayout({
                         <p className="mt-0.5 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400">{subtitle}</p>
                     )}
                 </div>
-                <button className="lg:hidden" onClick={() => setSidebarOpen(false)}>
+                <button aria-label="Close navigation" className="lg:hidden" onClick={() => setSidebarOpen(false)}>
                     <X className="w-5 h-5 text-gray-600 hover:text-gray-800" />
                 </button>
             </div>
 
-            {props.auth?.ep_agent?.enabled ? <div className="px-3 pt-2 pb-1">
+            {props.auth?.ep_agent?.enabled ? <div className="lv-agent-link px-3 pt-2 pb-1">
                 <Link href="/ep-agent" onClick={event => { event.preventDefault(); setSidebarOpen(false); window.dispatchEvent(new CustomEvent("ep-assistant-open")); }} title="Ep Agent" className="flex items-center gap-3 rounded-xl bg-[#edf2e9] px-3 py-2 text-[#254b3e]">
                     <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#254b3e] text-white"><Sparkles size={16} /></span>
                     <span className="flex min-w-0 flex-col leading-tight"><span className="text-[13px] font-bold">Ep Agent</span><span className="text-[11px] text-[#52665b]">Your private workspace</span></span>
@@ -349,7 +372,8 @@ export default function DashboardLayout({
             )}
 
             </>}
-            <div className="flex-1 overflow-y-auto px-3 py-1.5 flex flex-col gap-0.5 scrollbar-hide">
+            <div className={`flex-1 overflow-y-auto px-3 py-1.5 flex flex-col gap-0.5 scrollbar-hide ${workspace ? 'lv-nav' : ''}`}>
+                {adminWorkspace && <p className="px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-gray-500">Overview</p>}
                 {navWithPortals.map((item) => {
                     if (item.children) return renderNavGroup(item);
 
@@ -373,6 +397,7 @@ export default function DashboardLayout({
                             key={item.name}
                             href={item.href}
                             aria-current={isActive ? "page" : undefined}
+                            onClick={educationView || viewSwitch ? () => setSidebarOpen(false) : undefined}
                             className={`flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-200 group ${
                                 isActive
                                     ? `${accent} text-white shadow-md`
@@ -381,13 +406,22 @@ export default function DashboardLayout({
                         >
                             <div className={`${isActive ? "text-white" : "text-gray-500 group-hover:text-gray-600"}`}>{item.icon}</div>
                             <span className="flex-1">{item.name}</span>
-                            <NavBadge value={item.badge} tone={item.badgeTone} />
+                            <NavBadge value={item.href === '/admin/system-tickets' ? (props.ticketSummary?.open_count ?? item.badge) : item.badge} tone={item.badgeTone} />
                         </Link>
                     );
                 })}
+                {props.unifiedCrmPreview && (
+                    <button type="button" aria-haspopup="dialog" onClick={() => {
+                        setSidebarOpen(false);
+                        setShowUnifiedCrm(true);
+                    }} className="group flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-[13px] font-medium text-gray-600 transition-colors hover:bg-gray-50 hover:text-gray-900">
+                        <LayoutGrid size={20} className="text-gray-500" aria-hidden="true"/>
+                        <span>Unified CRM</span>
+                    </button>
+                )}
             </div>
 
-            <div className="px-3 py-3 mt-auto border-t border-gray-50 flex flex-col gap-0.5">
+            <div className="lv-utilities px-3 py-3 mt-auto border-t border-gray-50 flex flex-col gap-0.5">
                 {footerNav.map((item) => {
                     const active = item.href && (url === item.href || url.startsWith(item.href + "/") || url.startsWith(item.href + "?"));
                     return (
@@ -421,6 +455,9 @@ export default function DashboardLayout({
                     </Link>
                 )}
 
+                {props.staffEmailSettings && <a href="/portal/staff-email" className="flex items-center gap-3 px-3 py-2 text-[13px] font-medium text-gray-600 hover:bg-gray-50 rounded-lg">
+                    <Mail size={18} /> Email settings
+                </a>}
                 <button
                     onClick={handleLogout}
                     className="flex items-center gap-3 px-3 py-2 text-[13px] font-medium text-gray-600 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors w-full text-left group"
@@ -433,7 +470,8 @@ export default function DashboardLayout({
     );
 
     return (
-        <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${isMediaDrive ? "media-drive-workspace" : ""}`}>
+        <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${educationClass} ${shell} ${isMediaDrive && !workspace ? "media-drive-workspace" : ""} ${accommodation ? "accommodation-frame" : ""}`}>
+            {showUnifiedCrm && <UnifiedCrmIntro onClose={() => setShowUnifiedCrm(false)}/>}
             {/* Mobile Sidebar Overlay */}
             {sidebarOpen && (
                 <div
@@ -444,7 +482,8 @@ export default function DashboardLayout({
 
             {/* Mobile Sidebar */}
             <aside
-                className={`fixed inset-y-0 left-0 z-30 w-72 bg-white border-r border-gray-100 flex flex-col transition-transform duration-300 ease-in-out lg:hidden shadow-2xl ${
+                inert={!!(educationView || viewSwitch) && !sidebarOpen}
+                className={`md-workspace-drawer fixed inset-y-0 left-0 z-30 w-72 bg-white border-r border-gray-100 flex flex-col transition-transform duration-300 ease-in-out lg:hidden shadow-2xl ${
                     sidebarOpen ? "translate-x-0" : "-translate-x-full"
                 }`}
             >
@@ -463,13 +502,19 @@ export default function DashboardLayout({
                 {/* Top Navbar */}
                 <header className="md-workspace-topbar flex items-center justify-between px-8 py-3 bg-[#F5F5F7] lg:bg-transparent">
                     <div className="flex items-center gap-4">
-                        <button className="lg:hidden p-2 -ml-2 text-gray-600 hover:bg-gray-200 rounded-xl" onClick={() => setSidebarOpen(true)}>
+                        <button aria-label="Open navigation" aria-expanded={sidebarOpen} className="lg:hidden p-2 -ml-2 text-gray-600 hover:bg-gray-200 rounded-xl" onClick={() => setSidebarOpen(true)}>
                             <Menu className="w-5 h-5" />
                         </button>
-                        {isMediaDrive ? <p className="md-workspace-context hidden lg:block">Workspace <span>/ Media Drive</span></p> : <h1 className="text-2xl font-bold text-gray-900 hidden lg:block tracking-tight">{getPageTitle()}</h1>}
+                        {workspace ? <>
+                            <button type="button" className="lv-toggle" aria-label="Toggle navigation" aria-expanded={!folded} onClick={() => setFolded(value => !value)}><PanelLeft size={19} /></button>
+                            {immigration ? <h1 className="im-title">{getPageTitle()}</h1> : (
+                                <span className="lv-crumb">{subtitle} <ChevronRight size={14} /> <b>{getPageTitle()}</b></span>
+                            )}
+                        </> : isMediaDrive ? <p className="md-workspace-context hidden lg:block">Workspace <span>/ Media Drive</span></p> : <h1 className="text-2xl font-bold text-gray-900 hidden lg:block tracking-tight">{getPageTitle()}</h1>}
+                        {viewSwitch ?? educationView?.toggle}
                     </div>
 
-                    <div className="flex items-center gap-4 lg:gap-5 mt-2">
+                    <div className={workspace ? "lv-tools flex items-center" : "flex items-center gap-4 lg:gap-5 mt-2"}>
                         {portals.length > 1 && (
                             <div className="relative hidden sm:block" title="Switch portal">
                                 <select
@@ -485,18 +530,18 @@ export default function DashboardLayout({
                             </div>
                         )}
 
-                        <UserViewButton />
-                        <GlobalSearchBar />
+                        {adminWorkspace || immigration ? <><GlobalSearchBar /><UserViewButton /></> : <><UserViewButton /><GlobalSearchBar /></>}
 
                         {user?.role !== "lead" && user?.role !== "agent" && <RequestTicketButton />}
 
+                        {(adminTheme || immigration) && (epAgent?.enabled || props.auth?.ai_enabled !== false) && <span className="lv-chat-slot" aria-hidden="true" />}
                         {/* Agents have no notifications surface. */}
                         {user?.role !== "agent" && <NotificationBell />}
 
                         <div className="flex items-center gap-2.5">
                             <div className="text-right hidden sm:block leading-tight">
                                 <p className="text-sm font-semibold text-gray-900">{user?.name || "User"}</p>
-                                {user?.role && <p className="text-[11px] text-gray-500 capitalize">{user.role === 'agent' ? 'Affiliate partner' : user.role}</p>}
+                                {user?.role && <p className="text-[11px] text-gray-500 capitalize">{user.role === 'agent' ? 'Affiliate partner' : immigration ? user.role.replaceAll('_', ' ') : user.role}</p>}
                             </div>
                             {hr?.enabled && (hr?.employee || hr?.permissions?.preview) ? <ProfileMenu /> : (
                             <div
@@ -513,10 +558,10 @@ export default function DashboardLayout({
 
                 <PreviewBanner />
                 {/* Content */}
-                <main className="md-workspace-main flex-1 overflow-y-auto px-4 md:px-8 pb-8 pt-2">
+                <main data-im-page={immigration ? component?.split("/").pop() : undefined} className="md-workspace-main flex-1 overflow-y-auto px-4 md:px-8 pb-8 pt-2">
                     {/* Cross-portal admin banner — shown when an admin user is viewing a department portal. */}
                     {(user?.role === "admin" || user?.role === "super_admin") && url.startsWith("/portal/") && (
-                        <div className="mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-gray-900 text-white text-sm shadow-sm">
+                        <div className="portal-admin-banner lv-access mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-gray-900 text-white text-sm shadow-sm">
                             <div className="flex items-center gap-2">
                                 <Eye size={15} className="text-gray-300" />
                                 <span className="text-gray-300">Viewing as <span className="text-white font-semibold capitalize">{subtitle || "portal"}</span> — admin access</span>
@@ -526,7 +571,7 @@ export default function DashboardLayout({
                             </Link>
                         </div>
                     )}
-                    {!isMediaDrive && <h1 className="text-2xl font-bold text-gray-900 lg:hidden mb-6 tracking-tight">{getPageTitle()}</h1>}
+                    {!adminWorkspace && !immigration && !isMediaDrive && <h1 className="md-workspace-mobile-title text-2xl font-bold text-gray-900 lg:hidden mb-6 tracking-tight">{getPageTitle()}</h1>}
                     <ClockWidget />
                     {children}
                 </main>

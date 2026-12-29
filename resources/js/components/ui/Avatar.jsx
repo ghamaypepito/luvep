@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 
 // Reusable staff / user avatar. Shows the uploaded profile photo when an
 // `src` (User.avatar_url) is provided, otherwise falls back to colored
@@ -35,7 +35,7 @@ const colorFor = (key = '') => {
  * Without this a deleted or mis-pathed file shows the browser's broken-image
  * icon with the alt text spilling out of the circle.
  */
-export function AvatarPhoto({ src, children, className = 'w-full h-full object-cover', title }) {
+export function AvatarPhoto({ src, children, loading, className = 'w-full h-full object-cover', title }) {
     const [failed, setFailed] = useState(false);
     useEffect(() => { setFailed(false); }, [src]);
 
@@ -46,6 +46,7 @@ export function AvatarPhoto({ src, children, className = 'w-full h-full object-c
             src={src}
             alt=""
             title={title}
+            loading={loading}
             onError={() => setFailed(true)}
             className={className}
         />

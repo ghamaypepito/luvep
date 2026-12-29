@@ -53,7 +53,7 @@ class Lead extends Model
     ];
 
     /** Default stage a newly-converted education student starts on. */
-    public const EDUCATION_STAGE_DEFAULT = 'School Enrolment';
+    public const EDUCATION_STAGE_DEFAULT = 'New Lead';
 
     /**
      * Subset of EDUCATION_STAGES that hand the lead off to the Immigration
@@ -136,6 +136,13 @@ class Lead extends Model
     public const ENGLISH_STAGE_ASSIGNEES = ['Paula', 'Frank', 'DIY', 'Emma'];
 
     public const IMMIGRATION_STAGE_ASSIGNEES = ['Hendry', 'Tarun', 'Dev'];
+
+    public function scopeConvertedClients($query)
+    {
+        return $query->where(fn ($lead) => $lead->where('is_student', true)
+            ->orWhere('is_immigration_case', true)
+            ->orWhere('is_accommodation_client', true));
+    }
 
     /**
      * Query scope — leads currently in the Immigration team's queue.
@@ -253,7 +260,7 @@ class Lead extends Model
         return $status === 'approved' || $status === null;
     }
 
-    public function pushStageHistory(string $department, ?string $stage, ?string $assignee = null, bool $pathwayIntake = false): void
+    public function pushStageHistory(string $department, ?string $stage, ?string $assignee = null, bool $pathwayIntake = false, bool $selectedAtIntake = false): void
     {
         $history = $this->stage_history ?? [];
         $user = auth()->user();
@@ -265,7 +272,7 @@ class Lead extends Model
             'at' => now()->toIso8601String(),
             'by_id' => $user?->id,
             'by_name' => $user?->name,
-        ] + ($pathwayIntake ? ['pathway_intake' => true] : []);
+        ] + ($pathwayIntake ? ['pathway_intake' => true] : []) + ($selectedAtIntake ? ['selected_at_intake' => true] : []);
 
         $this->stage_history = $history;
     }
@@ -1136,6 +1143,17 @@ class Lead extends Model
             ->latest();
     }
 
+    /** Only the principal applicant's photo may represent the contact in the CRM. */
+    public function crmAvatar()
+    {
+        return $this->faceImage()
+            ->whereNull('dependent_id')
+            ->whereIn('checklist_key', ['face_image', 'face_image_jpg'])
+            ->whereIn('mime', ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'])
+            ->where('file_path', '!=', '')
+            ->orderByDesc('id');
+    }
+
     /**
      * Public URL of the applicant's Face image, or null when none uploaded.
      * Prefers an eager-loaded relation; falls back to a query otherwise.
@@ -1173,6 +1191,11 @@ class Lead extends Model
     public function educationExps(): HasMany
     {
         return $this->hasMany(LeadEducationExp::class);
+    }
+
+    public function educationPathwayProgram(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Program::class, 'education_pathway_program_id');
     }
 
     public function studyPlans(): HasMany

@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\EmailBranding;
 use App\Models\EmailCampaign;
 use App\Models\Lead;
 use App\Services\CommunicationService;
@@ -101,6 +102,7 @@ class SendCampaign implements ShouldQueue
                         fromName: $fromName,
                         replyToEmail: $template?->reply_to_email,
                         replyToName: $template?->reply_to_name,
+                        branding: $template?->branding === EmailBranding::NONE ? EmailBranding::NONE : null,
                     );
                 $ok ? $sent++ : $failed++;
             }

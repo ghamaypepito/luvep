@@ -1,3 +1,4 @@
+import { DEPARTMENT_LABEL, ALL_DEPARTMENTS } from "./departments";
 import { useEffect, useRef, useState } from "react";
 import { router, usePage } from "@inertiajs/react";
 import { toast } from "sonner";
@@ -38,13 +39,7 @@ const avatarColor = (key) => {
     return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length];
 };
 
-export const DEPARTMENT_LABEL = {
-    sales:         "Sales",
-    education:     "Education",
-    immigration:   "Immigration",
-    accommodation: "Accommodation",
-    admin:         "Admin",
-};
+export { DEPARTMENT_LABEL } from "./departments";
 
 // Absolute timestamp for the hover tooltip ("02 Jun 2026, 05:00 pm").
 const fmtAbsolute = (iso) =>
@@ -175,14 +170,6 @@ const TaskCard = function TaskCard({
         };
     }, [menuOpen]);
 
-    const DEPT_LABELS = {
-        sales:         "Sales",
-        education:     "Education",
-        immigration:   "Immigration",
-        accommodation: "Accommodation",
-        admin:         "Admin",
-    };
-
     const moveToDepartment = (dept) => {
         if (dept === task.department) {
             setMenuOpen(false);
@@ -191,7 +178,7 @@ const TaskCard = function TaskCard({
         const fromMyDept = task.department === currentUser?.role;
         const reason = (! currentUser?.role || currentUser?.role === "admin" || ! fromMyDept)
             ? null
-            : prompt(`Why are you moving this task to ${DEPT_LABELS[dept] || dept}?`);
+            : prompt(`Why are you moving this task to ${DEPARTMENT_LABEL[dept] || dept}?`);
         if (reason === "") return; // user cancelled the prompt explicitly with empty
 
         setMoving(true);
@@ -202,7 +189,7 @@ const TaskCard = function TaskCard({
             preserveScroll: true,
             preserveState: true,
             onSuccess: () => {
-                toast.success(`Moved to ${DEPT_LABELS[dept] || dept}`);
+                toast.success(`Moved to ${DEPARTMENT_LABEL[dept] || dept}`);
                 setMenuOpen(false);
             },
             onError: () => toast.error("Could not move the task"),
@@ -283,7 +270,7 @@ const TaskCard = function TaskCard({
                             <div className="px-3 py-2 border-y border-gray-100 text-[10px] font-bold uppercase tracking-wider text-gray-400 inline-flex items-center gap-1.5">
                                 <ArrowRightLeft size={11} /> Move to department
                             </div>
-                            {Object.keys(DEPT_LABELS).map((d) => {
+                            {ALL_DEPARTMENTS.map((d) => {
                                 const current = d === task.department;
                                 return (
                                     <button
@@ -296,7 +283,7 @@ const TaskCard = function TaskCard({
                                         }`}
                                     >
                                         <Building2 size={11} className="text-gray-400" />
-                                        {DEPT_LABELS[d]}
+                                        {DEPARTMENT_LABEL[d]}
                                         {current && (
                                             <span className="ml-auto inline-flex items-center gap-0.5 text-[9px] font-bold uppercase tracking-wider text-gray-400">
                                                 <Check size={9} /> Current

@@ -15,6 +15,11 @@ return [
     */
 
     'ghl' => [
+        'staff_token' => env('GHL_CRM_STAFF_TOKEN'),
+        'staff_company_id' => env('GHL_CRM_STAFF_COMPANY_ID'),
+        'crm_email_from' => env('GHL_CRM_EMAIL_FROM'),
+        'crm_test_copies' => env('GHL_CRM_TEST_COPIES', ''),
+        'crm_test_recipient' => env('GHL_CRM_TEST_RECIPIENT'),
         'article_facebook_enabled' => env('GHL_ARTICLE_FACEBOOK_ENABLED', false),
     ],
 
@@ -124,6 +129,14 @@ return [
     // of git); `shared_drive_id` is the Shared Drive's ID from its URL;
     // `share_with` optionally auto-shares every client folder (read) with one
     // recipient email; `folder_prefix` optionally prefixes folder names.
+    'unified_crm' => ['enabled' => env('UNIFIED_CRM_ENABLED', true)],
+
+    'crm_gmail' => [
+        'client_id' => env('CRM_GMAIL_CLIENT_ID'),
+        'client_secret' => env('CRM_GMAIL_CLIENT_SECRET'),
+        'redirect_uri' => env('CRM_GMAIL_REDIRECT_URI', rtrim(env('APP_URL', 'http://127.0.0.1:8000'), '/').'/portal/unified-crm/gmail/callback'),
+    ],
+
     'google_drive' => [
         'key_file' => env('GOOGLE_DRIVE_KEY_FILE'),
         'shared_drive_id' => env('GOOGLE_DRIVE_SHARED_DRIVE_ID'),

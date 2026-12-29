@@ -3,7 +3,7 @@
     (TAX INVOICE header, line items, payment details, tear-off PAYMENT
     ADVICE). Rendered to PDF via dompdf and to HTML for the live preview.
 
-    Vars: $logo_data, $company, $client, $invoice, $items, $total, $bank
+    Vars: $logo_data, $company, $client, $invoice, $items, $total, $included_gst, $bank
 --}}
 <!DOCTYPE html>
 <html lang="en">
@@ -39,6 +39,7 @@
     table.items th.num, table.items td.num { text-align: right; }
     table.items td { padding: 12px 8px; border-bottom: 1px solid #e2e2e2; font-size: 9.5pt; vertical-align: top; }
     table.items tr.total td { border-bottom: 0; border-top: 1px solid #333; font-weight: 700; font-size: 10pt; padding-top: 10px; }
+    table.items tr.included-gst td { border: 0; padding-top: 0; padding-bottom: 0; }
     table.items tr.subtotal td { border-bottom: 0; border-top: 1px solid #999; font-weight: 700; font-size: 9.5pt; padding-top: 8px; }
     /* Per-applicant section heading on a family invoice. */
     .applicant-head { font-size: 10pt; font-weight: 700; margin: 22px 0 0 0; color: #0f766e; }
@@ -91,6 +92,9 @@
         <td style="width: 46%;">
             <h1 class="doc-title">TAX INVOICE</h1>
             <div class="bill-to">{{ $client['name'] }}</div>
+            @isset($revised_invoice_number)
+                <div class="bill-to">Replaces invoice {{ $revised_invoice_number }}</div>
+            @endisset
         </td>
         <td style="width: 27%;" class="meta">
             <div class="label">Invoice Date</div>
@@ -145,6 +149,9 @@
     @endforeach
     <table class="items" style="margin-top: 8px;">
         <tbody>
+            @if(!empty($included_gst))
+                @include('invoices.included-gst')
+            @endif
             <tr class="total">
                 <td style="width: 58%;"></td>
                 <td style="width: 12%;"></td>
@@ -172,6 +179,9 @@
                     <td class="num">{{ number_format($item['amount'], 2) }}</td>
                 </tr>
             @endforeach
+            @if(!empty($included_gst))
+                @include('invoices.included-gst')
+            @endif
             <tr class="total">
                 <td></td>
                 <td></td>

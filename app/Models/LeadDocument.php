@@ -37,6 +37,12 @@ class LeadDocument extends Model
             ->whereNull('dependent_id');
     }
 
+    public function scopeCurrentInvoice($query)
+    {
+        return $query->whereNull('notes->invoice_replaced_by')->whereNull('notes->invoice_voided_from_immigration_at')->where(fn ($q) =>
+            $q->whereNull('notes->invoice_revision_of')->orWhereNotNull('notes->engagement_sent_at'));
+    }
+
     public const SOURCE_UPLOAD = 'upload';
 
     public const SOURCE_GENERATED = 'generated';
@@ -130,6 +136,11 @@ class LeadDocument extends Model
     public function receivable()
     {
         return $this->hasOne(FinanceReceivable::class, 'invoice_document_id');
+    }
+
+    public function paymentRefunds()
+    {
+        return $this->hasMany(CasePaymentRefund::class, 'invoice_document_id');
     }
 
     public function invoicePayments()

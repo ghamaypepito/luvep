@@ -49,10 +49,7 @@ class SuperAdminDashboardController extends Controller
         $totalLeads      = Lead::count();
         $newLeads30Days  = Lead::where('created_at', '>=', $thirtyDays)->count();
         $newLeads7Days   = Lead::where('created_at', '>=', $sevenDays)->count();
-        $convertedTotal  = Lead::where('is_student', true)
-            ->orWhere('is_immigration_case', true)
-            ->orWhere('is_accommodation_client', true)
-            ->count();
+        $convertedTotal  = Lead::convertedClients()->count();
 
         // Source breakdown — drop nulls so the chart isn't dominated by
         // a phantom "Unknown" slice; sort by volume.

@@ -45,9 +45,17 @@ class EpAgentController extends PrivateController
 
     public function run(Request $request, int $id, RunService $runs)
     {
-        $data = $request->validate(['idempotency_key' => 'required|string|max:128']);
+        $data = $request->validate(['idempotency_key' => 'required|string|max:128', 'message_id' => 'sometimes|required|integer|min:1']);
 
-        return response()->json($runs->create($request->user(), $id, $data['idempotency_key']), 201);
+        return response()->json($runs->create($request->user(), $id, $data['idempotency_key'], $data['message_id'] ?? null), 201);
+    }
+
+    public function explain(Request $request, int $id, \App\EpAgent\OpenAiGuide $ai)
+    {
+        $data = $request->validate(['reply_id' => 'required|integer|min:1', 'share_question' => 'required|accepted']);
+        $ai->explain($request->user(), $id, $data['reply_id']);
+
+        return response()->noContent();
     }
 
     public function destroy(Request $request, int $id)

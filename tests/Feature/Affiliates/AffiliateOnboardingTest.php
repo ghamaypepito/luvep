@@ -23,6 +23,74 @@ class AffiliateOnboardingTest extends TestCase
 
     private const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAA7EAAAOxAGVKw4bAAAAC0lEQVQImWNgQAYAAA4AAbGa6gYAAAAASUVORK5CYII=';
 
+    public function test_company_type_and_name_survive_draft_resume_and_approval(): void
+    {
+        Mail::fake();
+        $input = ['applicant_type' => 'company', 'email' => 'company@example.test', 'consent' => 1, 'intent' => 'save'];
+        $this->post('/affiliate/apply', $input + ['name' => ''])->assertSessionHasErrors('name');
+        $this->post('/affiliate/apply', $input + ['name' => 'Harbour Education'])->assertRedirect()->assertSessionHasNoErrors();
+        $draft = AffiliateApplication::sole();
+        $this->assertSame('company', $draft->applicant_type);
+        $this->assertSame('Harbour Education', $draft->company);
+        $this->post($this->signed($draft, 'verify'))->assertRedirect();
+        $this->get($this->signed($draft, 'status'))->assertInertia(fn ($page) => $page
+            ->where('draft.name', 'Harbour Education')->where('draft.applicant_type', 'company'));
+        $this->post($this->signed($draft, 'save'), [
+            'intent' => 'submit', 'draft_version' => 0, 'name' => 'Harbour Education Ltd',
+            'phone' => '0210000000', 'location' => 'Auckland',
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('Harbour Education Ltd', $draft->fresh()->company);
+        $this->actingAs(User::factory()->create(['role' => 'admin']))
+            ->post("/admin/agents/applications/{$draft->id}/approve")->assertRedirect()->assertSessionHasNoErrors();
+        $partner = $draft->fresh()->user;
+        $this->assertSame('Harbour Education Ltd', $partner->name);
+        $this->assertFalse($partner->is_active);
+        $this->get("/admin/agents/{$partner->id}")->assertInertia(fn ($page) => $page
+            ->where('agent.name', 'Harbour Education Ltd')->where('agent.applicant_type', 'company'));
+    }
+
+    public function test_application_list_reuses_partner_lifecycle_and_keeps_archived_records_viewable(): void
+    {
+        Mail::fake();
+        $admin = User::factory()->create(['role' => 'admin']);
+        $application = $this->application();
+        $partner = $this->approve($application, $admin);
+        $partner->update(['is_active' => true]);
+        $application->update(['activated_at' => now()]);
+        $lead = Lead::create(['first_name' => 'Existing', 'last_name' => 'Referral', 'email' => 'referral@example.test', 'agent_id' => $partner->id]);
+        $list = '/admin/agents/applications';
+        $lifecycle = "/admin/agents/{$partner->id}/lifecycle";
+
+        $this->get($list)->assertInertia(fn ($page) => $page
+            ->where('applications.data.0.applicant_type', 'individual')
+            ->where('applications.data.0.account_actions.0', 'disable')
+            ->where('applications.data.0.account_actions.1', 'archive')
+            ->where('applications.data.0.archive_url', null));
+        $this->post("{$list}/{$application->id}/archive")->assertSessionHasErrors('application');
+        $this->from($list)->post($lifecycle, ['action' => 'disable', 'expected' => 'active'])->assertRedirect($list)->assertSessionHasNoErrors();
+        $this->get($list)->assertInertia(fn ($page) => $page->where('applications.data.0.status', 'Disabled'));
+        $this->from($list)->post($lifecycle, ['action' => 'archive', 'expected' => 'disabled'])->assertRedirect($list)->assertSessionHasNoErrors();
+        $this->get($list)->assertInertia(fn ($page) => $page->has('applications.data', 0));
+        $this->get($list.'?archived=1')->assertInertia(fn ($page) => $page->where('applications.data.0.status', 'Archived'));
+        $this->assertSame($partner->id, $lead->fresh()->agent_id);
+        $this->get("{$list}/{$application->id}")->assertOk();
+
+        $this->post('/affiliate/apply', [
+            'name' => 'Unlinked applicant', 'email' => 'unlinked@example.test', 'intent' => 'save', 'consent' => 1,
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $draft = AffiliateApplication::where('email', 'unlinked@example.test')->sole();
+        $this->post($this->signed($draft, 'verify'))->assertRedirect();
+        $archiveDraft = "{$list}/{$draft->id}/archive";
+        $this->actingAs(User::factory()->create(['role' => 'education']))->post($archiveDraft)->assertForbidden();
+        $this->actingAs($admin)->from($list)->post($archiveDraft)->assertRedirect($list)->assertSessionHasNoErrors();
+        $this->assertNotNull($draft->fresh()->archived_at);
+        $this->get("{$list}/{$draft->id}")->assertInertia(fn ($page) => $page
+            ->where('application.status', 'Archived')->where('application.approve_url', null));
+        $this->get($this->signed($draft, 'status'))->assertInertia(fn ($page) => $page
+            ->where('application.status', 'Archived')->where('draft', null)->where('verifyUrl', null));
+        $this->post($this->signed($draft, 'save'), ['intent' => 'save', 'draft_version' => 0, 'name' => 'Changed'])->assertSessionHasErrors('application');
+    }
+
     public function test_draft_can_be_saved_resumed_and_submitted_only_by_its_verified_owner(): void
     {
         Mail::fake();

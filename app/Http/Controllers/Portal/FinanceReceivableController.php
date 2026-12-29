@@ -8,6 +8,7 @@ use App\Models\CaseFinancePayment;
 use App\Models\FinancePayment;
 use App\Models\FinanceReceivable;
 use App\Models\Lead;
+use App\Models\LeadDocument;
 use App\Services\Finance\PortalInvoiceReceivables;
 use App\Services\Finance\ReplaceIssuedInvoice;
 use App\Services\PaymentProofService;
@@ -29,6 +30,9 @@ class FinanceReceivableController extends Controller
         $canReview = app(PaymentProofService::class)->canReview($request->user());
 
         $rows = FinanceReceivable::with(['payments', 'lead:id,inz_visa_type,is_immigration_case'])
+            ->when($status !== 'void', fn ($query) => $query->where(fn ($entries) => $entries
+                ->whereNull('invoice_document_id')->orWhereNotIn('invoice_document_id',
+                    LeadDocument::whereNotNull('notes->invoice_voided_from_immigration_at')->select('id'))))
             ->when($canReview, fn ($query) => $query->with(['invoiceReplacements:id,finance_receivable_id,previous_number,replacement_number,reason,created_at']))
             ->withSum(['invoicePayments as case_receipt_total' => fn ($query) => $query
                 ->whereColumn('case_finance_payments.currency', 'finance_receivables.currency')], 'amount')
@@ -167,16 +171,20 @@ class FinanceReceivableController extends Controller
             'notes' => 'nullable|string|max:2000',
         ]);
 
-        $receivable->update([
-            'client_name' => $data['client_name'],
-            'description' => $data['description'] ?? null,
-            'currency' => $receivable->invoice_document_id ? $receivable->currency : strtoupper($data['currency'] ?? $receivable->currency),
-            'amount' => $receivable->invoice_document_id ? $receivable->amount : $data['amount'],
-            'issue_date' => $data['issue_date'],
-            'due_date' => $data['due_date'],
-            'status' => $data['status'] ?? $receivable->status,
-            'notes' => $data['notes'] ?? null,
-        ]);
+        DB::transaction(function () use ($receivable, $data) {
+            $receivable = FinanceReceivable::whereKey($receivable->id)->lockForUpdate()->firstOrFail();
+            $this->assertNotRemovedFromImmigration($receivable);
+            $receivable->update([
+                'client_name' => $data['client_name'],
+                'description' => $data['description'] ?? null,
+                'currency' => $receivable->invoice_document_id ? $receivable->currency : strtoupper($data['currency'] ?? $receivable->currency),
+                'amount' => $receivable->invoice_document_id ? $receivable->amount : $data['amount'],
+                'issue_date' => $data['issue_date'],
+                'due_date' => $data['due_date'],
+                'status' => $data['status'] ?? $receivable->status,
+                'notes' => $data['notes'] ?? null,
+            ]);
+        });
 
         return back()->with('success', "Invoice {$receivable->invoice_no} updated.");
     }
@@ -184,6 +192,8 @@ class FinanceReceivableController extends Controller
     public function destroy(FinanceReceivable $receivable)
     {
         abort_if($receivable->invoice_document_id, 422, 'Void the issued portal invoice to retain its Finance history.');
+        abort_if(\App\Models\PaymentProofReview::whereIn('ledger_payment_id', $receivable->payments()->select('id'))->exists(),
+            422, 'This invoice has confirmed payment evidence and is retained for reconciliation.');
 
         $receivable->payments()->delete();
         $receivable->delete();
@@ -198,6 +208,7 @@ class FinanceReceivableController extends Controller
                 $lead = Lead::whereKey($receivable->lead_id)->lockForUpdate()->first();
                 $receivable = FinanceReceivable::whereKey($receivable->id)->lockForUpdate()->firstOrFail();
                 $receivable->setRelation('lead', $lead);
+                $this->assertNotRemovedFromImmigration($receivable);
             }
             $studentVisa = $receivable->isStudentVisaInvoice();
             if ($studentVisa) {
@@ -232,6 +243,14 @@ class FinanceReceivableController extends Controller
         });
 
         return back()->with('success', 'Payment recorded.');
+    }
+
+    private function assertNotRemovedFromImmigration(FinanceReceivable $receivable): void
+    {
+        if ($receivable->invoice_document_id && LeadDocument::whereKey($receivable->invoice_document_id)
+            ->whereNotNull('notes->invoice_voided_from_immigration_at')->exists()) {
+            throw ValidationException::withMessages(['status' => 'This invoice was removed from Immigration and retained as Void for the audit history.']);
+        }
     }
 
     public function replaceInvoice(Request $request, FinanceReceivable $receivable, ReplaceIssuedInvoice $replacement)
@@ -341,6 +360,8 @@ class FinanceReceivableController extends Controller
                 ->whereRaw('LOWER(TRIM(reference)) = ?', [mb_strtolower(trim($payment->reference))])->exists();
         abort_if($matchedCaseReceipt || preg_match('/\(CFP-\d+\)$/D', (string) $payment->reference),
             422, 'Manage this payment from its original case receipt.');
+        abort_if(\App\Models\PaymentProofReview::where('ledger_payment_id', $payment->id)->exists(),
+            422, 'This receipt has confirmed payment evidence and is retained for reconciliation.');
         $payment->delete();
 
         $receivable->refresh();

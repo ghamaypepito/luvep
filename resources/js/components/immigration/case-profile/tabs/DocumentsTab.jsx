@@ -1,6 +1,8 @@
 import MediaAttachButton from '@/components/media/MediaAttachButton';
 import RecentVisaDialog from "./RecentVisaDialog";
+import AssignChecklistDialog from "./AssignChecklistDialog";
 import OtherDocumentsUpload from "./OtherDocumentsUpload";
+import CaseVifActions from "../CaseVifActions";
 import smcIntakeDocuments from "@/data/smcIntakeDocuments.json";
 import AddRecentVisaCategory from "./AddRecentVisaCategory";
 import ProofReviewModal from '@/components/payments/ProofReviewModal';
@@ -112,6 +114,9 @@ export default function DocumentsTab({
     threads = [],
     caseStaff = [],
     vif = null,
+    submittedAssessmentVifs = [],
+    submittedAssessmentNeedsReview = false,
+    caseVifTargets = [],
     engagement = {},
 }) {
     // Build 12 phase 6 — document-anchored threads render on their document's
@@ -244,12 +249,16 @@ export default function DocumentsTab({
             category: item.category || (hasCategoryPrefix ? split[0] : categoryFromKey(item.key)) || "Other",
             required: !! item.required,
             hidden:   !! item.hidden,
+            assessmentSubmitted: vif?.checklist_key === item.key && item.status === "Submitted",
             // The latest upload drives status/notes/threads; all files display.
             document: (docsByKey.get(item.key) || []).slice(-1)[0] || null,
             documents: docsByKey.get(item.key) || [],
         };
     });
 
+    const assignableItems = rows.filter((row) => !row.hidden && !["svf", "rfi", "recent_visa"].includes(row.key));
+    const unfilledItems = assignableItems.filter((row) => !row.document);
+    const assignableKeys = new Set(assignableItems.map((row) => row.key));
     const orphanRows = orphans.map((d) => {
         // Adviser-generated engagement documents (Written Agreement + IAA
         // standards) get their own clearly-named group rather than being
@@ -284,6 +293,8 @@ export default function DocumentsTab({
                                 : "Other (no checklist match)",
             required: false,
             document: d,
+            assignmentItems: !smcCategory && !d.source_variant && !d.request_id && d.source === "upload"
+                ? unfilledItems : [],
         };
     });
 
@@ -370,7 +381,7 @@ export default function DocumentsTab({
         if (s === "Checked") return "adviser";
         if (s === "Submitted" || s === "UnderReview" || s === "StaffShared") return "submitted";
         if (s === "Rejected") return "needs";
-        if (! row.document) return "needs";
+        if (! row.document) return row.assessmentSubmitted ? "submitted" : "needs";
         return "submitted";
     };
     const counts = { needs: 0, submitted: 0, adviser: 0, approved: 0 };
@@ -389,10 +400,22 @@ export default function DocumentsTab({
             .map(([cat, rs]) => [cat, rs.filter((r) => bucketOf(r) === filter)])
             .filter(([, rs]) => rs.length > 0);
 
+    const submittedAssessments = (
+        <>
+            {caseVifTargets.length > 0 && <CaseVifActions key={lead.id} leadId={lead.id} targets={caseVifTargets} />}
+            {submittedAssessmentNeedsReview && (
+                <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                    An assessment link needs review. Check the applicant and case in Visa Assessment before using that form.
+                </p>
+            )}
+            {submittedAssessmentVifs.map((form) => <VifCard key={`${form.type}:${form.id}`} vif={form} />)}
+        </>
+    );
+
     if (allRows.length === 0) {
         return (
             <div className="space-y-4">
-                {vif && <VifCard vif={vif} />}
+                {submittedAssessments}
                 <div className="text-center py-12 border border-dashed border-gray-200 rounded-xl bg-gray-50/50">
                     <FileText size={32} className="mx-auto text-gray-300" />
                     <p className="mt-3 text-sm font-semibold text-gray-700">
@@ -416,13 +439,9 @@ export default function DocumentsTab({
     const reqApproved = checklistProgress.required_approved ?? 0;
     const pct = reqTotal > 0 ? Math.round((reqApproved / reqTotal) * 100) : 0;
 
-    // The VIF generator lives inline on the "Visa Information Form" checklist
-    // row; only fall back to the standalone card when no such row exists.
-    const hasVifRow = !! vif && allRows.some((r) => r.kind === "checklist" && isVifLabel(r.label));
-
     return (
         <div className="space-y-4">
-            {vif && ! hasVifRow && <VifCard vif={vif} />}
+            {submittedAssessments}
             <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div className="min-w-0">
                     <h2 className="text-lg font-bold text-gray-900">Document checklist</h2>
@@ -589,15 +608,16 @@ export default function DocumentsTab({
                                         </tr>
                                         {! collapsed && groupRows.map((row) => (
                                             <Row
-                                                key={row.key}
+                                                key={`${row.key}:${row.document?.id ?? "empty"}`}
                                                 row={row}
+                                                assignmentItems={row.kind === "checklist" && assignableKeys.has(row.key) ? unfilledItems : row.assignmentItems}
                                                 leadId={lead.id}
                                                 docThreads={row.document ? (threadsByDoc.get(row.document.id) || []) : []}
                                                 threadsByDoc={threadsByDoc}
                                                 keyThreads={threadsByKey.get(row.key) || []}
                                                 reviewerReplies={row.document ? (reviewerRepliesByDoc.get(row.document.id) || []) : []}
                                                 caseStaff={caseStaff}
-                                                vif={isVifLabel(row.label) ? vif : null}
+                                                vif={vif?.checklist_key === row.key ? vif : null}
                                                 engagementSent={!! engagement.sent}
                                                 engagementSentAt={engagement.sent_at}
                                                 engagementSigned={!! engagement.signed}
@@ -738,7 +758,7 @@ function ReviewerReplyBox({ leadId, docId }) {
     );
 }
 
-function Row({ row, leadId, docThreads = [], threadsByDoc = new Map(), keyThreads = [], reviewerReplies = [], caseStaff = [], vif = null, engagementSent = false, engagementSentAt = null, engagementSigned = false, engagementSignedAt = null, invoicePaid = false, invoicePaidAt = null, proofs = [] }) {
+function Row({ row, leadId, assignmentItems, docThreads = [], threadsByDoc = new Map(), keyThreads = [], reviewerReplies = [], caseStaff = [], vif = null, engagementSent = false, engagementSentAt = null, engagementSigned = false, engagementSignedAt = null, invoicePaid = false, invoicePaidAt = null, proofs = [] }) {
     const doc = row.document;
     const [verifyOpen, setVerifyOpen] = useState(false);
     const pageUrl = usePage().url || "";
@@ -875,6 +895,7 @@ function Row({ row, leadId, docThreads = [], threadsByDoc = new Map(), keyThread
             <td className="px-4 py-3">
                 {vif && (
                     <div className="mb-2">
+                        <p className="mb-1 text-xs text-gray-600"><VifSource vif={vif} /></p>
                         <VifButtons vif={vif} leadId={leadId} checklistKey={row.key} keyThreads={keyThreads} />
                     </div>
                 )}
@@ -900,7 +921,8 @@ function Row({ row, leadId, docThreads = [], threadsByDoc = new Map(), keyThread
                                 >
                                     View
                                 </button>
-                                <FileMenu doc={d} leadId={leadId} checklistKey={row.kind === "checklist" ? row.key : null} />
+                                <FileMenu doc={d} leadId={leadId} checklistKey={row.kind === "checklist" ? row.key : null}
+                                    assignmentItems={assignmentItems} />
                             </div>
                         ))}
                     </div>
@@ -984,7 +1006,7 @@ function Row({ row, leadId, docThreads = [], threadsByDoc = new Map(), keyThread
                 ) : (
                     <span className="inline-flex items-center gap-2 text-[11px] font-semibold text-gray-500">
                         <span className="w-2 h-2 rounded-full bg-gray-300" />
-                        Not submitted
+                        {row.assessmentSubmitted ? "Submitted via Visa Assessment" : "Not submitted"}
                     </span>
                 )}
             </td>
@@ -1323,13 +1345,17 @@ function VerdictSelect({ value, options, onPick, saving }) {
     );
 }
 
-function FileMenu({ doc, leadId, checklistKey = null }) {
+function FileMenu({ doc, leadId, checklistKey = null, assignmentItems = [] }) {
     const { props: menuProps, url: menuUrl } = usePage();
     const [recentVisaOpen, setRecentVisaOpen] = useState(false);
-    const canClassifyRecentVisa = (menuUrl || "").startsWith("/portal/immigration/")
+    const [assignmentOpen, setAssignmentOpen] = useState(false);
+    const canClassifyUpload = (menuUrl || "").startsWith("/portal/immigration/")
         && menuProps?.auth?.user?.is_active
         && ["admin", "super_admin", "immigration", "immigration_manager", "immigration_adviser"].includes(menuProps.auth.user.role)
-        && !checklistKey && !doc.request_id && doc.source === "upload" && (!doc.source_variant || doc.source_variant.startsWith("outcome:"));
+        && !doc.request_id && doc.source === "upload";
+    const canAssignChecklist = canClassifyUpload && !doc.source_variant && assignmentItems.length > 0;
+    const canClassifyRecentVisa = canClassifyUpload && !checklistKey
+        && (!doc.source_variant || doc.source_variant.startsWith("outcome:"));
     const [open, setOpen] = useState(false);
     const [confirming, setConfirming] = useState(false);
     const [busy, setBusy] = useState(false);
@@ -1415,6 +1441,7 @@ function FileMenu({ doc, leadId, checklistKey = null }) {
                 <MoreVertical size={12} />
             </button>
             {recentVisaOpen && <RecentVisaDialog doc={doc} leadId={leadId} onClose={() => setRecentVisaOpen(false)} />}
+            {assignmentOpen && <AssignChecklistDialog doc={doc} leadId={leadId} items={assignmentItems} onClose={() => setAssignmentOpen(false)} />}
             {checklistKey && (
                 <input
                     ref={fileRef}
@@ -1461,6 +1488,12 @@ function FileMenu({ doc, leadId, checklistKey = null }) {
                             >
                                 {uploading ? <Loader2 size={13} className="animate-spin text-gray-400" /> : <Upload size={13} className="text-gray-400" />}
                                 {uploading ? "Uploading…" : "Replace"}
+                            </button>
+                        )}
+                        {canAssignChecklist && (
+                            <button type="button" onClick={() => { btnRef.current?.focus(); close(); setAssignmentOpen(true); }}
+                                className="w-full text-left px-3 py-1.5 text-[12px] text-gray-700 hover:bg-gray-50">
+                                Assign to checklist
                             </button>
                         )}
                         {canClassifyRecentVisa && (
@@ -2410,7 +2443,7 @@ function VifButtons({ vif, leadId = null, checklistKey = null, keyThreads = [] }
             ]} />
             {open && (
                 <IntakeViewModal
-                    intake={{ visa_type: vif.type, id: vif.id, can_convert: false }}
+                    intake={{ visa_type: vif.type, id: vif.id, data_url: vif.data_url, can_convert: false }}
                     onClose={() => setOpen(false)}
                     notesOverride={canThread ? caseNotes : undefined}
                     onPostNote={postToThread}
@@ -2482,6 +2515,10 @@ const isVifLabel = (label) => /visa information form/i.test(label || "");
 
 // Standalone fallback card — only shown when the checklist has no VIF row to
 // host the generator (e.g. a visa type whose checklist omits it).
+function VifSource({ vif }) {
+    return <>{vif.source_label}{vif.reference && ` · ${vif.reference}`}{vif.applicant && ` · ${vif.applicant}`}{vif.visa && ` · ${vif.visa}`}{vif.submitted_at && ` · Submitted ${formatDate(vif.submitted_at)}`}</>;
+}
+
 function VifCard({ vif }) {
     return (
         <div className="rounded-xl border border-[#009688]/25 bg-[#009688]/5 p-4 flex items-center gap-3 flex-wrap">
@@ -2490,7 +2527,7 @@ function VifCard({ vif }) {
             </div>
             <div className="min-w-0 flex-1">
                 <div className="text-sm font-bold text-gray-900">Visa Information Form (Assessment)</div>
-                <p className="text-[12px] text-gray-500">Official EP VIF, filled from this case's visa assessment.</p>
+                <p className="text-[12px] text-gray-500"><VifSource vif={vif} /></p>
             </div>
             <VifButtons vif={vif} />
         </div>

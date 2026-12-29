@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class HrEquipment extends Model
 {
@@ -10,7 +11,12 @@ class HrEquipment extends Model
 
     protected $guarded = ['id'];
 
-    protected $casts = ['version' => 'integer', 'issued_at' => 'datetime', 'returned_at' => 'datetime'];
+    protected $casts = ['version' => 'integer', 'issued_at' => 'datetime', 'returned_at' => 'datetime', 'details' => 'array'];
+
+    public function latestIssuance(): HasOne
+    {
+        return $this->hasOne(HrEquipmentIssuance::class)->latestOfMany();
+    }
 
     public function employee()
     {

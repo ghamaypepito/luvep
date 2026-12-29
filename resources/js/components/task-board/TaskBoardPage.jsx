@@ -1,3 +1,4 @@
+import { DEPARTMENT_LABEL, ALL_DEPARTMENTS } from "./departments";
 import { useMemo, useState } from "react";
 import { Head, router, usePage } from "@inertiajs/react";
 import { ChevronDown, Clock, Filter, Plus, Search, X } from "lucide-react";
@@ -21,14 +22,6 @@ import Avatar from "@/components/ui/Avatar";
 // later is a one-line swap from "filter only the data we have" to "send
 // query params through router.get".
 
-const DEPARTMENT_LABEL = {
-    sales:         "Sales",
-    education:     "Education",
-    immigration:   "Immigration",
-    accommodation: "Accommodation",
-    finance:       "Finance",
-    admin:         "Admin",
-};
 
 const PERIOD_LABEL = {
     all:     "All tasks",
@@ -179,6 +172,7 @@ export default function TaskBoardPage({
 
         return all.filter((r) => {
             if (! inPeriod(r.due_at)) return false;
+            if (isAdmin && deptFilter !== "all" && r.department !== deptFilter) return false;
             if (priority !== "all" && r.priority !== priority) return false;
             if (taskType === "linked" && ! r.lead) return false;
             if (taskType === "dept"   &&   r.lead) return false;
@@ -193,7 +187,7 @@ export default function TaskBoardPage({
             }
             return true;
         });
-    }, [all_tasks, overdue, today, this_week, undated, recently_done, priority, taskType, tagsQuery, searchQuery, period]);
+    }, [all_tasks, overdue, today, this_week, undated, recently_done, priority, taskType, tagsQuery, searchQuery, period, isAdmin, deptFilter]);
 
     const resetFilters = () => {
         setTaskType("all");
@@ -400,11 +394,7 @@ export default function TaskBoardPage({
                             {isAdmin && (
                                 <FilterSelect label="Department" value={deptFilter} onChange={setDeptFilter} options={[
                                     ["all", "All departments"],
-                                    ["sales", "Sales"],
-                                    ["education", "Education"],
-                                    ["immigration", "Immigration"],
-                                    ["accommodation", "Accommodation"],
-                                    ["admin", "Admin"],
+                                    ...ALL_DEPARTMENTS.map(d => [d, DEPARTMENT_LABEL[d]]),
                                 ]} />
                             )}
                             {activeFilterCount > 0 && (

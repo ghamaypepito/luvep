@@ -29,7 +29,7 @@ class CreativeRequestAssigned extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         $message = (new MailMessage)->subject("Creative request {$this->request->request_ref}: {$this->request->task->title}")
-            ->greeting('Hi Sharry,')->line("{$this->actor} submitted a creative request assigned to you.")
+            ->greeting('Hi '.($this->request->task->assignee?->name ?: 'there').',')->line("{$this->actor} submitted a creative request assigned to you.")
             ->line('Project: '.$this->request->task->title);
         if ($deadline = $this->request->brief['deadline'] ?? null) {
             $message->line('Deadline: '.$deadline);

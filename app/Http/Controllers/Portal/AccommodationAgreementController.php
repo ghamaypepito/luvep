@@ -123,7 +123,7 @@ class AccommodationAgreementController extends Controller
             $data = $this->withPrimaryBankDetails($data, $ctx['data']['bank'] ?? []);
         }
         $data['signer_indexes'] = AgreementSigners::indexes($data['subtenants']);
-        $data['layout_version'] = AccommodationAgreement::LAYOUT_EXALT_2026_11;
+        $data = $this->withCurrentLayout($data, $v['agreement_type']);
         $signatory = app(AgreementTerms::class)->signatory();
         $html = view('agreements.flatmate.agreement', [
             'agreementType' => $v['agreement_type'],
@@ -163,7 +163,7 @@ class AccommodationAgreementController extends Controller
         $data = $this->withWelcomePackages($data, $ctx);
         $data = $this->withPrimaryBankDetails($data, $ctx['data']['bank'] ?? []);
         // Preserve the issued layout when the signing flow re-renders this agreement.
-        $data['layout_version'] = AccommodationAgreement::LAYOUT_EXALT_2026_11;
+        $data = $this->withCurrentLayout($data, $v['agreement_type']);
         $signatory = app(AgreementTerms::class)->signatory();
         if (! $signatory) {
             throw \Illuminate\Validation\ValidationException::withMessages(['agreement' => 'Alane\'s approved Accommodation account must be active and have a saved signature before issuing agreements.']);
@@ -300,7 +300,7 @@ class AccommodationAgreementController extends Controller
                 ];
                 $data = $this->withWelcomePackages($data, ['data' => $current->data]);
                 $data = $this->withPrimaryBankDetails($data, $current->data['subtenants'][0]['bank_details'] ?? null);
-                $data['layout_version'] = AccommodationAgreement::LAYOUT_EXALT_2026_11;
+                $data = $this->withCurrentLayout($data, $current->agreement_type);
                 $data['admin_signature'] = $signature;
                 $data['admin_name'] = AgreementTerms::SIGNATORY;
                 $data['admin_user_id'] = $signatory->id;
@@ -482,6 +482,16 @@ class AccommodationAgreementController extends Controller
         }
 
         return back()->with('success', 'Agreement deleted.');
+    }
+
+    private function withCurrentLayout(array $data, string $agreementType): array
+    {
+        $data['layout_version'] = AccommodationAgreement::LAYOUT_EXALT_2026_11;
+        if ($agreementType === 'standard_flatmate') {
+            $data['welcome_packages_after_house_rules'] = true;
+        }
+
+        return $data;
     }
 
     private function withWelcomePackages(array $data, ?array $source): array

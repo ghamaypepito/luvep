@@ -17,7 +17,7 @@ import {
     Filter, ArrowUpDown, ArrowUp, ArrowDown, ChevronLeft, ChevronRight,
     MoreHorizontal, ChevronDown, ChevronRight as ChevronRightIcon, ExternalLink, UserCheck,
     Upload, Loader, Plus, X, CalendarClock, Link2, FileText as FileTextIcon,
-    Pencil, StickyNote, Calendar, MapPin, Users, Eye, Trash2, Paperclip,
+    Pencil, StickyNote, Calendar, MapPin, Users, Eye, Trash2, Paperclip, Columns3, List, ClipboardList,
 } from "lucide-react";
 import { AvatarPhoto } from "@/components/ui/Avatar";
 import CaseFilesModal from "@/components/immigration/CaseFilesModal";
@@ -278,7 +278,10 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
 
     const toggleExpand = (id) => setExpandedId(expandedId === id ? null : id);
 
-    const filtered = useMemo(() => {
+    const isAdmin = portal === "admin";
+    const { filtered, stageCounts } = useMemo(() => {
+        // Count the same search and advanced-filter matches before applying the stage.
+        const stageCounts = new Map();
         const q = search.toLowerCase().trim();
         const rows = leads.filter((l) => {
             // The Registration tab shows only leads that came in through the
@@ -286,19 +289,23 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
             if (view === "registration" && l.source_key !== "registration") return false;
             const hay = `${l.name || ""} ${l.email || ""} ${l.lead_id || ""} ${l.phone || ""} ${l.source || ""}`.toLowerCase();
             const matchSearch  = !q || hay.includes(q);
-            const matchStatus = statusFilter === "All" || (statusFilter === "Consultancy Agreement"
-                ? ["Consultancy Agreement", "Consultancy Agreement Sent", "Consultancy Agreement Signed"].includes(l.status)
-                : l.status === statusFilter);
             const matchGoal    = !adv.goal_status || l.goal_setting_status === adv.goal_status;
             const matchPre     = !adv.pre_screened_by || l.pre_screened_by === adv.pre_screened_by;
             const matchProgram = !adv.program || l.program_offered === adv.program;
             const matchPortal  = !adv.portal || (l.portal_invitation_status || "none") === adv.portal;
             const matchTag     = !adv.tag || (l.tags || []).includes(adv.tag);
-            if (!(matchSearch && matchStatus && matchGoal && matchPre && matchProgram && matchPortal && matchTag)) return false;
-            if (!hasDateRange) return true;
-            const updatedDay = localDateKey(l.updated_at);
-            return Boolean(updatedDay && (!dateRange.from || updatedDay >= dateRange.from)
-                && (!dateRange.to || updatedDay <= dateRange.to));
+            if (!(matchSearch && matchGoal && matchPre && matchProgram && matchPortal && matchTag)) return false;
+            if (hasDateRange) {
+                const updatedDay = localDateKey(l.updated_at);
+                if (!updatedDay || (dateRange.from && updatedDay < dateRange.from) || (dateRange.to && updatedDay > dateRange.to)) return false;
+            }
+            const group = ["Consultancy Agreement Sent", "Consultancy Agreement Signed"].includes(l.status)
+                ? "Consultancy Agreement" : l.status;
+            if (isAdmin) {
+                stageCounts.set("All", (stageCounts.get("All") ?? 0) + 1);
+                stageCounts.set(group, (stageCounts.get(group) ?? 0) + 1);
+            }
+            return statusFilter === "All" || statusFilter === group || statusFilter === l.status;
         });
 
         const dir = sortDir === "asc" ? 1 : -1;
@@ -309,7 +316,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
             if (sortKey === "stage_updated_at") return row.stage_updated_at || row.updated_at || "";
             return row[sortKey] ?? "";
         };
-        return [...rows].sort((a, b) => {
+        rows.sort((a, b) => {
             // Priority always leads the ordering: urgent → medium → low →
             // no-priority (matches the Cases board). The chosen column only
             // breaks ties within the same priority band.
@@ -322,7 +329,8 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
             if (av > bv) return 1 * dir;
             return 0;
         });
-    }, [leads, search, statusFilter, adv, sortKey, sortDir, view, hasDateRange, dateRange]);
+        return { filtered: rows, stageCounts };
+    }, [leads, search, statusFilter, adv, sortKey, sortDir, view, hasDateRange, dateRange, isAdmin]);
 
     // Tag filter options — union of the full dictionary from the server
     // (`allTagNames`) and any tags attached to leads currently in the list.
@@ -388,14 +396,16 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
     };
 
     return (
-        <div className="space-y-4 max-w-[1600px] mx-auto">
+        <div className="lv-leads space-y-4 max-w-[1600px] mx-auto">
             <Head title={`Leads — ${portalLabel} Portal`} />
 
-            <div className="flex items-end justify-between gap-4 flex-wrap">
+            <div className="lv-work-heading flex items-end justify-between gap-4 flex-wrap">
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Leads</h1>
                     <p className="text-sm text-gray-500 mt-1">
-                        Pipeline · {filtered.length} {filtered.length === 1 ? "opportunity" : "opportunities"}
+                        {isAdmin && view === "events" ? "Events and registrations" :
+                            isAdmin && view === "agents" ? "Affiliate partners and their leads" :
+                            <>Pipeline · {filtered.length} {filtered.length === 1 ? "opportunity" : "opportunities"}</>}
                     </p>
                 </div>
                 {/* Immigration (manager + adviser) works cases converted from
@@ -410,11 +420,12 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
             </div>
 
             {/* Toolbar */}
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
+            <div className="lv-lead-controls bg-white rounded-2xl border border-gray-100 shadow-sm">
                 <div className="flex items-center border-b border-gray-100 px-4 sm:px-5">
-                    <div className="flex items-center gap-1">
+                    <div className="lv-view-tabs flex items-center gap-1" role="group" aria-label="Lead views">
                         <button
                             type="button"
+                            aria-pressed={view === "table"}
                             onClick={() => setView("table")}
                             className={`px-3 py-3 text-xs font-bold transition-colors -mb-px ${
                                 view === "table"
@@ -422,10 +433,11 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                     : "text-gray-400 border-b-2 border-transparent hover:text-gray-700"
                             }`}
                         >
-                            Open opportunities
+                            {isAdmin && <List size={16} aria-hidden="true" />} Open opportunities
                         </button>
                         <button
                             type="button"
+                            aria-pressed={view === "kanban"}
                             onClick={() => setView("kanban")}
                             className={`px-3 py-3 text-xs font-bold transition-colors -mb-px ${
                                 view === "kanban"
@@ -433,13 +445,14 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                     : "text-gray-400 border-b-2 border-transparent hover:text-gray-700"
                             }`}
                         >
-                            Kanban
+                            {isAdmin && <Columns3 size={16} aria-hidden="true" />} Kanban
                         </button>
                         {/* Events tab — only portals whose controller feeds `events`
                             + exposes /events/{id}/registrations (sales, immigration, education). */}
                         {(portal === "sales" || portal === "immigration" || portal === "education" || portal === "admin") && (
                             <button
                                 type="button"
+                                aria-pressed={view === "events"}
                                 onClick={() => setView("events")}
                                 className={`inline-flex items-center gap-1.5 px-3 py-3 text-xs font-bold transition-colors -mb-px ${
                                     view === "events"
@@ -447,12 +460,13 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                         : "text-gray-400 border-b-2 border-transparent hover:text-gray-700"
                                 }`}
                             >
-                                Events
+                                {isAdmin && <Calendar size={16} aria-hidden="true" />} Events
                                 <TabBadge count={tabCounts.events} />
                             </button>
                         )}
                         <button
                             type="button"
+                            aria-pressed={view === "registration"}
                             onClick={() => { setView("registration"); setPage(1); }}
                             className={`inline-flex items-center gap-1.5 px-3 py-3 text-xs font-bold transition-colors -mb-px ${
                                 view === "registration"
@@ -460,7 +474,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                     : "text-gray-400 border-b-2 border-transparent hover:text-gray-700"
                             }`}
                         >
-                            Registration
+                            {isAdmin && <ClipboardList size={16} aria-hidden="true" />} Registration
                             <TabBadge count={tabCounts.registration} />
                         </button>
                         {/* Agents tab — recruiting-agent roster + their leads.
@@ -468,6 +482,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                         {(portal === "sales" || portal === "admin" || portal === "education") && (
                             <button
                                 type="button"
+                                aria-pressed={view === "agents"}
                                 onClick={() => { setView("agents"); setPage(1); }}
                                 className={`inline-flex items-center gap-1.5 px-3 py-3 text-xs font-bold transition-colors -mb-px ${
                                     view === "agents"
@@ -475,7 +490,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                         : "text-gray-400 border-b-2 border-transparent hover:text-gray-700"
                                 }`}
                             >
-                                Affiliate Partners
+                                {isAdmin && <Users size={16} aria-hidden="true" />} Affiliate Partners
                                 <TabBadge count={agents.length} />
                             </button>
                         )}
@@ -483,28 +498,18 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                 </div>
 
                 {view !== "events" && view !== "agents" && (
-                <div className="flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between p-4 sm:p-5">
+                <div className="lv-filter-bar flex flex-col lg:flex-row gap-3 lg:items-center lg:justify-between p-4 sm:p-5">
                     <div className="flex flex-wrap items-center gap-2">
-                        <div className="flex flex-wrap gap-1.5 max-w-3xl">
-                            <button
-                                type="button"
-                                onClick={() => { setStatusFilter("All"); setPage(1); }}
-                                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all border ${
-                                    statusFilter === "All"
-                                        ? "bg-gray-900 text-white border-gray-900"
-                                        : "bg-white text-gray-600 border-gray-200 hover:bg-gray-50"
-                                }`}
-                            >
-                                All
-                            </button>
-                            {/* Education does not use the agreement/visa quick-filter headings. Keep all saved stages available through existing controls. */}
+                        <div className="lv-stages flex flex-wrap gap-1.5 max-w-3xl" role="group" aria-label="Filter by stage">
+                            {/* Education keeps the full set of saved stages in advanced filters. */}
                             {(portal === "education"
-                                ? ["New Leads", "Contact Attempted", "Qualified", "Booked Consultation"]
-                                : ["New Leads", "Contact Attempted", "Qualified", "Booked Consultation", "Consultancy Agreement", "Visa Process"]
+                                ? ["All", "New Leads", "Contact Attempted", "Qualified", "Booked Consultation"]
+                                : ["All", "New Leads", "Contact Attempted", "Qualified", "Booked Consultation", "Consultancy Agreement", "Visa Process"]
                             ).map((s) => (
                                 <button
                                     key={s}
                                     type="button"
+                                    aria-pressed={statusFilter === s}
                                     onClick={() => { setStatusFilter(s); setPage(1); }}
                                     className={`px-3 py-1.5 rounded-lg text-[11px] font-bold transition-all border ${
                                         statusFilter === s
@@ -513,6 +518,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                     }`}
                                 >
                                     {s}
+                                    {isAdmin && <strong>{stageCounts.get(s) ?? 0}</strong>}
                                 </button>
                             ))}
                         </div>
@@ -550,7 +556,8 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                 type="text"
                                 value={search}
                                 onChange={(e) => { setSearch(e.target.value); setPage(1); }}
-                                placeholder="Search Opportunities"
+                                aria-label="Search opportunities"
+                                placeholder={isAdmin ? "Search name, ID, email or phone" : "Search Opportunities"}
                                 className="w-full pl-9 pr-3 py-2 rounded-lg border border-gray-200 bg-white text-xs placeholder-gray-400 focus:outline-none focus:border-gray-400 transition-all"
                             />
                         </div>
@@ -574,7 +581,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
 
             {/* Table — shared by the Open opportunities + Registration tabs */}
             {(view === "table" || view === "registration") && (
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-visible">
+            <div className="lv-records bg-white rounded-2xl border border-gray-100 shadow-sm overflow-visible">
                 <div className="overflow-x-auto overflow-y-visible">
                     <table className="w-full text-left text-xs">
                         <thead>
@@ -582,6 +589,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                 <th className="pl-4 pr-2 py-3 w-8">
                                     <input
                                         type="checkbox"
+                                        aria-label="Select leads on this page"
                                         checked={paged.length > 0 && selectedIds.size === paged.length}
                                         onChange={toggleSelectAll}
                                         className="w-3.5 h-3.5 rounded border-gray-300 text-gray-900 focus:ring-gray-400 cursor-pointer"
@@ -629,9 +637,10 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                             isExpanded ? "bg-blue-50/30" : isSelected ? "bg-amber-50/30" : "hover:bg-gray-50/50"
                                         }`}
                                     >
-                                        <td className="pl-4 pr-2 py-2.5">
+                                        <td data-field="Select" className="pl-4 pr-2 py-2.5">
                                             <input
                                                 type="checkbox"
+                                                aria-label={`Select ${l.name}`}
                                                 checked={isSelected}
                                                 onChange={() => toggleSelect(l.id)}
                                                 className="w-3.5 h-3.5 rounded border-gray-300 text-gray-900 focus:ring-gray-400 cursor-pointer"
@@ -639,9 +648,10 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                         </td>
 
                                         {/* Expand toggle — chevron rotates when open. */}
-                                        <td className="pr-2 py-2.5">
+                                        <td data-field="Details" className="pr-2 py-2.5">
                                             <button
                                                 type="button"
+                                                aria-expanded={isExpanded}
                                                 onClick={() => toggleExpand(l.id)}
                                                 className="inline-flex items-center justify-center w-5 h-5 rounded text-gray-400 hover:text-gray-900 hover:bg-gray-100 transition-colors"
                                                 title={isExpanded ? "Collapse details" : "Expand details"}
@@ -653,10 +663,10 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                             </button>
                                         </td>
 
-                                        <td className="px-3 py-2.5">
+                                        <td data-field="Lead" className="px-3 py-2.5">
                                             <Link
                                                 href={`${portalBase}/leads/${l.id}`}
-                                                className="flex items-center gap-2.5 min-w-[180px] group/lead"
+                                                className="lv-lead-link flex items-center gap-2.5 min-w-[180px] group/lead"
                                             >
                                                 <div className="relative flex-shrink-0">
                                                     {/* Avatar circle doubles as the priority indicator (same as the
@@ -696,7 +706,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                         </td>
 
                                         {/* STAGE — clickable pill, opens stage picker */}
-                                        <td className="px-3 py-2.5 relative">
+                                        <td data-field="Stage" className="px-3 py-2.5 relative">
                                             <StagePicker
                                                 lead={l}
                                                 stages={statuses}
@@ -709,7 +719,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                         </td>
 
                                         {/* CONTACT — email + phone merged into one column */}
-                                        <td className="px-3 py-2.5">
+                                        <td data-field="Contact" className="px-3 py-2.5">
                                             <div className="flex flex-col gap-0.5 min-w-0">
                                                 <div className="inline-flex items-center gap-1.5 text-gray-600">
                                                     <Mail size={11} className="text-gray-300 flex-shrink-0" />
@@ -728,7 +738,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                             country underneath. Falls back to
                                             country-only when the lead never
                                             told us their city. */}
-                                        <td className="px-3 py-2.5">
+                                        <td data-field="Location" className="px-3 py-2.5">
                                             {l.residence_city || l.residence_country || l.country ? (
                                                 <div className="flex items-start gap-1.5">
                                                     <MapPin size={11} className="text-gray-300 flex-shrink-0 mt-0.5" />
@@ -750,7 +760,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                             for staff-added leads). Hidden in portals that
                                             don't deal with recruiting agents (immigration). */}
                                         {showAgentColumn && (
-                                            <td className="px-3 py-2.5">
+                                            <td data-field="Affiliate partner" className="px-3 py-2.5">
                                                 {l.agent ? (
                                                     <div className="inline-flex items-center gap-1.5 text-gray-700" title={`Recruited by ${l.agent.name}`}>
                                                         <Avatar name={l.agent.name} src={l.agent.avatar_url} colorKey={l.agent.id} size={20} />
@@ -767,7 +777,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                             so the two tables read the same. `checklist_total`
                                             already excludes items staff hid from the tracker
                                             for this lead. */}
-                                        <td className="px-3 py-2.5">
+                                        <td data-field="Docs" className="px-3 py-2.5">
                                             {l.checklist_total > 0 ? (
                                                 <div className="flex items-center gap-2 min-w-[100px]" title={`${l.checklist_submitted} of ${l.checklist_total} checklist items submitted`}>
                                                     <div className="h-1.5 flex-1 rounded-full bg-gray-100 overflow-hidden">
@@ -790,13 +800,13 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                             visa catalogue; saving updates leads.inz_visa_type.
                                             Does NOT drive the tracker's document checklist —
                                             education/general leads always get the 16-doc set. */}
-                                        <td className="px-3 py-2.5 w-[160px]">
+                                        <td data-field="Visa" className="px-3 py-2.5 w-[160px]">
                                             <VisaCell lead={l} options={visaOptions} onChange={changeVisa} disabled={isSaving} />
                                         </td>
 
                                         {/* UPDATED — the last staff activity on this lead:
                                             when, who, and what they changed. */}
-                                        <td className="px-3 py-2.5 whitespace-nowrap">
+                                        <td data-field="Updated" className="px-3 py-2.5 whitespace-nowrap">
                                             <div className="text-gray-600">
                                                 {fmtDateShort(l.updated_at)}
                                                 <span className="text-gray-400"> · {fmtTime(l.updated_at)}</span>
@@ -811,7 +821,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                                             )}
                                         </td>
 
-                                        <td className="px-3 py-2.5 pr-4 text-right">
+                                        <td data-field="Actions" className="px-3 py-2.5 pr-4 text-right">
                                             <div className="inline-flex items-center gap-1">
                                                 {/* Registration snapshot — only for leads that came in via
                                                     /register. Reads the form-as-filled from lead + JSON. */}
@@ -857,7 +867,7 @@ export default function SalesLeads({ leads = [], statuses = [], programs = [], s
                 </div>
 
                 {filtered.length > 0 && (
-                    <div className="border-t border-gray-100 px-4 sm:px-5 py-3 flex items-center justify-between text-xs text-gray-500">
+                    <div className="lv-pager border-t border-gray-100 px-4 sm:px-5 py-3 flex items-center justify-between text-xs text-gray-500">
                         <div className="flex items-center gap-3">
                             <span>Page {safePage} of {totalPages}</span>
                             {selectedIds.size > 0 && (
@@ -2892,6 +2902,7 @@ function VisaCell({ lead, options = [], onChange, disabled = false }) {
             disabled={disabled}
             onClick={(e) => e.stopPropagation()}
             onChange={(e) => onChange(lead, e.target.value)}
+            aria-label={`Visa for ${lead.name}`}
             title={current || "No visa selected"}
             className={`w-[150px] truncate text-[11px] rounded-md border px-2 py-1.5 outline-none transition-colors cursor-pointer disabled:opacity-50 ${
                 current
@@ -2927,7 +2938,7 @@ export function StagePicker({ lead, stages, open, onToggle, onClose, onSelect, i
             const spaceBelow = window.innerHeight - r.bottom;
             const flipUp = spaceBelow < MENU_MAX && r.top > spaceBelow;
             setMenuPos({
-                left: Math.max(8, r.left),
+                left: Math.max(8, Math.min(r.left, window.innerWidth - 288)),
                 top: flipUp ? undefined : Math.round(r.bottom + 4),
                 bottom: flipUp ? Math.round(window.innerHeight - r.top + 4) : undefined,
             });

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import GuideReply from './GuideReply';
 import { router } from '@inertiajs/react';
 import { ArrowUp, BookOpen, History, LockKeyhole, MessageSquare, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { epAgentClient as api } from '../../lib/epAgentClient';
@@ -97,6 +98,7 @@ export default function ConversationPanel({ portal = 'education', portals = [por
     const refresh = () => { if (saving) return; list(); if (active) load(active); };
     const save = async event => {
         event.preventDefault(); const text = draft.trim(); if (!text || saving || locked || loading) return;
+        const saveNote = event.nativeEvent.submitter?.value === 'note';
         setSaving(true); setError(''); setNotice(''); const version = ++chatVersion.current; ++listVersion.current;
         let id = active, persisted = false;
         try {
@@ -113,13 +115,40 @@ export default function ConversationPanel({ portal = 'education', portals = [por
             if (!authorized(saved)) return;
             if (!saved.ok) throw Error();
             persisted = true; setMessages(previous => [...previous, saved.data]); setDraft('');
-            setNotice('Request saved privately. AI generation is off; no reply has been generated.');
-            const run = await api.run(id, crypto.randomUUID());
+            if (saveNote) {
+                setNotice('Private note saved.');
+                return;
+            }
+            setNotice('Checking portal guides and your permitted workspace…');
+            const run = await api.run(id, `guide:${saved.data.id}`, saved.data.id);
             if (!alive.current || version !== chatVersion.current) return;
             if (!authorized(run)) return;
-            if (!run.ok) setError('Your request is saved, but its task status could not load. Refresh before retrying.');
+            if (run.ok && run.data.state === 'succeeded') {
+                await load(id);
+            } else {
+                setNotice('Your request is saved. No reply was generated.');
+                if (!run.ok) setError('The guide could not answer. Check that the conversation is current.');
+            }
         } catch {
-            if (alive.current && version === chatVersion.current) setError(persisted ? 'Your request is saved, but its task status could not load. Refresh before retrying.' : 'Request not saved or not confirmed. Your text is kept below. Refresh history before retrying.');
+            if (!alive.current || version !== chatVersion.current) return;
+            setNotice('');
+            setError(persisted ? 'Your request is saved, but the guide could not load. Refresh before retrying.' : 'Request not saved or not confirmed. Your text is kept below. Refresh history before retrying.');
+        } finally { if (alive.current) setSaving(false); }
+    };
+    const explain = async replyId => {
+        if (saving || locked || loading) return;
+        const version = ++chatVersion.current;
+        setSaving(true); setError(''); setNotice('Asking OpenAI…');
+        try {
+            const result = await api.explain(active, replyId);
+            if (!alive.current || version !== chatVersion.current || !authorized(result)) return;
+            if (!result.ok) throw Error();
+            await load(active);
+        } catch {
+            if (alive.current && version === chatVersion.current) {
+                setNotice('');
+                setError('No AI explanation confirmed. Your guide is still available. Refresh before trying again or check the budget with an admin.');
+            }
         } finally { if (alive.current) setSaving(false); }
     };
     const archive = async id => {
@@ -135,6 +164,11 @@ export default function ConversationPanel({ portal = 'education', portals = [por
         finally { if (alive.current) setSaving(false); }
     };
     const portalName = currentPortal === 'immigration' ? 'Immigration' : 'Education';
+    const prompts = [
+        'What should I work on today?',
+        currentPortal === 'immigration' ? 'Where can I find an engagement?' : 'How do I prepare a study proposal?',
+        currentPortal === 'immigration' ? 'Where do I upload supporting documents?' : 'Where can I check student intakes?',
+    ];
     return <div className={`ep-conversation ${embedded ? 'ep-embedded' : ''}`}>
         <aside className={`ep-history ${historyOpen ? 'is-open' : ''}`} aria-label="Your private conversations">
             <button type="button" className="ep-primary" onClick={newChat} disabled={saving || loading || accessLost}><Plus size={16} /> New conversation</button>
@@ -156,16 +190,23 @@ export default function ConversationPanel({ portal = 'education', portals = [por
             {context && <div className="ep-record-context"><BookOpen size={15} /><span>{context.label}</span><small>Record context</small></div>}
             <div className="ep-message-list" aria-label="Messages" aria-busy={loading}>
                 {moreMessages && <button type="button" className="ep-text-button" onClick={() => load(active, messages[0]?.id)}>Earlier messages</button>}
-                {loading ? <p role="status" className="ep-muted">Loading your conversation…</p> : !messages.length && !locked ? <div className="ep-chat-empty"><MessageSquare size={32} /><h3>What are we working on?</h3><p>Keep your requests and working notes together in a private conversation.</p><p className="ep-muted">AI generation is off. You can save requests; Ep cannot produce a reply or take action yet.</p></div> : null}
-                {messages.map(message => <article className={`ep-message ep-message-${message.role}`} key={message.id}><span>{message.role === 'user' ? 'You' : 'Ep Agent'}</span><p>{message.content}</p></article>)}
+                {loading ? <p role="status" className="ep-muted">Loading your conversation…</p> : !messages.length && !locked ? <div className="ep-chat-empty"><MessageSquare size={32} /><h3>How can I help?</h3>
+                    <p>Find a page, look up a guide or plan your {portalName} work.</p>
+                    <div className="ep-guide-prompts">{prompts.map(prompt => <button type="button" key={prompt}
+                        disabled={!!draft.trim() || saving} onClick={() => { setDraft(prompt); document.getElementById(`ep-draft-${embedded ? 'dock' : 'page'}`)?.focus(); }}>{prompt}</button>)}</div></div> : null}
+                {messages.map(message => <article className={`ep-message ep-message-${message.role}`} key={message.id}><span>{message.role === 'user' ? 'You' : 'Ep Agent'}</span><p>{message.content}</p>
+                    {message.role === 'assistant' && message.links && <GuideReply message={message} busy={saving || loading}
+                        explain={!locked && messages.at(-1) === message ? () => explain(message.id) : null} />}
+                </article>)}
                 {notice && <p className="ep-notice" role="status">{notice}</p>}<div ref={end} />
             </div>
             <form className="ep-compose" onSubmit={save}>
                 <div className="ep-compose-top"><label htmlFor={`ep-draft-${embedded ? 'dock' : 'page'}`}>Your request</label>{!active && !context && portals.length > 1 && <select aria-label="Conversation portal" value={currentPortal} disabled={saving || !!draft.trim()} onChange={event => setPortal(event.target.value)}>{portals.map(value => <option key={value} value={value}>{value === 'immigration' ? 'Immigration' : 'Education'}</option>)}</select>}</div>
-                <textarea id={`ep-draft-${embedded ? 'dock' : 'page'}`} rows={3} maxLength={8000} value={draft} disabled={locked || saving || loading} placeholder="Write a request or working note…" onChange={event => setDraft(event.target.value)} />
-                <div className="ep-compose-bottom"><span>Saved privately · No AI generation</span><div>{draft && <button type="button" className="ep-text-button" disabled={saving} onClick={() => setDraft('')}>Clear draft</button>}<button type="submit" className="ep-primary" disabled={!draft.trim() || saving || locked || loading}>{saving ? 'Saving…' : 'Save request'} <ArrowUp size={16} /></button></div></div>
+                <textarea id={`ep-draft-${embedded ? 'dock' : 'page'}`} rows={3} maxLength={8000} value={draft} disabled={locked || saving || loading} placeholder="Ask about a workflow or your next task…" onChange={event => setDraft(event.target.value)} />
+                <div className="ep-compose-bottom"><span>Local guide · Read only</span><div>{draft && <button type="button" className="ep-text-button" disabled={saving} onClick={() => setDraft('')}>Clear</button>}<button type="submit" className="ep-primary" disabled={!draft.trim() || saving || locked || loading}>{saving ? 'Saving…' : 'Ask EP'} <ArrowUp size={16} /></button>
+                <button type="submit" value="note" className="ep-text-button" disabled={!draft.trim() || saving || locked || loading}>Save note</button></div></div>
             </form>
         </section>
-        {!embedded && <aside className="ep-context"><h2>Working with you</h2><strong>Ep Agent</strong><p>With Ep {portalName}</p><h3>Conversation context</h3><p>{context?.label || `General ${portalName.toLowerCase()} conversation`}</p><h3>What stays private</h3><p>Your messages, notes and conversation history. Admins can see permitted task and usage metadata.</p><h3>Available now</h3><p>Private request history and record context.</p><h3>Not connected yet</h3><p>AI replies, knowledge retrieval, follow-ups, voice and document creation.</p></aside>}
+        {!embedded && <aside className="ep-context"><h2>Working with you</h2><strong>Ep Agent</strong><p>With Ep {portalName}</p><h3>Conversation context</h3><p>{context?.label || `General ${portalName.toLowerCase()} conversation`}</p><h3>What stays private</h3><p>Your messages, notes and conversation history. Admins can see permitted task and usage metadata.</p><h3>Available now</h3><p>Search portal guides and review assigned work. Suggestions reflect the time you asked. Ask again to refresh.</p><h3>Using AI</h3><p>Ask EP searches locally. Where enabled, you can choose to send your last question to OpenAI using Luvep’s budget. Keep confidential details out of that question.</p></aside>}
     </div>;
 }

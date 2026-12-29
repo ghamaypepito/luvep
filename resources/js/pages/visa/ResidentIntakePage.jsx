@@ -1,4 +1,5 @@
 import VifSupplementFields from '@/components/visa/VifSupplementFields';
+import TypedIntakeUploads, { typedUploadLabel } from '@/components/visa/TypedIntakeUploads';
 import React, { useState, useEffect, useRef } from 'react';
 import { Head, useForm, usePage } from '@inertiajs/react';
 import {
@@ -1497,7 +1498,7 @@ function StepDocuments({ data, setData, docChecked, docTotal, existingFiles, ser
     const filesOf = (k) => (data.document_files?.[k] || []).filter((f) => f instanceof File);
     const uploadedCount = items.reduce((n, it) => n + (filesOf(it.key).length > 0 ? 1 : 0), 0);
     const totalFiles = Object.keys(data.document_files || {}).reduce((n, k) => n + filesOf(k).length, 0);
-    const otherFiles = filesOf('other');
+    const existingTypedFiles = Object.entries(existingFiles || {}).filter(([key]) => typedUploadLabel(key));
 
     const renderFileChip = (k, f, index) => (
         <div key={index} className="inline-flex items-center gap-3 bg-white border border-gray-200 rounded-xl px-3 py-2 max-w-full">
@@ -1519,7 +1520,7 @@ function StepDocuments({ data, setData, docChecked, docTotal, existingFiles, ser
             <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4">
                 <div>
                     <h2 className="text-3xl font-black text-[#282728] uppercase tracking-tighter mb-3">Document Checklist</h2>
-                    <p className="text-sm text-gray-500">Tick each checklist item you have. Attach supporting files in their named section. Each file can be up to 10 MB.</p>
+                    <p className="text-sm text-gray-500">Tick each checklist item you have. Each attachment can be up to 10 MB.</p>
                 </div>
                 <div className="flex items-center gap-8">
                     <div className="text-center">
@@ -1536,13 +1537,10 @@ function StepDocuments({ data, setData, docChecked, docTotal, existingFiles, ser
             <div className="space-y-3">
                 {items.map((it) => {
                     const checked = !!data.documents[it.key];
-                    const files = filesOf(it.key);
-                    const err = fileErrors[it.key];
-                    const active = checked || files.length > 0;
                     return (
                         <div
                             key={it.key}
-                            className={`p-5 border rounded-2xl transition-all ${active ? 'border-[#00A693] bg-[#00A693]/5' : 'border-gray-100 bg-white'}`}
+                            className={`p-5 border rounded-2xl transition-all ${checked ? 'border-[#00A693] bg-[#00A693]/5' : 'border-gray-100 bg-white'}`}
                         >
                             <div className="flex items-start gap-4">
                                 <input
@@ -1555,33 +1553,18 @@ function StepDocuments({ data, setData, docChecked, docTotal, existingFiles, ser
                                     <div className="text-sm font-bold uppercase tracking-wide leading-tight text-[#282728]">{it.title}</div>
                                     <p className="text-xs text-gray-500 mt-1 leading-relaxed">{it.desc}</p>
 
-                                    {files.length > 0 && (
-                                        <div className="mt-3 flex flex-wrap gap-2">
-                                            {files.map((f, i) => renderFileChip(it.key, f, i))}
-                                        </div>
-                                    )}
-
-                                    <div className="mt-3">
-                                        <label className="inline-flex items-center gap-2 px-4 py-2 border border-dashed border-gray-300 rounded-xl text-[11px] font-bold uppercase tracking-[0.15em] text-gray-600 hover:border-[#00A693] hover:text-[#00A693] hover:bg-[#00A693]/5 cursor-pointer transition-all">
-                                            <Plus size={14} /> {files.length > 0 ? 'Attach another PDF' : 'Attach PDF'}
-                                            <input
-                                                type="file"
-                                                accept="application/pdf,.pdf"
-                                                multiple
-                                                className="hidden"
-                                                onChange={(e) => { handleFiles(it.key, e.target.files); e.target.value = ''; }}
-                                            />
-                                        </label>
-                                        {err && <p className="text-[10px] font-black text-red-500 uppercase tracking-widest mt-2">{err}</p>}
-                                    </div>
                                 </div>
-                                {active && <CheckCircle size={18} className="text-[#00A693] flex-shrink-0 mt-0.5" />}
+                                {checked && <CheckCircle size={18} className="text-[#00A693] flex-shrink-0 mt-0.5" />}
                             </div>
                         </div>
                     );
                 })}
             </div>
 
+            <TypedIntakeUploads data={data} setData={setData} errors={serverErrors} />
+            {existingTypedFiles.length > 0 && <ul aria-label="Already attached documents" className="space-y-1 text-sm text-gray-600">
+                {existingTypedFiles.map(([key, files]) => <li key={key}>{typedUploadLabel(key)} · {Array.isArray(files) ? files.length : 1} attached</li>)}
+            </ul>}
             {['Applicant', 'Partner'].map(group => (
                 <section key={group} aria-label={`${group} supporting documents`} className="space-y-3">
                     <h3 className="text-lg font-bold text-[#282728]">{group} supporting documents</h3>
@@ -1610,40 +1593,6 @@ function StepDocuments({ data, setData, docChecked, docTotal, existingFiles, ser
                 </section>
             ))}
 
-            {/* ── Other supporting documents ───────────────────────────── */}
-            <div className={`rounded-2xl border-2 border-dashed p-5 ${otherFiles.length > 0 ? 'border-[#00A693] bg-[#00A693]/5' : 'border-gray-200 bg-gray-50/50'}`}>
-                <div className="flex items-start gap-4">
-                    <div className="w-9 h-9 rounded-xl bg-white border border-gray-200 flex items-center justify-center flex-shrink-0">
-                        <FileCheck2 size={16} className="text-[#00A693]" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                        <div className="text-sm font-bold uppercase tracking-wide text-[#282728]">Other supporting documents</div>
-                        <p className="text-xs text-gray-500 mt-1 leading-relaxed">
-                            Attach supporting files with no matching designation, such as extra reference letters. PDFs only, up to 10 MB each.
-                        </p>
-
-                        {otherFiles.length > 0 && (
-                            <div className="mt-3 flex flex-wrap gap-2">
-                                {otherFiles.map((f, i) => renderFileChip('other', f, i))}
-                            </div>
-                        )}
-
-                        <div className="mt-3">
-                            <label className="inline-flex items-center gap-2 px-4 py-2 border border-dashed border-gray-300 rounded-xl text-[11px] font-bold uppercase tracking-[0.15em] text-gray-600 hover:border-[#00A693] hover:text-[#00A693] hover:bg-[#00A693]/5 cursor-pointer transition-all bg-white">
-                                <Plus size={14} /> {otherFiles.length > 0 ? 'Add another document' : 'Add documents'}
-                                <input
-                                    type="file"
-                                    accept="application/pdf,.pdf"
-                                    multiple
-                                    className="hidden"
-                                    onChange={(e) => { handleFiles('other', e.target.files); e.target.value = ''; }}
-                                />
-                            </label>
-                            {fileErrors.other && <p className="text-[10px] font-black text-red-500 uppercase tracking-widest mt-2">{fileErrors.other}</p>}
-                        </div>
-                    </div>
-                </div>
-            </div>
         </div>
     );
 }

@@ -16,7 +16,7 @@ class LeadTask extends Model
 
     public const TYPES = ['call', 'email', 'meeting', 'document', 'follow_up', 'internal', 'other'];
 
-    public const DEPARTMENTS = ['sales', 'education', 'immigration', 'accommodation', 'finance', 'admin'];
+    public const DEPARTMENTS = ['sales', 'education', 'immigration', 'accommodation', 'finance', 'marketing', 'admin'];
 
     public const STATUSES = ['not_started', 'in_progress', 'in_review', 'completed'];
 

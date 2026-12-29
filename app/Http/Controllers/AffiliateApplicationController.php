@@ -4,10 +4,12 @@ namespace App\Http\Controllers;
 
 use App\Models\AffiliateApplication;
 use App\Models\AgentAgreement;
+use App\Models\User;
 use App\Services\AffiliateOnboarding;
 use App\Services\AgentAgreementService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class AffiliateApplicationController extends Controller
@@ -21,14 +23,9 @@ class AffiliateApplicationController extends Controller
     {
         $request->validate(['intent' => 'sometimes|in:save,submit']);
         $draft = $request->input('intent') === 'save';
-        $data = $request->validate([
-            'name' => 'required|string|max:255', 'email' => 'required|string|email|max:255',
-            'phone' => ($draft ? 'nullable' : 'required').'|string|max:60', 'location' => ($draft ? 'nullable' : 'required').'|string|max:255', 'company' => 'nullable|string|max:255', 'consent' => 'required|accepted',
-        ]);
-        $data['email'] = mb_strtolower(trim($data['email']));
-        $data['phone'] = $data['phone'] ?? '';
-        $data['location'] = $data['location'] ?? '';
-        unset($data['consent']);
+        $contact = $request->validate(['email' => 'required|string|email|max:255', 'consent' => 'required|accepted']);
+        $data = $this->applicationDetails($request, ! $draft, 'individual');
+        $data['email'] = mb_strtolower(trim($contact['email']));
         $onboarding->submit($data, $draft);
 
         return to_route('affiliate.apply')->with('application_submitted', true);
@@ -39,21 +36,33 @@ class AffiliateApplicationController extends Controller
         abort_unless($application->verified_at, 403);
         $request->validate(['intent' => 'required|in:save,submit', 'draft_version' => 'required|integer|min:0']);
         $submit = $request->input('intent') === 'submit';
-        $data = $request->validate([
-            'name' => 'required|string|max:255', 'phone' => ($submit ? 'required' : 'nullable').'|string|max:60',
-            'location' => ($submit ? 'required' : 'nullable').'|string|max:255', 'company' => 'nullable|string|max:255',
-        ]);
-        $data['phone'] = $data['phone'] ?? '';
-        $data['location'] = $data['location'] ?? '';
+        $data = $this->applicationDetails($request, $submit, $application->applicant_type);
         $onboarding->saveDraft($application, $data, (int) $request->input('draft_version'), $submit);
 
         return redirect()->to($application->signedUrl('status', null, $this->expiry($request)))->with('success', $submit ? 'Application submitted for review.' : 'Application saved. Return using your private link.');
     }
 
+    private function applicationDetails(Request $request, bool $submit, string $defaultType): array
+    {
+        $type = $request->validate(['applicant_type' => 'sometimes|required|in:individual,company'])['applicant_type'] ?? $defaultType;
+        $data = $request->validate([
+            'name' => 'required|string|max:255', 'phone' => ($submit ? 'required' : 'nullable').'|string|max:60',
+            'location' => ($submit ? 'required' : 'nullable').'|string|max:255', 'company' => 'nullable|string|max:255',
+        ], [], ['name' => $type === 'company' ? 'company name' : 'full name']);
+        $data['applicant_type'] = $type;
+        if ($type === 'company') {
+            $data['company'] = $data['name'];
+        }
+        $data['phone'] = $data['phone'] ?? '';
+        $data['location'] = $data['location'] ?? '';
+
+        return $data;
+    }
+
     public function resend(Request $request, AffiliateOnboarding $onboarding)
     {
         $email = $request->validate(['email' => 'required|string|email|max:255'])['email'];
-        $application = AffiliateApplication::where('email', mb_strtolower(trim($email)))->first();
+        $application = AffiliateApplication::where('email', mb_strtolower(trim($email)))->whereNull('archived_at')->first();
         if ($application) {
             $onboarding->sendStatus($application);
         }
@@ -63,7 +72,17 @@ class AffiliateApplicationController extends Controller
 
     public function verify(Request $request, AffiliateApplication $application)
     {
-        AffiliateApplication::whereKey($application->id)->whereNull('verified_at')->update(['verified_at' => now()]);
+        DB::transaction(function () use ($application) {
+            $partner = $application->user_id ? User::query()->lockForUpdate()->find($application->user_id) : null;
+            $locked = AffiliateApplication::query()->lockForUpdate()->findOrFail($application->id);
+            // Refuse a previously opened link if staff changed the address while it was open.
+            abort_unless($locked->uuid === $application->uuid && ! $locked->archived_at
+                && $locked->user_id === $partner?->id && (! $partner || ($partner->role === User::ROLE_AGENT && $partner->email === $locked->email)), 404);
+            if (! $locked->verified_at) {
+                $locked->update(['verified_at' => now()]);
+                $partner?->forceFill(['email_verified_at' => $locked->verified_at])->save();
+            }
+        });
 
         return redirect()->to($application->signedUrl('status', null, $this->expiry($request)));
     }
@@ -83,10 +102,10 @@ class AffiliateApplicationController extends Controller
 
         return inertia('affiliate/Progress', [
             'application' => ['name' => $application->name, 'status' => $application->status()],
-            'draft' => $application->verified_at && ! $application->submitted_at && ! $application->decision ? $application->only(['name', 'email', 'phone', 'location', 'company', 'draft_version']) + [
+            'draft' => ! $application->archived_at && $application->verified_at && ! $application->submitted_at && ! $application->decision ? $application->only(['name', 'email', 'phone', 'location', 'company', 'applicant_type', 'draft_version']) + [
                 'save_url' => $application->signedUrl('save', null, $expires),
             ] : null,
-            'verifyUrl' => ! $application->verified_at ? $application->signedUrl('verify', null, $expires) : null,
+            'verifyUrl' => ! $application->archived_at && ! $application->verified_at ? $application->signedUrl('verify', null, $expires) : null,
             'setupUrl' => $application->activated_at && $application->matchesPartner($partner) && $partner->is_active ? route('password.request') : null,
             'agreement' => $agreement ? [
                 'id' => $agreement->id, 'version' => $agreement->version, 'status' => $agreement->statusLabel(),

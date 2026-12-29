@@ -18,7 +18,17 @@ class HrActionRequired extends Notification
 
     public function toArray(object $notifiable): array
     {
-        return ['title' => 'Luvep HR update', 'body' => 'An HR record has been submitted or updated. Sign in to view the information available to you.', 'link' => app(HrNotificationRecipients::class)->link($this->event, $notifiable)];
+        $recipients = app(HrNotificationRecipients::class);
+        $link = $recipients->link($this->event, $notifiable);
+        if (in_array($this->event->type, ['equipment.issued', 'equipment.acknowledgement_requested'], true)
+            && $notifiable->id === $recipients->employee($this->event)?->user_id) {
+            return ['title' => 'Equipment acknowledgement required', 'body' => 'Sign in to HR Space to review and sign for the equipment issued to you, or report a concern.', 'link' => $link.'?scope=mine'];
+        }
+        if ($this->event->type === 'equipment.concern_raised') {
+            return ['title' => 'Equipment concern submitted', 'body' => 'Sign in to HR Space to review the equipment acknowledgement.', 'link' => $link];
+        }
+
+        return ['title' => 'Luvep HR update', 'body' => 'An HR record has been submitted or updated. Sign in to view the information available to you.', 'link' => $link];
     }
 
     public function toMail(object $notifiable): MailMessage

@@ -5,14 +5,16 @@ import { Head, router, Link } from "@inertiajs/react";
 import { toast } from "sonner";
 import {
     FileSignature, Search, Plus, X, Download, Check,
-    FileText, Loader2, Mail, Eye, Archive, ExternalLink, Copy, Link2, ScrollText, Send as SendIcon, CheckCircle2,
+    FileText, Loader2, Mail, Eye, Archive, ExternalLink, Copy, Link2, ScrollText, Send as SendIcon, CheckCircle2, Pencil, Upload,
 } from "lucide-react";
 import { AvatarPhoto } from "@/components/ui/Avatar";
 import { confirmDialog } from "@/components/ui/ConfirmDialog";
 import GenerationProgress from "@/components/ui/GenerationProgress";
 import EngagementEmailReview from "@/components/immigration/EngagementEmailReview";
 import useEngagementWorkflow from "@/components/immigration/useEngagementWorkflow";
+import EngagementInvoiceRevision from "@/components/immigration/EngagementInvoiceRevision";
 import PdfDocumentPreview from "@/components/immigration/PdfDocumentPreview";
+import RowMenu from "../../../components/immigration/RowMenu";
 
 // Initials fallback for the profile avatar when there's no face image.
 const rowInitials = (name = "") =>
@@ -142,13 +144,13 @@ function ClientLink({ url }) {
     );
 }
 
-/**
- * Remove one pack from the active workspace without changing its documents or Finance.
- */
-function ArchiveEngagementButton({ caseId, caseName, packId, documentId }) {
+function EngagementRowActions({ row, canUploadSignature, canArchiveEngagement, onRevise, onAudit, onUpload }) {
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const inFlight = useRef(false);
+    const documentId = row.documents.find((doc) => doc.type_key !== "invoice")?.id;
+    const showUpload = canUploadSignature && !row.signed && !row.is_draft
+        && row.documents.some((doc) => ["written_agreement", "initial_consultation", "oia"].includes(doc.type_key) && !doc.signed);
     const finish = () => { inFlight.current = false; setBusy(false); };
     const showError = (errors) => {
         const detail = Object.values(errors || {}).flat().filter((value) => typeof value === "string" && value.trim()).join(" ");
@@ -165,11 +167,11 @@ function ArchiveEngagementButton({ caseId, caseName, packId, documentId }) {
         try {
             const ok = await confirmDialog({
                 title: "Archive engagement?",
-                message: `Remove this engagement for ${caseName} from the active Engagement list? Its documents, signing links and existing Finance records will remain unchanged.`,
+                message: `Remove this engagement for ${row.case_name} from the active Engagement list? Its documents, signing links and existing Finance records will remain unchanged.`,
                 confirmText: "Archive",
             });
             if (!ok) { finish(); return; }
-            router.post(`/portal/immigration/cases/${caseId}/engagement/archive`, { pack_id: packId || "legacy", document_id: documentId }, {
+            router.post(`/portal/immigration/cases/${row.case_id}/engagement/archive`, { pack_id: row.pack_id || "legacy", document_id: documentId }, {
                 preserveScroll: true,
                 preserveState: true,
                 onError: showError,
@@ -181,17 +183,21 @@ function ArchiveEngagementButton({ caseId, caseName, packId, documentId }) {
         }
     };
 
+    const items = [];
+    if (row.revisable_invoice_id) {
+        items.push({ key: "revise", label: "Revise invoice", icon: Pencil, onClick: onRevise });
+    }
+    items.push({ key: "audit", label: "Audit trail", icon: ScrollText, onClick: onAudit });
+    if (showUpload) {
+        items.push({ key: "upload", label: "Upload signature", icon: Upload, onClick: onUpload });
+    }
+    if (canArchiveEngagement) {
+        items.push({ key: "archive", label: "Archive engagement", icon: Archive, danger: true, disabled: busy || !documentId, onClick: remove });
+    }
+
     return (
         <div className="flex flex-col items-end gap-1">
-            <button
-                type="button"
-                onClick={remove}
-                disabled={busy || !documentId}
-                title={`Archive engagement for ${caseName}`}
-                className="w-7 h-7 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:border-gray-600 hover:bg-gray-50 transition-colors disabled:opacity-40"
-            >
-                {busy ? <Loader2 size={12} className="animate-spin" /> : <Archive size={13} />}
-            </button>
+            <RowMenu label={`Actions for ${row.case_name}`} items={items} />
             {error && <p role="alert" className="max-w-64 whitespace-normal text-xs text-rose-700">{error}</p>}
         </div>
     );
@@ -203,7 +209,7 @@ function ArchiveEngagementButton({ caseId, caseName, packId, documentId }) {
  * IAA standard docs), preview each live, then generate. The Written
  * Agreement's fees are pulled from the case's visa on the Visas page.
  */
-export default function Engagement({ cases = [], documents = [], generated = [], signers = [], default_signer_id = null, me_id = null, activityLog = [], search = "", canUploadSignature = false, canArchiveEngagement = false, internalSignatureNotificationsReady = false }) {
+export default function Engagement({ cases = [], documents = [], generated = [], signers = [], default_signer_id = null, me_id = null, activityLog = [], search = "", canUploadSignature = false, canArchiveEngagement = false, internalSignatureNotificationsReady = false, loadError = false }) {
     const [query, setQuery] = useState(search);
     useEffect(() => { setQuery(search); }, [search]);
     const searchEngagements = (value) => {
@@ -217,6 +223,7 @@ export default function Engagement({ cases = [], documents = [], generated = [],
     const [signatureFor, setSignatureFor] = useState(null);
     const [auditFor, setAuditFor] = useState(null);   // { case_name, audit } for the audit-trail modal
     const [manageFor, setManageFor] = useState(null); // the draft row being managed
+    const [revisionFor, setRevisionFor] = useState(null);
     const [preselectedCase, setPreselectedCase] = useState(null);
     const [view, setView] = useState("documents");    // "documents" | "log"
 
@@ -295,7 +302,12 @@ export default function Engagement({ cases = [], documents = [], generated = [],
                     <h2 className="text-[12px] font-bold uppercase tracking-[0.12em] text-gray-500">Generated documents</h2>
                 </div>
 
-                {generated.length === 0 ? (
+                {loadError ? (
+                    <div role="alert" className="px-5 py-12 text-center text-sm text-red-700">
+                        Could not load the engagement documents.{" "}
+                        <button type="button" onClick={() => router.reload()} className="font-semibold underline">Try again</button>
+                    </div>
+                ) : generated.length === 0 ? (
                     <div className="px-5 py-12 text-center text-sm text-gray-400">
                         {search ? "No engagement records match your search. Clear the search to see recent records." : <>No engagement documents generated yet. Click <span className="font-semibold text-gray-600">New</span> to start.</>}
                     </div>
@@ -377,6 +389,11 @@ export default function Engagement({ cases = [], documents = [], generated = [],
                                                 ) : (
                                                     <div className="text-[11px] text-gray-300">No client link</div>
                                                 )}
+                                                {(c.invoice_history?.length > 1 || c.invoice_history?.some((invoice) => invoice.voided)) && <details className="text-[11px]">
+                                                    <summary className="cursor-pointer font-semibold text-teal-800">Invoice history</summary>
+                                                    {c.invoice_history.map((invoice) => <a key={invoice.id} href={invoice.url} target="_blank" rel="noreferrer"
+                                                        className="block py-1 text-teal-800 underline">{invoice.number}{invoice.voided ? " · Void" : invoice.superseded ? " · Superseded" : " · Current"}</a>)}
+                                                </details>}
                                             </div>
                                         </td>
                                         {/* Consulting fee — our professional fee (ex GST). */}
@@ -447,23 +464,14 @@ export default function Engagement({ cases = [], documents = [], generated = [],
                                         </td>
                                         {/* Actions — inspect or archive only this workspace entry. */}
                                         <td className="px-3 py-3 pr-4 whitespace-nowrap">
-                                            <div className="flex items-center justify-end gap-1">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => setAuditFor({ caseName: c.case_name, audit: c.audit })}
-                                                    title="Audit trail"
-                                                    className="w-7 h-7 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:border-gray-900 hover:text-gray-900 transition-colors"
-                                                >
-                                                    <ScrollText size={13} />
-                                                </button>
-                                                {canUploadSignature && !c.signed && !c.is_draft && c.documents.some((doc) => ['written_agreement', 'initial_consultation', 'oia'].includes(doc.type_key) && !doc.signed) && <button type="button" onClick={() => setSignatureFor(c)} className="rounded-lg border px-2 py-1 text-[11px] font-semibold text-teal-800">Upload signature</button>}
-                                                {canArchiveEngagement && <ArchiveEngagementButton
-                                                    caseId={c.case_id}
-                                                    packId={c.pack_id}
-                                                    caseName={c.case_name}
-                                                    documentId={c.documents.find((doc) => doc.type_key !== "invoice")?.id}
-                                                />}
-                                            </div>
+                                            <EngagementRowActions
+                                                row={c}
+                                                canUploadSignature={canUploadSignature}
+                                                canArchiveEngagement={canArchiveEngagement}
+                                                onRevise={() => setRevisionFor(c)}
+                                                onAudit={() => setAuditFor({ caseName: c.case_name, audit: c.audit })}
+                                                onUpload={() => setSignatureFor(c)}
+                                            />
                                         </td>
                                     </tr>
                                 ))}
@@ -501,6 +509,7 @@ export default function Engagement({ cases = [], documents = [], generated = [],
             )}
 
             {signatureFor && <StaffSignatureUpload record={signatureFor} internalReady={internalSignatureNotificationsReady} onClose={() => setSignatureFor(null)} onSaved={() => router.reload({ preserveScroll: true })} />}
+            {revisionFor && <EngagementInvoiceRevision engagement={revisionFor} onClose={() => setRevisionFor(null)} />}
 
             {modalOpen && (
                 <NewEngagementModal

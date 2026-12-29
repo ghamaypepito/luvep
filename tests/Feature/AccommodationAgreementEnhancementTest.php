@@ -193,7 +193,7 @@ class AccommodationAgreementEnhancementTest extends TestCase
             'agreement_type' => 'standard_flatmate', 'data' => $data,
         ])->assertOk()->assertJsonPath('data.welcome_packages.total', 600)->json('html');
         $this->assertSameSectionOrder($preview, [
-            '>House Rules</h2>', '>Main Tenant [Exalt Property] Details</h3>', '>Exalt Welcome Packages</h2>', '>Signatures</h2>',
+            '>House Rules</h2>', '>Exalt Welcome Packages</h2>', '>Main Tenant [Exalt Property] Details</h3>', '>Signatures</h2>',
         ]);
         $this->assertStringContainsString('eggs (2 dozen)', $preview);
         $this->assertStringNotContainsString('Injected', $preview);
@@ -205,7 +205,14 @@ class AccommodationAgreementEnhancementTest extends TestCase
         $this->assertStringContainsString('600.00 NZD', $pdfText);
         $this->assertMatchesRegularExpression('/kitchen knife,\s+chopping board/', $pdfText);
         $source->update(['data' => []]);
-        $this->get(route('agreement.sign.document', $agreement->signingCredential()))->assertOk()->assertSee('600.00 NZD');
+        $signingDocument = route('agreement.sign.document', $agreement->signingCredential());
+        $this->get($signingDocument)->assertOk()->assertSee('600.00 NZD')
+            ->assertSeeInOrder(['House Rules', 'Exalt Welcome Packages', 'Main Tenant [Exalt Property] Details']);
+        $previousLayout = $agreement->data;
+        unset($previousLayout['welcome_packages_after_house_rules']);
+        $agreement->update(['data' => $previousLayout]);
+        $this->get($signingDocument)->assertOk()
+            ->assertSeeInOrder(['House Rules', 'Main Tenant [Exalt Property] Details', 'Exalt Welcome Packages']);
         $this->assertArrayNotHasKey('welcome_packages', $this->generate($source, $data)->data);
 
         $source->update(['data' => ['welcome_packages' => $snapshot]]);

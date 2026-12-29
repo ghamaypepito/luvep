@@ -64,6 +64,26 @@ class EngagementWorkflowController extends Controller
         ]);
     }
 
+    public function invoiceRevision(EngagementPackWorkflow $workflow, $id, int $invoice)
+    {
+        return response()->json($workflow->invoiceRevision($this->lead($id), $invoice));
+    }
+
+    public function prepareInvoiceRevision(Request $request, EngagementPackWorkflow $workflow, $id, int $invoice)
+    {
+        $data = $request->validate([
+            'draft_id' => 'nullable|integer|min:1',
+            'items' => 'required|array|min:1|max:100',
+            'items.*' => 'required|array:description,quantity,unit_price,includes_gst',
+            'items.*.description' => 'required|string|max:1500',
+            'items.*.quantity' => 'required|numeric|decimal:0,2|min:0.01|max:999',
+            'items.*.unit_price' => 'required|numeric|decimal:0,2|min:-9999999|max:9999999',
+            'items.*.includes_gst' => 'required|boolean',
+        ]);
+
+        return response()->json($workflow->prepareInvoiceRevision($this->lead($id), $invoice, $data));
+    }
+
     public function save(Request $request, EngagementPackWorkflow $workflow, $id)
     {
         $data = $request->validate(['token' => 'required|uuid']);
@@ -85,9 +105,9 @@ class EngagementWorkflowController extends Controller
     public function send(Request $request, EngagementPackWorkflow $workflow, $id)
     {
         $data = $request->validate(['token' => 'required|uuid']);
-        $workflow->send($this->lead($id), $data['token']);
+        $revised = $workflow->send($this->lead($id), $data['token']);
 
-        return response()->json(['message' => 'Engagement emailed to the client.']);
+        return response()->json(['message' => $revised ? 'Revised invoice emailed to the client.' : 'Engagement emailed to the client.']);
     }
 
     public function preview(Request $request, EngagementPackWorkflow $workflow, $id, string $kind, string $token, int $index)

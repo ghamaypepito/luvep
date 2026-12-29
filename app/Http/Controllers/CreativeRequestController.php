@@ -133,7 +133,7 @@ class CreativeRequestController extends Controller
         }
         $owner = $this->owner();
         if (! $owner) {
-            throw ValidationException::withMessages(['assignee' => 'Sharry’s active Luvep account could not be found. Contact an administrator before submitting.']);
+            throw ValidationException::withMessages(['assignee' => 'The configured creative request owner is unavailable. Contact an administrator before submitting.']);
         }
         unset($data['attachments'], $data['asset_attachments']);
         $data['final_due'] = $data['final_due'] ?? ($data['deadline'] ?? null);
@@ -173,10 +173,10 @@ class CreativeRequestController extends Controller
         } catch (\Throwable $e) {
             report($e);
 
-            return redirect('/creative-requests/'.$creative->id)->with('success', 'Creative request saved and assigned.')->with('error', 'The email alert could not be delivered. The request remains in Sharry’s queue.');
+            return redirect('/creative-requests/'.$creative->id)->with('success', 'Creative request saved and assigned.')->with('error', "The email alert could not be delivered. The request is still assigned to {$owner->name}.");
         }
 
-        return redirect('/creative-requests/'.$creative->id)->with('success', 'Creative request assigned to Sharry.');
+        return redirect('/creative-requests/'.$creative->id)->with('success', "Creative request assigned to {$owner->name}.");
     }
 
     private function authorizeRequest(Request $request, CreativeRequest $creative): User

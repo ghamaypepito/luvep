@@ -1,0 +1,32 @@
+{
+  "owners": {
+    "applicant": "Main applicant",
+    "sponsor": "Sponsor or supporting partner",
+    "partner": "Partner (not the sponsor)",
+    "family": "Child or other family member",
+    "other": "Someone else or unsure"
+  },
+  "types": {
+    "passport_pdf": "Full passport (all pages)",
+    "passport_bio_page": "Passport biographical page",
+    "face_image": "Passport-style face photo",
+    "current_nz_visa": "Current or most recent NZ visa",
+    "visa_copies": "Other or multiple NZ visa copies",
+    "cv": "CV or résumé",
+    "graduate_certificate": "Graduation certificate or diploma",
+    "transcript": "Academic transcript",
+    "education_certs": "Other or combined education evidence",
+    "birth_certificate": "Birth certificate",
+    "medical_certificate": "Medical or X-ray certificate",
+    "police_certificate": "Police clearance / PCC",
+    "english_test": "English proficiency test result",
+    "contracts": "Employment contracts and job description",
+    "employment_contract": "Employment contract",
+    "payslips": "Payslips",
+    "ird_summary": "IRD earnings summary",
+    "job_offer": "Job offer",
+    "job_token": "Job token or job check",
+    "anzsco_skills": "ANZSCO skills evidence",
+    "other": "Other supporting document"
+  }
+}

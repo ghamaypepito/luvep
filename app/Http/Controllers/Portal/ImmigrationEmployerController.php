@@ -39,21 +39,45 @@ class ImmigrationEmployerController extends Controller
             'search' => ['nullable', 'string', 'max:120'],
             'stage' => ['nullable', Rule::in(array_keys($stages))],
             'priority' => ['nullable', Rule::in([...array_keys(ImmigrationEmployer::PRIORITIES), 'none'])],
+            'assignment' => ['nullable', 'regex:/^(?:mine|unassigned|[1-9][0-9]{0,17})$/D'],
             'view' => ['nullable', Rule::in(['archived', 'documents', 'files', 'edit'])],
+            'tab' => ['nullable', Rule::in(['overview', 'company', 'contacts', 'documents', 'job-checks', 'activity'])],
             'sort' => ['nullable', Rule::in(['employer', 'stage', 'updated'])],
             'direction' => ['nullable', Rule::in(['asc', 'desc'])],
         ]);
         $search = $filters['search'] ?? '';
         $stage = $filters['stage'] ?? null;
         $priority = $filters['priority'] ?? null;
+        $assignment = $filters['assignment'] ?? null;
         $view = $filters['view'] ?? null;
         $sort = $filters['sort'] ?? 'employer';
         $direction = $filters['direction'] ?? 'asc';
-        $profile = $employer === null ? null : (clone $query)
+        $profile = $employer === null ? null : (clone $query)->with(['referrer:id,name', 'updater:id,name'])
             ->withExists(['portalAccount' => fn (Builder $account) => $account->withTrashed()])->findOrFail($employer);
         $cases = ImmigrationJobCheck::query();
         $files = $this->documents($user);
-        $counts = $profile ? null : $this->directoryCounts();
+        $counts = $viewCounts = null;
+        if (! $profile) {
+            $query
+                ->when($assignment, fn (Builder $records) => $assignment === 'unassigned'
+                    ? $records->whereNull('referred_to')
+                    : $records->where('referred_to', $assignment === 'mine' ? $user->id : (int) $assignment))
+                ->when($search !== '', fn (Builder $records) => $records->where(function (Builder $matches) use ($search) {
+                    $term = '%'.$search.'%';
+                    $matches->where('legal_name', 'like', $term)
+                        ->orWhere('trading_name', 'like', $term)
+                        ->orWhere('employer_identifier', 'like', $term);
+                }));
+            $counts = $this->directoryCounts((clone $query)->whereNull('archived_at'));
+            $query
+                ->when($stage, fn (Builder $records) => $records->where('stage', $stage))
+                ->when($priority, fn (Builder $records) => $priority === 'none'
+                    ? $records->whereNull('priority') : $records->where('priority', $priority));
+            $viewCounts = [
+                'active' => (clone $query)->whereNull('archived_at')->count(),
+                'archived' => (clone $query)->whereNotNull('archived_at')->count(),
+            ];
+        }
 
         return inertia('portal/immigration/EmployerDirectory', [
             'employer' => $profile,
@@ -66,33 +90,39 @@ class ImmigrationEmployerController extends Controller
                 ->selectSub((clone $files)->selectRaw('count(*)')->whereColumn('employer_id', 'immigration_employers.id'), 'file_count')
                 ->when($view === 'archived', fn (Builder $records) => $records->whereNotNull('archived_at'),
                     fn (Builder $records) => $records->whereNull('archived_at'))
-                ->when($stage, fn (Builder $records) => $records->where('stage', $stage))
-                ->when($priority, fn (Builder $records) => $priority === 'none'
-                    ? $records->whereNull('priority') : $records->where('priority', $priority))
-                ->when($search !== '', fn (Builder $employers) => $employers->where(function (Builder $matches) use ($search) {
-                    $term = '%'.$search.'%';
-                    $matches->where('legal_name', 'like', $term)
-                        ->orWhere('trading_name', 'like', $term)
-                        ->orWhere('employer_identifier', 'like', $term);
-                }))
                 ->tap(fn (Builder $records) => $this->sortDirectory($records, $sort, $direction, array_keys($stages)))
                 ->paginate(25)->withQueryString(),
             'jobChecks' => $profile ? ImmigrationJobCheck::where('employer_id', $profile->id)
                 ->select('id', 'role_title', 'stage', 'assigned_to')->with('assignee:id,name')
-                ->latest('id')->paginate(25) : null,
+                ->latest('id')->paginate(25)->withQueryString() : null,
             'documents' => $profile ? $this->documents($user)->where('employer_id', $profile->id)
                 ->whereNull('job_check_id')->latest('id')->get() : [],
             'fileHistory' => $profile && $view === 'files' ? (clone $files)->where('employer_id', $profile->id)
                 ->latest('id')->paginate(25)->withQueryString() : null,
+            'employerActivity' => $profile ? ActivityLog::query()
+                ->where('properties->employer_id', $profile->id)
+                ->whereNull('properties->job_check_id')
+                ->whereIn('action', [
+                    'immigration_employer.details_updated', 'immigration_employer.stage_changed',
+                    'immigration_employer.referral_updated', 'immigration_employer.archive_updated',
+                    'immigration_employer.document_uploaded', 'immigration_employer.portal_requested',
+                ])->latest('id')->limit(20)->get(['id', 'action', 'description', 'actor_name', 'created_at']) : [],
             'search' => $search,
             'stageFilter' => $stage,
             'priorityFilter' => $priority,
+            'assignmentFilter' => $assignment,
             'directoryView' => $view,
+            'profileTab' => match ($view) {
+                'documents', 'files' => 'documents',
+                'edit' => 'company',
+                default => $filters['tab'] ?? 'overview',
+            },
             'sortColumn' => $sort,
             'sortDirection' => $direction,
             'directoryCounts' => $counts,
+            'directoryViewCounts' => $viewCounts,
             'priorities' => ImmigrationEmployer::PRIORITIES,
-            'referralStaff' => ! $profile && $canManage ? $this->assignableStaff()->orderBy('name')->get(['id', 'name']) : [],
+            'referralStaff' => ! $profile || $canManage ? $this->assignableStaff()->orderBy('name')->get(['id', 'name']) : [],
             'canManage' => $canManage,
             'employerStages' => $stages,
             'employerStageOptions' => ImmigrationEmployer::stageOptions($profile?->stage),
@@ -120,16 +150,16 @@ class ImmigrationEmployerController extends Controller
         $records->orderBy('legal_name')->orderBy('id');
     }
 
-    private function directoryCounts(): array
+    private function directoryCounts(Builder $records): array
     {
-        $rows = ImmigrationEmployer::query()->whereNull('archived_at')
-            ->selectRaw('stage, priority, count(*) as total')->groupBy('stage', 'priority')->get();
+        $rows = $records->selectRaw('stage, priority, count(*) as total')->groupBy('stage', 'priority')->get();
         $stages = array_fill_keys(array_keys(ImmigrationEmployer::STAGES), 0);
         $priorities = array_fill_keys([...array_keys(ImmigrationEmployer::PRIORITIES), 'none'], 0);
         foreach ($rows as $row) {
             $stage = $row->stage ?? 'unstaged';
             $stages[$stage] = ($stages[$stage] ?? 0) + (int) $row->total;
-            $priorities[$row->priority ?? 'none'] += (int) $row->total;
+            $priority = $row->priority ?? 'none';
+            $priorities[$priority] = ($priorities[$priority] ?? 0) + (int) $row->total;
         }
 
         return ['stages' => $stages, 'priorities' => $priorities, 'total' => array_sum($stages)];
@@ -154,6 +184,10 @@ class ImmigrationEmployerController extends Controller
             }
             $record->forceFill(['referred_to' => $data['referred_to'], 'updated_by' => $user->id,
                 'update_summary' => $data['referred_to'] ? 'Employer referred' : 'Employer referral cleared'])->save();
+            ActivityLog::record('immigration_employer.referral_updated', [
+                'description' => $record->update_summary,
+                'properties' => ['employer_id' => $record->id],
+            ]);
         });
 
         return back()->with('success', 'Employer referral updated.');
@@ -172,6 +206,10 @@ class ImmigrationEmployerController extends Controller
                     'updated_by' => $user->id,
                     'update_summary' => $archive ? 'Employer archived' : 'Employer restored',
                 ])->save();
+                ActivityLog::record('immigration_employer.archive_updated', [
+                    'description' => $record->update_summary,
+                    'properties' => ['employer_id' => $record->id],
+                ]);
             }
         });
 
@@ -361,6 +399,9 @@ class ImmigrationEmployerController extends Controller
             if ($record->isDirty()) {
                 $record->forceFill(['updated_by' => $request->user()->id,
                     'update_summary' => $record->isDirty('stage') ? 'Employer stage updated' : 'Employer details updated']);
+                if (! $record->isDirty('stage')) {
+                    ActivityLog::record('immigration_employer.details_updated', ['properties' => ['employer_id' => $record->id]]);
+                }
             }
             $record->save();
         });

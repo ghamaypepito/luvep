@@ -6,6 +6,7 @@ import IntakeFormShell from '@/components/visa/IntakeFormShell';
 import IntakeConfirmModal from '@/components/visa/IntakeConfirmModal';
 import IntakeSuccessModal from '@/components/visa/IntakeSuccessModal';
 import IntakeTermsStep from '@/components/visa/IntakeTermsStep';
+import TypedIntakeUploads from '@/components/visa/TypedIntakeUploads';
 import {
     Field, TextField, TextareaField, DateField, SelectField, YesNoField, FieldGrid, SectionTitle,
 } from '@/components/visa/IntakeFields';
@@ -56,44 +57,8 @@ const FIELD_LABELS = {
 function loadDraft() {
     try {
         const raw = window.localStorage.getItem(DRAFT_KEY);
-        return raw ? JSON.parse(raw) : null;
+        return raw ? { ...JSON.parse(raw), document_files: {} } : null;
     } catch { return null; }
-}
-
-// Document rows for the "Work Interest & Qualifications" tab. Keys are the
-// contract with the backend (WorkIntakeController::DOCUMENT_KEYS) — don't rename.
-const WORK_INTEREST_DOCS = [
-    { key: 'passport', label: 'Passport' },
-    { key: 'job_offer', label: 'Job Offer' },
-    { key: 'job_token', label: 'Job Token / Job Check' },
-    { key: 'employment_contract', label: 'Employment Contract' },
-];
-const QUALIFICATION_DOCS = [
-    { key: 'current_nz_visa', label: 'Current NZ Visa Copy' },
-    { key: 'anzsco_skills', label: 'ANZSCO Skills 3, 4, 5 — supporting evidence', hint: 'If your work falls under ANZSCO Skill Level 3, 4 or 5.' },
-    { key: 'english_test', label: 'English Proficiency Test Result' },
-];
-
-// One upload row — PDF or image. Files are held in form state and posted on
-// submit (Inertia switches to multipart automatically when files are present).
-function DocRow({ id, label, hint, files = [], onChange }) {
-    const chosen = Array.isArray(files) ? files : (files ? [files] : []);
-    return (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white px-4 py-3">
-            <div className="min-w-0">
-                <p className="text-sm font-semibold text-[#282728]">{label}</p>
-                {hint && <p className="text-[11px] text-gray-500 mt-0.5">{hint}</p>}
-                {chosen.length > 0 && (
-                    <p className="text-[11px] text-emerald-600 font-medium mt-1 truncate">{chosen.map((f) => f.name).join(', ')}</p>
-                )}
-            </div>
-            <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-bold border border-gray-200 text-[#282728] hover:bg-gray-50 flex-shrink-0 cursor-pointer">
-                {chosen.length > 0 ? 'Replace' : 'Upload'}
-                <input id={id} type="file" accept="application/pdf,image/*" multiple className="hidden"
-                    onChange={(e) => onChange(Array.from(e.target.files || []))} />
-            </label>
-        </div>
-    );
 }
 
 export default function WorkInterestPage() {
@@ -490,40 +455,19 @@ export default function WorkInterestPage() {
         {
             title: 'Documents',
             render: () => {
-                const df = data.document_files || {};
                 const dq = data.documents || {};
-                const setFile = (key, files) => setData('document_files', { ...df, [key]: files });
                 const setAns = (key, val) => setData('documents', { ...dq, [key]: val });
                 return (
                     <>
                         <SectionTitle title="Work Interest & Qualifications" subtitle="Upload any documents you already have (PDF or image). You can provide the rest later." />
-
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#009688] mt-2 mb-2">Work interest</p>
-                        <div className="space-y-2">
-                            {WORK_INTEREST_DOCS.map((d) => (
-                                <DocRow key={d.key} id={`wd_${d.key}`} label={d.label} files={df[d.key]} onChange={(f) => setFile(d.key, f)} />
-                            ))}
+                        <div className="mb-4 rounded-xl border border-gray-200 bg-white px-4 py-3">
+                            <YesNoField
+                                label="Do you have a valid PCC? (valid 2 years from the date of your previous visa lodgement)"
+                                value={dq.valid_pcc || ''}
+                                onChange={(v) => setAns('valid_pcc', v)}
+                            />
                         </div>
-
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#009688] mt-6 mb-2">Qualifications</p>
-                        <div className="space-y-2">
-                            <div className="rounded-xl border border-gray-200 bg-white px-4 py-3">
-                                <YesNoField
-                                    label="Do you have a valid PCC? (valid 2 years from the date of your previous visa lodgement)"
-                                    value={dq.valid_pcc || ''}
-                                    onChange={(v) => setAns('valid_pcc', v)}
-                                />
-                                <div className="mt-2">
-                                    <DocRow id="wd_valid_pcc" label="Upload PCC (if available)" files={df.valid_pcc} onChange={(f) => setFile('valid_pcc', f)} />
-                                </div>
-                            </div>
-                            {QUALIFICATION_DOCS.map((d) => (
-                                <DocRow key={d.key} id={`wd_${d.key}`} label={d.label} hint={d.hint} files={df[d.key]} onChange={(f) => setFile(d.key, f)} />
-                            ))}
-
-                            <p className="text-[11px] font-semibold text-gray-500 mt-3 mb-1">Under employment</p>
-                            <DocRow id="wd_ird_earnings" label="IRD Earnings Summary (Monthly Breakdown)" files={df.ird_earnings} onChange={(f) => setFile('ird_earnings', f)} />
-                        </div>
+                        <TypedIntakeUploads data={data} setData={setData} errors={errors} />
                     </>
                 );
             },

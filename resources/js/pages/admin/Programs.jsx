@@ -47,6 +47,23 @@ function priceLabel(program) {
         : fmt(min);
 }
 
+function ProgramSpecializations({ program }) {
+    const savedSpecializations = [
+        program.specialization,
+        ...(program.additional_schools ?? []).map(school => school.pivot?.specialization),
+    ];
+    const specializations = new Map();
+    for (const name of savedSpecializations.flatMap(value => (value ?? '').split(/[,;\r\n]+/))) {
+        const label = name.trim();
+        const key = label.toLowerCase();
+        if (label && !specializations.has(key)) specializations.set(key, label);
+    }
+
+    if (specializations.size === 0) return null;
+
+    return <p className="mt-1 text-xs leading-snug text-gray-600">{[...specializations.values()].join(', ')}</p>;
+}
+
 function Label({ children, required }) {
     return (
         <label className="block text-xs font-semibold text-gray-600 mb-1.5">
@@ -1195,6 +1212,7 @@ export default function Programs({ programs = [], schools = [], portalBase = '/a
                                             </div>
                                             <div className="w-[clamp(12rem,23vw,22rem)] whitespace-normal [overflow-wrap:anywhere]">
                                                 <p className="font-bold text-gray-900 text-sm leading-snug">{program.title}</p>
+                                                {portalBase === '/portal/education' && <ProgramSpecializations program={program} />}
                                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
                                                     {program.institution && <span className="text-xs text-gray-600">{program.institution}</span>}
                                                     <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-100 px-1.5 py-0.5 rounded">Level {program.level}</span>

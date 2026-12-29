@@ -103,6 +103,7 @@ jobs:
           node tests/Frontend/hr-navigation.cjs
           node tests/Frontend/hr-overview.cjs
           node tests/Frontend/portal-layout-navigation.cjs
+          node --test tests/Frontend/admin-menu-groups.test.cjs tests/Frontend/task-department-filter.test.cjs
           node tests/Frontend/help-center.cjs
           node tests/Frontend/client-conversation-errors.cjs
           node scripts/test-education-theme.mjs

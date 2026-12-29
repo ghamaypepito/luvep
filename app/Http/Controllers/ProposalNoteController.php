@@ -24,9 +24,17 @@ class ProposalNoteController extends Controller
         ]);
 
         $this->guardProgram($lead, $program);
+        $note = self::makeNote($request, $data);
+        $this->mutate($lead, $program, fn (array $notes) => [...$notes, $note]);
+
+        return back()->with('success', 'Note added.');
+    }
+
+    public static function makeNote(Request $request, array $data): array
+    {
         $u = $request->user();
 
-        $note = [
+        return [
             'id' => (string) Str::uuid(),
             'tag' => $data['tag'] ?? 'note',
             'body' => trim($data['body']),
@@ -38,10 +46,6 @@ class ProposalNoteController extends Controller
             'actioned_by' => null,
             'replies' => [],
         ];
-
-        $this->mutate($lead, $program, fn (array $notes) => [...$notes, $note]);
-
-        return back()->with('success', 'Note added.');
     }
 
     /** Reply to a note thread. */

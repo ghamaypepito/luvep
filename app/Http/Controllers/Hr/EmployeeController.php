@@ -7,6 +7,7 @@ use App\Http\Requests\Hr\UpdatePersonalProfileRequest;
 use App\Models\HrEmployee;
 use App\Models\User;
 use App\Services\Hr\HrAccess;
+use App\Services\Hr\EquipmentService;
 use App\Services\Hr\HrAudit;
 use App\Services\Hr\HrContext;
 use Illuminate\Http\Request;
@@ -74,6 +75,7 @@ class EmployeeController extends Controller
             unset($profile['emergency_contact']);
         }
 
-        return Inertia::render('hr/Profile', ['profile' => $profile, 'readOnly' => true]);
+        return Inertia::render('hr/Profile', ['profile' => $profile, 'readOnly' => true,
+            'canViewEquipment' => app(EquipmentService::class)->canManage($request->user())]);
     }
 }

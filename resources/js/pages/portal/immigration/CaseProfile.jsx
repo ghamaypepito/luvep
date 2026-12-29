@@ -126,7 +126,7 @@ export default function CaseProfile() {
         process = { started: false, steps: [], payment: null, partner: null },
         threads = [], caseStaff = [], attention = null,
         financials = { record: null, payments: [], totals: {}, referred_by: null },
-        inzForms = [], dependents = [], vif = null, caseOptions = [], tiedTo = null, visaTypes = [], canCorrectCaseNames = false,
+        inzForms = [], dependents = [], vif = null, submittedAssessmentVifs = [], submittedAssessmentNeedsReview = false, caseVifTargets = [], caseOptions = [], tiedTo = null, visaTypes = [], canCorrectCaseNames = false,
         assessmentCompleteness = null, engagement = {}, tasks = { items: [] }, passportPrefillAvailable = false, visaDecisionDates = null,
         visaProgress = { tracked: false, activities: [] }, stageTimeline = [],
         visaChain = { sequence: 1, total: 1, closed: false, can_start_next: false, chain: [] },
@@ -161,7 +161,7 @@ export default function CaseProfile() {
 
     const tabProps = {
         lead, intake, documents, documentRequests, checklist, checklistGrouped, unstructuredDocuments, checklistProgress,
-        communications, clientReplies, agreements, notes, activity, findings, process, threads, caseStaff, financials, inzForms, dependents, vif, caseOptions, visaTypes,
+        communications, clientReplies, agreements, notes, activity, findings, process, threads, caseStaff, financials, inzForms, dependents, vif, submittedAssessmentVifs, submittedAssessmentNeedsReview, caseVifTargets, caseOptions, visaTypes,
         assessmentCompleteness, engagement, attention, tasks, canCorrectCaseNames, passportPrefillAvailable, visaDecisionDates,
         visaProgress, stageTimeline,
         onNavigate: setActiveTab,
@@ -185,13 +185,14 @@ export default function CaseProfile() {
             <VisaChainBar key={lead.id} visaChain={visaChain} leadId={lead.id} visaTypes={visaTypes} />
 
             <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-x-auto">
-                <nav className="flex items-stretch min-w-max">
+                <nav aria-label="Case sections" className="im-case-sections flex items-stretch min-w-max">
                     {TABS.map(({ key, label, icon: Icon }) => {
                         const active = key === activeTab;
                         return (
                             <button
                                 key={key}
                                 type="button"
+                                aria-current={active ? "page" : undefined}
                                 onClick={() => setActiveTab(key)}
                                 className={`inline-flex items-center gap-2 px-5 py-3.5 text-sm font-semibold border-b-2 transition-colors ${
                                     active

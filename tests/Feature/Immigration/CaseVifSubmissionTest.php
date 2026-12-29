@@ -143,4 +143,80 @@ class CaseVifSubmissionTest extends TestCase
         $this->actingAs(User::factory()->create(['role' => 'education']))
             ->get("/portal/immigration/cases/{$lead->id}/profile")->assertForbidden();
     }
+
+    public function test_submitted_free_assessment_is_visible_separately_from_the_student_checklist(): void
+    {
+        $this->withoutVite();
+        $visa = VisaType::create(['code' => 'STUDENT', 'name' => 'Student Visa', 'category' => 'Student']);
+        $case = $this->caseRecord(['inz_visa_type' => $visa->name, 'status' => 'Submitted']);
+        $case->forceFill(['created_at' => '2026-10-04 01:00:00'])->save();
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $url = "/portal/immigration/cases/{$case->id}/profile?tab=documents";
+
+        $this->get($url)->assertOk()->assertInertia(fn ($page) => $page
+            ->where('vif', null)
+            ->where('checklist.items.0.status', 'not_submitted')
+            ->has('submittedAssessmentVifs', 1)
+            ->where('submittedAssessmentVifs.0.type', 'free')
+            ->where('submittedAssessmentVifs.0.id', $case->id)
+            ->where('submittedAssessmentVifs.0.source_label', 'Free Assessment')
+            ->where('submittedAssessmentVifs.0.submitted_at', '2026-10-04T01:00:00+00:00'));
+
+        $this->get("/portal/immigration/assessments/free/{$case->id}/data")->assertOk()->assertJsonPath('name', 'Test Applicant');
+        $this->get("/portal/immigration/intakes/free/{$case->id}/preview")->assertOk()->assertSee('Test Applicant');
+        $this->get("/portal/immigration/intakes/free/{$case->id}/pdf")->assertOk()->assertDownload('Test Applicant VIF.pdf');
+        $this->get($url)->assertOk()->assertInertia(fn ($page) => $page->has('submittedAssessmentVifs', 1));
+        $this->assertDatabaseCount('lead_documents', 0);
+
+        $case->update(['status' => 'Draft']);
+        $this->get($url)->assertOk()->assertInertia(fn ($page) => $page->has('submittedAssessmentVifs', 0));
+    }
+
+    public function test_verified_legacy_student_form_updates_only_its_case_and_preserves_uploads(): void
+    {
+        $this->withoutVite();
+        $visa = VisaType::create(['code' => 'STUDENT', 'name' => 'Student Visa', 'category' => 'Student']);
+        $case = $this->caseRecord(['inz_visa_type' => $visa->name, 'source' => 'manual']);
+        $relative = $this->caseRecord([
+            'inz_visa_type' => $visa->name, 'source' => 'manual', 'first_name' => 'Relative', 'dob' => '1996-05-07',
+        ]);
+        $source = \App\Models\StudentIntake::create([
+            'intake_id' => 'ST-VIF-LEGACY', 'first_name' => $case->first_name, 'family_name' => $case->last_name,
+            'email' => $case->email, 'dob' => $case->dob, 'status' => 'Submitted',
+        ]);
+        Assessment::createForIntake($source, $visa);
+        $this->actingAs(User::factory()->create(['role' => 'admin']));
+        $path = "/portal/immigration/cases/{$case->id}/profile?tab=documents";
+        $this->get($path)->assertOk()->assertInertia(fn ($page) => $page
+            ->where('vif.id', $source->id)
+            ->where('vif.checklist_key', 'svf')
+            ->where('checklist.items.0.status', LeadDocument::STATUS_SUBMITTED)
+            ->has('submittedAssessmentVifs', 0));
+        $this->get("/portal/immigration/intakes/student/{$source->id}/preview")->assertOk()->assertSee('Test Applicant');
+        $this->assertNull($this->vif($relative));
+
+        $duplicate = $this->caseRecord(['inz_visa_type' => $visa->name, 'source' => 'manual']);
+        $this->get($path)->assertOk()->assertInertia(fn ($page) => $page
+            ->where('submittedAssessmentNeedsReview', true)->where('vif', null));
+        $this->assertNull($this->vif($duplicate));
+
+        \App\Models\PreScreening::create([
+            'subject_type' => $source::class, 'subject_id' => $source->id,
+            'converted_lead_id' => $case->id, 'status' => \App\Models\PreScreening::STATUS_CONVERTED,
+        ]);
+        $doc = LeadDocument::create([
+            'lead_id' => $case->id, 'checklist_key' => 'svf', 'file_path' => 'lead-documents/existing.pdf',
+            'original_name' => 'Existing upload.pdf', 'mime' => 'application/pdf', 'size' => 10,
+            'status' => LeadDocument::STATUS_APPROVED, 'source' => LeadDocument::SOURCE_UPLOAD,
+        ]);
+        for ($attempt = 0; $attempt < 2; $attempt++) {
+            $this->get($path)->assertOk()->assertInertia(fn ($page) => $page
+                ->where('vif.id', $source->id)
+                ->where('checklist.items.0.document_id', $doc->id)
+                ->where('checklist.items.0.status', LeadDocument::STATUS_APPROVED)
+                ->where('submittedAssessmentNeedsReview', false));
+        }
+        $this->assertDatabaseCount('lead_documents', 1);
+        $this->assertNull($this->vif($duplicate));
+    }
 }

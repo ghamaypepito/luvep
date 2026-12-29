@@ -77,6 +77,34 @@ const confirm = async () => { await settle(); await click(button('Submit for ver
         assert.equal(Object.hasOwn(requests.at(-1)[1], 'application_description'), false); await act(async () => requests.at(-1)[2].onError({ agreement: 'Synthetic retry.' }));
     }
     await input(category(), 'philippines'); await input(type(), 'proposal'); assert.equal(description(), null);
+    // ARP agreements must use exactly the bank details shown in their own preview.
+    const arpBank = { bank_account_name: 'ARP Example', bank_account_number: '123456', bank_routing_code: '123' };
+    await render({ open: false });
+    await render({ open: true, tab: 'agreements', arpBank, arpContactReady: true,
+        prefill: { leadId: 42, type: 'consultancy_offshore_arp' } });
+    const arpField = name => [...document.querySelectorAll('label')].find(node => node.textContent.includes(name)).querySelector('input');
+    const consent = () => arpField('I confirmed the ARP');
+    await input(arpField('Package fee'), '3500');
+    for (const edit of [false, true]) {
+        if (edit) await input(arpField('Account number'), '999999');
+        await click(consent());
+        const params = preview().searchParams;
+        await confirm();
+        const [endpoint, data, hooks] = requests.at(-1);
+        assert.equal(endpoint, '/admin/leads/42/generate/consultancy_offshore_arp');
+        const bankFields = obj => Object.fromEntries(Object.entries(obj).filter(([k]) => k.startsWith('bank_')));
+        assert.deepEqual(bankFields(data), { ...arpBank, ...bankFields(Object.fromEntries(params)) });
+        assert.equal(data.bank_account_number, edit ? '999999' : '123456');
+        assert.equal(data.bank_account_name, 'ARP Example');
+        await act(async () => hooks.onError({ agreement: 'Synthetic retry.' }));
+    }
+    await click(button('Reset ARP defaults'));
+    assert.equal(consent().checked, false);
+    assert.equal(arpField('Account number').value, '123456');
+    await input(type(), 'consultancy_offshore');
+    await confirm();
+    assert.equal(requests.at(-1)[1].bank_name, 'ANZ');
+    assert.equal(Object.hasOwn(requests.at(-1)[1], 'arp_confirmed'), false);
     for (const markers of [{}, { client_signed_at: '2026-11-13T10:00:00Z' }, { has_client_signature: true }]) {
         await act(async () => root.render(React.createElement(loaded.exports.DocumentRowActions, { doc: { id: 7, checklist_key: 'agree.consultancy', ...markers }, lead: { id: 42, email: 'synthetic@example.test' } })));
         const menu = document.querySelector('[aria-label="Row actions"]');

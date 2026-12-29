@@ -28,10 +28,12 @@ class UploadValidation
 
     public const IMAGE_MAX_KB = 5120;
 
-    /** Informal task-board attachments — adds csv/txt. 10 MB. */
+    /** Informal task attachments — adds csv/txt. */
     public const TASK_MIMES = 'pdf,jpg,jpeg,png,doc,docx,xls,xlsx,csv,txt';
 
     public const TASK_MAX_KB = 10240;
+
+    public const TASK_BOARD_MAX_KB = 20480;
 
     /** Tabular import files (lenient — CSV MIME detection is unreliable). 20 MB. */
     public const SPREADSHEET_MIMES = 'csv,txt,xls,xlsx';
@@ -57,9 +59,9 @@ class UploadValidation
     }
 
     /** Rule fragment for a single task attachment. */
-    public static function taskAttachment(): string
+    public static function taskAttachment(int $maxKb = self::TASK_MAX_KB): string
     {
-        return 'file|mimes:'.self::TASK_MIMES.'|max:'.self::TASK_MAX_KB;
+        return 'file|mimes:'.self::TASK_MIMES.'|max:'.$maxKb;
     }
 
     /** Rule fragment for a CSV/spreadsheet import. */

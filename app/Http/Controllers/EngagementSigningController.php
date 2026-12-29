@@ -77,6 +77,7 @@ class EngagementSigningController extends Controller
         // The pack + the bundled invoice (proof-of-payment uploads are listed
         // separately below).
         $documents = $this->packQuery($lead)
+            ->currentInvoice()
             ->where(function ($q) {
                 $q->where('source_variant', 'like', 'engagement:%')
                     ->orWhere('source_variant', 'invoice')->orWhere('source_variant', 'like', 'invoice:%');
@@ -199,7 +200,7 @@ class EngagementSigningController extends Controller
             'files.*' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png,webp,gif', 'max:10240'],
             'invoice_id' => ['nullable', 'integer'],
         ]);
-        $invoices = $this->packQuery($lead)->where(fn ($query) => $query->where('source_variant', 'invoice')->orWhere('source_variant', 'like', 'invoice:%'))->get();
+        $invoices = $this->packQuery($lead)->currentInvoice()->where(fn ($query) => $query->where('source_variant', 'invoice')->orWhere('source_variant', 'like', 'invoice:%'))->get();
         $invoice = ! empty($data['invoice_id']) ? $invoices->firstWhere('id', (int) $data['invoice_id']) : ($invoices->count() === 1 ? $invoices->first() : null);
         if (! $invoice || $invoice->status === 'Rejected') {
             throw \Illuminate\Validation\ValidationException::withMessages(['invoice_id' => 'Choose the invoice from this engagement pack before uploading payment proofs.']);
@@ -208,7 +209,9 @@ class EngagementSigningController extends Controller
         try {
             \Illuminate\Support\Facades\DB::transaction(function () use ($request, $lead, $invoice, &$stored) {
                 Lead::whereKey($lead->id)->lockForUpdate()->firstOrFail();
-                LeadDocument::whereKey($invoice->id)->lockForUpdate()->firstOrFail();
+                if (! LeadDocument::whereKey($invoice->id)->currentInvoice()->lockForUpdate()->first()) {
+                    throw \Illuminate\Validation\ValidationException::withMessages(['invoice_id' => 'This invoice changed. Refresh and select the current invoice.']);
+                }
                 foreach ($request->file('files') as $file) {
                     $path = $file->store("lead-documents/{$lead->id}", 'local');
                     if (! $path) {

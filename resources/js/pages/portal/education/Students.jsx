@@ -718,7 +718,7 @@ export default function EducationStudents({ students = [], schoolOptions = [], p
                     department; precedence is Immigration > English >
                     Education so a single lead can't appear in more than
                     one tab. Count badges read from the unfiltered set. */}
-                <div className="flex items-center border-b border-gray-100 px-4 sm:px-5">
+                <div className="edu-department-tabs flex items-center border-b border-gray-100 px-4 sm:px-5">
                     <div className="flex items-center gap-1">
                         {[
                             ["education",   "Education"],

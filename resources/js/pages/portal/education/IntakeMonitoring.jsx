@@ -138,7 +138,7 @@ export default function IntakeMonitoring({ students = [] }) {
                         </p>
                     </div>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="edu-intake-tools flex items-center gap-2">
                     <div className="flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 bg-white w-56">
                         <Search size={14} className="text-gray-400 flex-shrink-0" />
                         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name or school" className="flex-1 min-w-0 outline-none text-[13px] bg-transparent placeholder:text-gray-400" />
@@ -151,7 +151,7 @@ export default function IntakeMonitoring({ students = [] }) {
             {/* Toolbar: track filter + group toggle + legend */}
             <div className="flex items-center justify-between gap-4 flex-wrap mb-3">
                 <div className="flex items-center gap-4 flex-wrap">
-                    <div className="flex items-center gap-1.5">
+                    <div className="edu-intake-tracks flex items-center gap-1.5">
                         <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mr-1">Track</span>
                         {TRACKS.map((t) => (
                             <button key={t.key} type="button" onClick={() => setTrack(t.key)}

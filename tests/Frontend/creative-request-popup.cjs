@@ -36,9 +36,12 @@ const file = (name, type) => new File(['synthetic content'], name, { type });
 const input = (name, value) => act(async () => { const node = document.querySelector(`[name="${name}"]`); const prototype = node.tagName === 'TEXTAREA' ? dom.window.HTMLTextAreaElement.prototype : dom.window.HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(prototype, 'value').set.call(node, value); node.dispatchEvent(new Event('input', { bubbles: true })); });
 (async () => {
     await render(); assert.equal(document.querySelector('dialog'), null);
+    assert.equal(document.querySelector('.cw-routing .cw-avatar').textContent, props.owner.name[0]);
+    assert.equal(document.querySelector('.cw-routing strong').textContent, props.owner.name);
     assert.deepEqual([...document.querySelectorAll('.cw-request-month, .cw-request-week')].map(el => el.textContent), ['December 2026', 'Dec 1–6']);
     await click(button('New creative request'));
     const dialog = document.querySelector('dialog[open]'); assert.ok(dialog);
+    assert.ok(dialog.querySelector('.cw-form-footer').textContent.includes('Assigned to ' + props.owner.name));
     assert.equal(document.activeElement.getAttribute('name'), 'project');
     assert.equal(document.querySelectorAll('.cw-steps button').length, 5);
     assert.equal(document.querySelector('dialog h2').textContent, 'Creative brief ticket');

@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth', PrivateResponse::class])->prefix('api/ep-agent')->name('ep-agent.')->group(function () {
     Route::get('/admin/usage', \App\Http\Controllers\Admin\EpAgentUsageController::class)->name('admin.usage');
+    Route::post('/conversations/{id}/explain', [EpAgentController::class, 'explain'])->whereNumber('id')->middleware('throttle:6,1')->name('explain');
     Route::post('/conversations/{id}/runs', [EpAgentController::class, 'run'])->whereNumber('id')->name('runs.store');
     Route::get('/conversations', [EpAgentController::class, 'index'])->name('conversations.index');
     Route::post('/conversations', [EpAgentController::class, 'store'])->name('conversations.store');

@@ -30,9 +30,11 @@ class FoundationSchemaTest extends TestCase
                 $migrations[] = require $file;
             }
             $this->assertCount(3, $migrations);
+            $migrations[] = require database_path('migrations/2026_12_20_230000_add_pilot_key_to_ep_budget_accounts.php');
             foreach ($migrations as $migration) {
                 $migration->up();
             }
+            $this->assertTrue(Schema::hasColumn('ep_budget_accounts', 'pilot_key'));
             foreach (['ep_conversations', 'ep_messages', 'ep_record_grants', 'ep_budget_accounts', 'ep_usage_reservations', 'ep_runs', 'ep_events'] as $table) {
                 $this->assertTrue(Schema::hasTable($table));
             }

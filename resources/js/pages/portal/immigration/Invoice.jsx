@@ -1,4 +1,7 @@
+import CaseRefundModal from '@/components/payments/CaseRefundModal';
 import ProofReviewModal from '@/components/payments/ProofReviewModal';
+import RowMenu from '../../../components/immigration/RowMenu';
+import { confirmDialog } from '@/components/ui/ConfirmDialog';
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import axios from "axios";
 import { Head, router, Link } from "@inertiajs/react";
@@ -9,10 +12,6 @@ import {
     FileSignature, ArrowRight, CheckCircle2,
 } from "lucide-react";
 
-// Shared shape for the icon-only row actions — no text labels, the
-// intent lives in the tooltip.
-const iconBtnCls =
-    "w-7 h-7 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:border-gray-900 hover:text-gray-900 transition-colors";
 import { AvatarPhoto } from "@/components/ui/Avatar";
 
 const rowInitials = (name = "") =>
@@ -70,10 +69,18 @@ function CaseDetails({ row = {} }) {
  */
 export default function Invoice({
     cases = [], generated = [], suggestions = [], proofs = [], drafts = [], nextNumber = null,
-    financeWorkspace = false, canDeleteInvoiceDrafts = false,
+    financeWorkspace = false, canDeleteInvoiceDrafts = false, paymentSummary = null, canManageRefunds = false, canVoidCaseInvoices = false,
 }) {
     const [modalOpen, setModalOpen] = useState(false);
-    const [view, setView] = useState("invoices"); // "invoices" | "proofs"
+    const [view, setView] = useState("invoices");
+    const [summaryLoading, setSummaryLoading] = useState(false);
+    const openView = (key) => {
+        setView(key);
+        if (key === "summary" && !summaryLoading) {
+            setSummaryLoading(true);
+            router.reload({ only: ["paymentSummary"], onFinish: () => setSummaryLoading(false) });
+        }
+    };
     const pendingProofs = proofs.filter((p) => p.status !== "Approved").length;
     // When set, the New-invoice modal opens with this case pre-selected —
     // used by the "generate invoice" suggestion cards.
@@ -115,16 +122,17 @@ export default function Invoice({
                 </button>
             </div>
 
-            {/* Tabs — generated invoices, or client proof-of-payment uploads. */}
             <div className="flex items-center gap-1 border-b border-gray-200">
                 {[
                     { key: "invoices", label: "Generated invoices" },
                     { key: "proofs", label: `Proof of payment${pendingProofs ? ` (${pendingProofs})` : ""}` },
+                    { key: "summary", label: "Payment summary" },
                 ].map((t) => (
                     <button
                         key={t.key}
                         type="button"
-                        onClick={() => setView(t.key)}
+                        onClick={() => openView(t.key)}
+                        aria-pressed={view === t.key}
                         className={`px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px transition-colors ${
                             view === t.key ? "border-gray-900 text-gray-900" : "border-transparent text-gray-500 hover:text-gray-900"
                         }`}
@@ -135,6 +143,7 @@ export default function Invoice({
             </div>
 
             {view === "proofs" && <ProofReviewTable proofs={proofs} />}
+            {view === "summary" && <PaymentSummary rows={paymentSummary} loading={summaryLoading} retry={() => openView("summary")} canManageRefunds={canManageRefunds} />}
 
             {view === "invoices" && suggestions.length > 0 && (
                 <SuggestionStrip suggestions={suggestions} onGenerate={openNew} />
@@ -220,11 +229,12 @@ export default function Invoice({
                                             {! c.email && ! c.phone && <span className="text-[11px] text-gray-300">—</span>}
                                         </td>
                                         <td className="px-3 py-3">
-                                            <div className="flex flex-col gap-2">
+                                            <div className="flex flex-col gap-1">
                                                 {c.invoices.map((iv) => (
-                                                    <div key={iv.id} className="flex items-center gap-2 h-5">
+                                                    <div key={iv.id} className="flex items-center gap-2 h-7">
                                                         <FileText size={13} className="text-gray-400 shrink-0" />
                                                         <span className="text-[12px] font-semibold text-gray-800 font-mono">{iv.number || "Invoice"}</span>
+                                                        {iv.superseded && <span className="ml-2 text-xs text-gray-500">Superseded</span>}
                                                         <span className="text-[10px] text-gray-400">{fmtSize(iv.size)}</span>
                                                     </div>
                                                 ))}
@@ -252,30 +262,13 @@ export default function Invoice({
                                                 </div>
                                             )}
                                         </td>
-                                        {/* Actions — icon-only View/Download per invoice (aligned
-                                            to the Invoices column), then the row-level tracker
-                                            link and delete. */}
+                                        {/* Keep each action aligned with its invoice. */}
                                         <td className="px-3 py-3 pr-4 whitespace-nowrap">
-                                            <div className="flex flex-col gap-2 items-end">
+                                            <div className="flex flex-col gap-1 items-end">
                                                 {c.invoices.map((iv) => (
-                                                    <div key={iv.id} className="flex items-center justify-end gap-1 h-5">
-                                                        <a href={iv.view_url} target="_blank" rel="noopener noreferrer"
-                                                           title={`View ${iv.number || "invoice"}`}
-                                                           className="w-6 h-6 rounded-md flex items-center justify-center text-gray-400 hover:bg-gray-100 hover:text-gray-900 transition-colors">
-                                                            <Eye size={13} />
-                                                        </a>
-                                                        <a href={iv.download_url}
-                                                           title={`Download ${iv.number || "invoice"}`}
-                                                           className="w-6 h-6 rounded-md flex items-center justify-center text-gray-400 hover:bg-gray-100 hover:text-gray-900 transition-colors">
-                                                            <Download size={13} />
-                                                        </a>
-                                                    </div>
+                                                    <GeneratedInvoiceActions key={iv.id} caseId={c.case_id} caseName={c.case_name} invoice={iv}
+                                                        canRemove={!financeWorkspace && !iv.superseded && Boolean(iv.number) && (!iv.issued || canVoidCaseInvoices)} />
                                                 ))}
-                                                {!financeWorkspace && (
-                                                    <div className="pt-2 mt-0.5 border-t border-gray-100 w-full flex items-center justify-end gap-1">
-                                                        <DeleteInvoicesButton caseId={c.case_id} caseName={c.case_name} count={c.invoices.length} />
-                                                    </div>
-                                                )}
                                             </div>
                                         </td>
                                     </tr>
@@ -294,9 +287,70 @@ export default function Invoice({
     );
 }
 
-// Client proof-of-payment uploads, with verify (approve) / reject actions.
+const paymentSummaryStatuses = {
+    refund_awaiting_approval: { label: "Awaiting approval", tone: "bg-amber-50 text-amber-800" },
+    refund_pending: { label: "Refund pending", tone: "bg-amber-50 text-amber-800" },
+    partially_refunded: { label: "Partially refunded", tone: "bg-violet-50 text-violet-800" },
+    refunded: { label: "Refunded", tone: "bg-violet-50 text-violet-800" },
+    paid: { label: "PAID", tone: "bg-emerald-50 text-emerald-800" },
+    partially_paid: { label: "PARTIALLY PAID", tone: "bg-amber-50 text-amber-800" },
+    payment_unverified: { label: "Payment unverified", tone: "bg-gray-100 text-gray-700" },
+};
+
+function PaymentSummary({ rows, loading, retry, canManageRefunds }) {
+    const [refundCase, setRefundCase] = useState(null);
+    const [search, setSearch] = useState("");
+    const query = search.trim().toLowerCase();
+    const filtered = rows?.filter((row) => !query || `${row.case_name} ${row.case_ref ?? ""} ${row.currency}`.toLowerCase().includes(query));
+    const amount = (value, currency) => value == null ? "—" : `${currency} ${fmtFee(value)}`;
+
+    return <section className="space-y-3 rounded-2xl border border-gray-100 bg-white p-5 shadow-sm">
+        <h2 className="text-sm font-bold text-gray-900">Payment summary</h2>
+        <p className="text-xs text-gray-600">Payment Date shows the latest recorded payment in each currency. Payment unverified means an approved invoice has no confirmed payment on record. Amount Refunded includes recorded transfers. Balance reflects the invoice amounts still due.</p>
+        {loading && <p role="status" className="text-sm text-gray-600">Loading payment summary…</p>}
+        {!loading && !rows && <div className="flex items-center gap-3 text-sm"><p role="alert">Could not load the payment summary.</p>
+            <button type="button" className="font-semibold underline" onClick={retry}>Try again</button></div>}
+        {rows && <>
+            <input type="search" aria-label="Search payment summary" placeholder="Search case or currency" value={search}
+                onChange={(event) => setSearch(event.target.value)} className="w-full max-w-xs rounded-lg border border-gray-200 px-3 py-2 text-sm" />
+            <div className="overflow-x-auto">
+                <table className="w-full min-w-[660px] text-left text-xs">
+                    <thead className="bg-slate-800 text-white"><tr>{["Case", "Total Due", "Amount Paid", "Amount Refunded", "Net Retained", "Payment Date", "Balance", "Status", ...(canManageRefunds ? ["Actions"] : [])].map((name) =>
+                        <th scope="col" key={name} className="px-4 py-3">{name}</th>)}</tr></thead>
+                    <tbody className="divide-y divide-gray-100">{filtered.map((row) => {
+                        const { label, tone } = paymentSummaryStatuses[row.status];
+                        return <tr key={`${row.case_id}:${row.currency}`}>
+                            <th scope="row" className="px-4 py-3"><Link href={`/portal/immigration/cases/${row.case_id}/profile`} className="font-semibold hover:underline">{row.case_name}</Link>
+                                {row.case_ref && <div className="mt-0.5 text-gray-500">{row.case_ref}</div>}</th>
+                            <td className="px-4 py-3 tabular-nums">{amount(row.total_due, row.currency)}</td>
+                            <td className="px-4 py-3 tabular-nums">{amount(row.amount_paid, row.currency)}</td>
+                            <td className="px-4 py-3 tabular-nums">{amount(row.amount_refunded, row.currency)}</td>
+                            <td className="px-4 py-3 tabular-nums">{amount(row.net_retained, row.currency)}</td>
+                            <td className="px-4 py-3">{row.payment_date || "—"}</td>
+                            <td className="px-4 py-3 tabular-nums">{row.status !== "payment_unverified" && amount(row.balance, row.currency)}</td>
+                            <td className="px-4 py-3"><span className={`whitespace-nowrap rounded-full px-2 py-1 font-semibold ${tone}`}>{label}</span></td>
+                            {canManageRefunds && <td className="px-4 py-3">
+                                {(row.has_refunds || row.amount_paid > 0) && <RowMenu label={`Actions for ${row.case_name}`} items={[
+                                    { key: "refunds", label: "Refunds", onClick: () => setRefundCase(row) },
+                                ]} />}
+                            </td>}
+                        </tr>;
+                    })}
+                        {filtered.length === 0 && <tr><td colSpan={canManageRefunds ? 9 : 8} className="px-4 py-6 text-center text-gray-500">No matching cases.</td></tr>}
+                    </tbody>
+                </table>
+            </div>
+        </>}
+        {refundCase && <CaseRefundModal row={refundCase} onClose={() => setRefundCase(null)} onChange={retry} />}
+    </section>;
+}
+
 function ProofReviewTable({ proofs = [] }) {
     const [previewing, setPreviewing] = useState(null);
+    const remove = async (proof) => {
+        if (!await confirmDialog({ title: "Delete payment proof?", message: proof.original_name, confirmText: "Delete proof", tone: "danger" })) return;
+        router.delete(proof.delete_url, { preserveScroll: true, onError: (errors) => toast.error(errors.document || "Could not delete the payment proof.") });
+    };
 
     const badge = (s) => s === "Approved"
         ? "bg-emerald-50 text-emerald-700 border-emerald-200"
@@ -346,9 +400,12 @@ function ProofReviewTable({ proofs = [] }) {
                                         {p.reviewed_by && <p className="mt-1 text-[10px] text-gray-500">{p.reviewed_by}{p.reviewed_at ? ` · ${fmtDate(p.reviewed_at)}` : ''}</p>}
                                     </td>
                                     <td className="px-4 py-3 pr-4">
-                                        <div className="flex items-center justify-end gap-1.5">
-                                            <button type="button" onClick={() => setPreviewing(p)} title="View & verify" className={iconBtnCls}><Eye size={13} /></button>
-                                            <a href={p.download_url} title="Download" className={iconBtnCls}><Download size={13} /></a>
+                                        <div className="flex justify-end">
+                                            <RowMenu label={`Actions for ${p.original_name}`} items={[
+                                                { key: "view", label: "View", icon: Eye, onClick: () => setPreviewing(p) },
+                                                { key: "download", label: "Download", icon: Download, href: p.download_url, native: true },
+                                                { key: "delete", label: "Delete", icon: Trash2, danger: true, disabled: !p.delete_url, onClick: () => remove(p) },
+                                            ]} />
                                         </div>
                                     </td>
                                 </tr>
@@ -454,26 +511,30 @@ function DeleteInvoiceDraftButton({ draft }) {
     );
 }
 
-function DeleteInvoicesButton({ caseId, caseName, count }) {
+function GeneratedInvoiceActions({ caseId, caseName, invoice, canRemove }) {
     const [busy, setBusy] = useState(false);
     const remove = () => {
-        if (! confirm(`Delete all ${count} invoice${count === 1 ? "" : "s"} for ${caseName}? This removes the files permanently.`)) return;
+        const message = invoice.issued
+            ? "Remove " + invoice.number + " from the active list and void its linked Finance receivable? The invoice PDF stays in the case history."
+            : "Permanently delete draft " + invoice.number + "?";
+        if (busy || !window.confirm(message)) return;
         setBusy(true);
-        router.delete(`/admin/leads/${caseId}/invoice/documents`, {
+        router.delete("/admin/leads/" + caseId + "/invoice/documents/" + invoice.id, {
+            data: { invoice_number: invoice.number },
             preserveScroll: true,
-            onError: () => toast.error("Could not delete the invoices."),
+            onError: (errors) => toast.error([errors.invoice, errors.document].flat().find(Boolean) || "Could not remove the invoice."),
             onFinish: () => setBusy(false),
         });
     };
-    return (
-        <button
-            type="button" onClick={remove} disabled={busy}
-            title={`Delete all ${count} invoice${count === 1 ? "" : "s"} for ${caseName}`}
-            className="w-7 h-7 rounded-lg border border-gray-200 flex items-center justify-center text-rose-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 transition-colors disabled:opacity-40"
-        >
-            {busy ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
-        </button>
-    );
+    const items = [
+        { key: "view", label: "View invoice", icon: Eye, href: invoice.view_url, native: true, newTab: true },
+        { key: "download", label: "Download invoice", icon: Download, href: invoice.download_url, native: true },
+    ];
+    if (canRemove) {
+        items.push({ key: "remove", label: "Remove invoice", icon: Trash2, danger: true, disabled: busy, onClick: remove });
+    }
+
+    return <RowMenu label={`Actions for ${invoice.number || `invoice for ${caseName}`}`} items={items} />;
 }
 
 function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft = null, onClose }) {
@@ -507,7 +568,10 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
     const [includeGst, setIncludeGst] = useState(options?.include_gst ?? false);
     // Fully editable line items — starts from the visa's fees, staff can
     // edit any row or add their own.
-    const [items, setItems] = useState(options?.items ?? []);
+    const [items, setItems] = useState(() => (options?.items ?? []).map((item) => ({
+        ...item,
+        includes_gst: item.includes_gst ?? item.description?.trim().startsWith("Consulting and Service Fee - [") ?? false,
+    })));
     // Family invoice: a section per applicant (principal + dependants), built
     // server-side. On by default when the case has dependants. Turning it off
     // reveals the manual line-item editor.
@@ -520,7 +584,7 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
     const set = (k, v) => setForm((f) => ({ ...f, [k]: v }));
 
     const setItem = (i, k, v) => setItems((list) => list.map((it, idx) => (idx === i ? { ...it, [k]: v } : it)));
-    const addItem = () => setItems((list) => [...list, { description: "", quantity: 1, unit_price: "" }]);
+    const addItem = () => setItems((list) => [...list, { description: "", quantity: 1, unit_price: "", includes_gst: false }]);
     const removeItem = (i) => setItems((list) => list.filter((_, idx) => idx !== i));
 
     // Which fee columns the chosen location reads from. Mirrors
@@ -573,11 +637,13 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
                 description: `Consulting and Service Fee - [${visa} Application] (assessing client's eligibility, documents review, providing advice and lodging the above visa application on behalf of client) - pay in advance`,
                 quantity: 1,
                 unit_price: serviceFee || "",
+                includes_gst: true,
             },
             {
                 description: `Disbursement - INZ [${visa}] application fee - pay in advance`,
                 quantity: 1,
                 unit_price: inzFee || "",
+                includes_gst: false,
             },
         ];
         setItems(seed);
@@ -875,6 +941,13 @@ function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft =
                                             placeholder="Description"
                                             className={`${inputCls} resize-y leading-snug`}
                                         />
+                                        {includeGst && (
+                                            <label className="flex items-center gap-2 text-[11.5px] text-gray-700">
+                                                <input type="checkbox" checked={it.includes_gst}
+                                                       onChange={(e) => setItem(i, "includes_gst", e.target.checked)} />
+                                                Amount already includes GST
+                                            </label>
+                                        )}
 
                                         <div className="grid grid-cols-3 gap-2 items-end">
                                             <div>

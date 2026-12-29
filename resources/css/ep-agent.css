@@ -1110,3 +1110,33 @@
         font-size:17px
     }
 }
+
+.ep-guide-prompts, .ep-guide-links {
+    display:grid;
+    gap:8px;
+    width:100%;
+    margin-top:10px
+}
+
+.ep-shell .ep-guide-prompts button, .ep-guide-links a {
+    display:flex;
+    align-items:center;
+    gap:9px;
+    text-align:left;
+    background:white;
+    border:1px solid var(--ep-line);
+    border-radius:10px;
+    color:var(--ep-green);
+    padding:11px 13px;
+    font-size:13px;
+    line-height:1.45;
+    font-weight:600
+}
+
+.ep-guide-links svg { flex-shrink:0 }
+.ep-guide-links svg:last-child { margin-left:auto }
+.ep-guide-prompts button:hover:not(:disabled), .ep-guide-links a:hover { background:var(--ep-soft);border-color:var(--ep-green) }
+.ep-guide-detail { border-top:1px solid var(--ep-line);margin-top:8px;padding-top:12px;font-size:13px }
+.ep-guide-detail a { text-decoration:underline;color:var(--ep-green) }
+.ep-compose-bottom,.ep-compose-bottom>div { flex-wrap:wrap }
+.ep-shell .ep-compose-bottom button { white-space:nowrap }

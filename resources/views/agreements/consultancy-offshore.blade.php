@@ -16,10 +16,13 @@
     $curSym = $currency_symbol ?? 'NZ$';
 
     $preview = $preview ?? false;
+    $arp = $arp ?? false;
+    $companyName = $arp ? \App\Services\ArpOffshoreDocuments::COMPANY : 'ePathways Philippines Consultancy';
+    $logo = $arp ? 'images/arp-offshore-logo.png' : 'images/ep-logo.png';
 
     $logoSrc = $preview
-        ? asset('images/ep-logo.png')
-        : public_path('images/ep-logo.png');
+        ? asset($logo)
+        : public_path($logo);
     $font = fn ($file) => $preview
         ? asset("fonts/urbanist/{$file}")
         : public_path("fonts/urbanist/{$file}");
@@ -93,7 +96,7 @@
 <body class="{{ $preview ? 'preview' : '' }}">
 
 <div class="page-header{{ $preview ? ' in-flow' : '' }}">
-    <img src="{{ $logoSrc }}" alt="ePathways Philippines">
+    <img src="{{ $logoSrc }}" alt="{{ $companyName }}">
 </div>
 
 @unless ($preview)
@@ -105,7 +108,8 @@
 <div class="subtitle">Educational Pathway &amp; Visa Consultation Services</div>
 <hr>
 
-<p>This Engagement Agreement (&ldquo;Agreement&rdquo;) delineates the terms and conditions governing the provision of educational pathway and visa consultation services (through our Licensed Immigration Adviser Partner in New Zealand) by <span class="company-name">ePathways Philippines Consultancy</span> to <span class="name-strong">{{ mb_strtoupper($client_name ?: 'INSERT NAME HERE') }}</span>. It is imperative that you thoroughly review the ensuing terms and signify your acceptance by executing and furnishing a copy of this Agreement.</p>
+@if ($arp && $arp_contact_missing)<p role="status"><strong>Company representative details are missing from the linked ARP Affiliate Partner record.</strong></p>@endif
+<p>This Engagement Agreement (&ldquo;Agreement&rdquo;) delineates the terms and conditions governing the provision of educational pathway and visa consultation services (through our Licensed Immigration Adviser Partner in New Zealand) by <span class="company-name">{{ $companyName }}</span> to <span class="name-strong">{{ mb_strtoupper($client_name ?: 'INSERT NAME HERE') }}</span>. It is imperative that you thoroughly review the ensuing terms and signify your acceptance by executing and furnishing a copy of this Agreement.</p>
 
 <div class="article-bar">ARTICLE 1 &nbsp;•&nbsp; FEES STRUCTURE &amp; PAYMENT PLAN</div>
 
@@ -122,7 +126,7 @@
                 <strong>MAIN APPLICANT (Single)</strong>
                 <div style="margin-top: 4px;">{{ $package_scope ?? 'Documentation, School Enrolment, and Visa Application Fee' }}</div>
             </td>
-            <td class="fee-cell">{{ $curSym }} {{ number_format((float) $package_fee, 2) }}</td>
+            <td class="fee-cell">{{ $arp && $package_fee === null ? 'Fee to be confirmed' : $curSym.' '.number_format((float) $package_fee, 2) }}</td>
         </tr>
     </tbody>
 </table>
@@ -131,11 +135,15 @@
 
 <h3>Section 1. Bank Details</h3>
 <div class="bank-box">
+    @if ($arp)
+    @include('agreements.arp-bank')
+    @else
     <div class="heading">{{ $bank_heading ?? 'Payment for Documentation, School Enrolment, and Visa Application Fee' }}</div>
     <div class="row"><span class="label">Bank Name:</span> <strong>{{ $bank_name ?? 'ANZ' }}</strong></div>
     <div class="row"><span class="label">Account Name:</span> <strong>{{ $bank_account_name ?? 'EMPLOYMENT PATHWAYS LTD' }}</strong></div>
     <div class="row"><span class="label">Account Number:</span> <strong>{{ $bank_account_number ?? '06-0185-0987269-01' }}</strong></div>
     <div class="row"><span class="label">Reference:</span> <span class="ref-red">#{{ $bank_reference ?? $client_reference }}</span></div>
+    @endif
 </div>
 
 <div class="article-bar">ARTICLE 2 &nbsp;•&nbsp; SCOPE OF SERVICES</div>
@@ -157,7 +165,7 @@
     <li>Provide preparation guidance for the exam and interview process</li>
     <li>Receive and confirm the Offer Of Place from the institution to secure your spot.</li>
 </ul>
-<p>You clearly understand that ePathways Philippines is <strong>not responsible for giving you work in New Zealand</strong>. We are <strong>ONLY</strong> advising and assisting you on the best education pathway that fits your goal.</p>
+<p>You clearly understand that {{ $arp ? 'the Company' : 'ePathways Philippines' }} is <strong>not responsible for giving you work in New Zealand</strong>. We are <strong>ONLY</strong> advising and assisting you on the best education pathway that fits your goal.</p>
 
 <h3>Section 4. Visa Processing</h3>
 <p><strong>4.1 Endorsement to Licensed Immigration Adviser</strong></p>
@@ -186,7 +194,7 @@
 <p>Upon receipt of the decision outcome of your visa application, the Company shall expeditiously communicate the result to you.</p>
 
 <h3>Section 6. Settlement in New Zealand</h3>
-<p>ePathways will facilitate your settlement in New Zealand, orchestrating arrangements such as flight bookings and airport transfers tailored to your specific requirements. This service may incur additional costs.</p>
+<p>{{ $arp ? 'The Company' : 'ePathways' }} will facilitate your settlement in New Zealand, orchestrating arrangements such as flight bookings and airport transfers tailored to your specific requirements. This service may incur additional costs.</p>
 
 <div class="article-bar">ARTICLE 3 &nbsp;•&nbsp; DISBURSEMENT / OTHER DIRECT EXPENSES</div>
 <p>It is important to note that throughout the course of this process, there may arise sundry additional expenditures, commonly referred to as disbursements, which encompass, albeit are not confined to, medical expenses, visa application fees, and incidental travel-related costs.</p>
@@ -236,7 +244,7 @@
                     <div style="font-style:italic; font-size:8pt; color:#888; text-align:left;">Authorized signatory on behalf of the Company.</div>
                 @endif
                 <div class="sig-name" style="margin-top:{{ ! empty($signer_signature) ? '0' : '22px' }};">{{ $signer_name ?? 'Neil Bryan Escaner' }}</div>
-                <div class="sig-role">ePathways &mdash; Philippines</div>
+                <div class="sig-role">{{ $arp ? $companyName : 'ePathways — Philippines' }}</div>
             </td>
         </tr>
         <tr class="sig-meta-row">
@@ -245,7 +253,14 @@
         </tr>
         <tr class="sig-meta-row">
             <td><strong>Mobile:</strong> ____________________________</td>
-            <td><strong>Mobile:</strong> {{ $signer_mobile ?? '+63945 107 6871' }} <em>[WhatsApp]</em></td>
+            <td>
+                @if ($arp)
+                    @if ($signer_mobile)<strong>Mobile:</strong> {{ $signer_mobile }}<br>@endif
+                    @if ($signer_email)<strong>Email:</strong> {{ $signer_email }}@endif
+                @else
+                    <strong>Mobile:</strong> {{ $signer_mobile ?? '+63945 107 6871' }} <em>[WhatsApp]</em>
+                @endif
+            </td>
         </tr>
     </tbody>
 </table>
@@ -285,7 +300,7 @@
     if (isset($pdf)) {
         $font = $fontMetrics->getFont('DejaVu Sans', 'bold');
         $size = 7.5;
-        $text = 'ePathways Philippines Consultancy  |  Consultancy Agreement  |  Page {PAGE_NUM} of {PAGE_COUNT}';
+        $text = @json($companyName.'  |  Consultancy Agreement  |  Page {PAGE_NUM} of {PAGE_COUNT}');
         $x = ($pdf->get_width() - $fontMetrics->getTextWidth($text, $font, $size)) / 2;
         $pdf->page_text($x, $pdf->get_height() - 46, $text, $font, $size, [0.26, 0.38, 0.21]);
     }

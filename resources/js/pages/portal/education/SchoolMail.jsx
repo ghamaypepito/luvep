@@ -69,7 +69,7 @@ function SchoolMailForm({visits=[],filters,recipients=[],templates=[],mailings=[
             <h1 className="mt-3 text-2xl font-bold">School visit bulk email</h1>
             <p className="mt-2 text-gray-600">Choose Education visits, review email permissions and queue one private email per eligible address. Client portal accounts are not required.</p>
         </header>
-        <section className="space-y-4 rounded-xl border bg-white p-5">
+        <section className="edu-school-mail space-y-4 rounded-xl border bg-white p-5">
             <h2 className="font-semibold">School visits</h2>
             <label className="block text-sm">My event recipient lists<select aria-label="My event recipient lists" className={`${input} mt-1 w-full`} value={filters.recipient_list_id||''} onChange={event=>router.get(base,event.target.value?{recipient_list_id:event.target.value,load_saved_list:1,purpose}:{},{preserveState:false})}>
                 <option value="">Choose a saved event list</option>{recipientLists.map(list=><option key={list.id} value={list.id}>{list.name} · {list.mode==='smart'?'Smart':'Custom'}</option>)}
@@ -108,7 +108,7 @@ function SchoolMailForm({visits=[],filters,recipients=[],templates=[],mailings=[
         </section>
         {dirty&&<p role="alert" className="text-amber-800">Filters changed. Load recipients again before reviewing or sending.</p>}
         {!dirty&&<>
-            <section className="space-y-3 rounded-xl border bg-white p-5">
+            <section className="edu-school-mail space-y-3 rounded-xl border bg-white p-5">
                 <h2 className="font-semibold">Recipients: {chosen.length} selected · {recipients.filter(r=>r.eligible).length} eligible · {recipients.length} unique addresses</h2>
                 <input aria-label="Search recipients" placeholder="Search name or email" className={input} value={search} onChange={e=>setSearch(e.target.value)} />
                 <button className="ml-3 underline" onClick={()=>{setConfirmed(null);setSelected(new Set(rows.filter(r=>r.eligible).map(r=>r.id)));}}>Select eligible matches</button>
@@ -139,7 +139,7 @@ function SchoolMailForm({visits=[],filters,recipients=[],templates=[],mailings=[
                     </div>
                 </details>
             </section>
-            <section className="space-y-4 rounded-xl border bg-white p-5">
+            <section className="edu-school-mail space-y-4 rounded-xl border bg-white p-5">
                 <h2 className="font-semibold">Message and review</h2>
                 <label className="block">Mailing name <input aria-label="Mailing name" className={`${input} ml-3`} value={name} onChange={e=>{setConfirmed(null);setName(e.target.value);}} maxLength={160} /></label>
                 <label className="block">Template <select aria-label="Template" className={`${input} ml-3`} value={templateId} onChange={e=>{setConfirmed(null);setTemplateId(e.target.value);}}>

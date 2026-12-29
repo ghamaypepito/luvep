@@ -40,12 +40,18 @@ function ConversationsPane() {
         return out;
     };
 
+    const [warning, setWarning] = useState(null);
+    const receive = (r) => {
+        if (!Array.isArray(r?.conversations)) return failed();
+        setWarning(r.warning || null);
+        setConversations(r.conversations);
+    };
+    const failed = (error) => {
+        setWarning(error?.status === 422 ? error.message : 'Could not sync conversations. Refresh to try again.');
+        setConversations(prev => prev ?? []);
+    };
     const loadConversations = () => {
-        setConversations(null);
-        social.inboxConversations().then(
-            (r) => setConversations(r?.conversations || []),
-            () => { setConversations([]); toast.error('Could not load conversations'); },
-        );
+        social.inboxConversations().then(receive, failed);
     };
     useEffect(loadConversations, []);
 
@@ -96,7 +102,7 @@ function ConversationsPane() {
 
     // Silent refreshers (no skeleton flash).
     const refreshConversations = () => {
-        social.inboxConversations().then((r) => setConversations(r?.conversations || []), () => {});
+        social.inboxConversations().then(receive, failed);
     };
     const refreshMessages = () => {
         const id = activeIdRef.current;
@@ -140,9 +146,10 @@ function ConversationsPane() {
                     <button onClick={loadConversations} className="ml-auto text-gray-400 hover:text-gray-700" title="Refresh"><RefreshCw size={14} /></button>
                 </div>
                 <div className="flex-1 overflow-y-auto divide-y divide-gray-50">
+                    {warning && <div role="status" className="p-4 text-sm text-amber-900 bg-amber-50">{warning} <a className="underline" href="/social/accounts">Check accounts</a></div>}
                     {conversations === null ? (
                         <div className="p-4 space-y-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-10 w-full rounded-lg" />)}</div>
-                    ) : conversations.length === 0 ? (
+                    ) : warning && !conversations.length ? null : conversations.length === 0 ? (
                         <EmptyState icon={<MessagesSquare size={20} className="text-gray-500" />} title="No conversations" body="DMs from your connected platforms appear here." />
                     ) : conversations.map((c) => (
                         <button key={c.id} onClick={() => openConversation(c)} className={`w-full text-left px-4 py-3 flex items-center gap-2.5 hover:bg-gray-50 ${activeId === c.id ? 'bg-gray-50' : ''}`}>
@@ -311,6 +318,7 @@ export default function InboxPage() {
                 {[{ k: 'messages', label: 'Messages' }, { k: 'comments', label: 'Comments' }].map((t) => (
                     <button key={t.k} onClick={() => setTab(t.k)} className={`px-4 py-2.5 text-sm font-semibold border-b-2 -mb-px ${tab === t.k ? 'border-gray-900 text-gray-900' : 'border-transparent text-gray-400 hover:text-gray-700'}`}>{t.label}</button>
                 ))}
+                <a href="https://business.facebook.com/latest/inbox/messenger?asset_id=105394802181267&amp;business_id=747160523086748" target="_blank" rel="noopener noreferrer" className="ml-auto text-xs font-semibold text-blue-700 hover:underline">Open Messenger ↗</a>
             </div>
             {tab === 'messages' ? <ConversationsPane /> : <CommentsPane />}
         </SocialLayout>
