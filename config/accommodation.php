@@ -2,8 +2,7 @@
 
 return [
     'mail' => [
-        'address' => env('ACCOMMODATION_MAIL_ADDRESS', 'janille@janilles.me'),
-        'name' => env('ACCOMMODATION_MAIL_NAME', 'Exalt'),
+        'staff_copy' => env('ACCOMMODATION_MAIL_STAFF_COPY', 'janille@janilles.me'),
     ],
     'payment_schedule_editors' => [
         'exaltinfo@luvep.com',

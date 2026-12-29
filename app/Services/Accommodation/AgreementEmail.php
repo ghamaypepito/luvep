@@ -2,7 +2,9 @@
 
 namespace App\Services\Accommodation;
 
+use App\Mail\AccommodationMailIdentity;
 use App\Mail\AccommodationSignedCopy;
+use App\Mail\AccommodationSigningNotice;
 use App\Mail\AgreementSigningLink;
 use App\Models\AccommodationAgreement;
 use Illuminate\Support\Facades\Log;
@@ -28,6 +30,16 @@ class AgreementEmail
 
     public function signingLink(AccommodationAgreement $agreement, string $recipient, ?int $index = null): bool
     {
+        $queued = $this->queueSigningLink($agreement, $recipient, $index);
+        if ($queued) {
+            $this->notifySigning($agreement->id);
+        }
+
+        return $queued;
+    }
+
+    private function queueSigningLink(AccommodationAgreement $agreement, string $recipient, ?int $index = null): bool
+    {
         $url = $agreement->signingUrl($index);
         if (! $url || ! filter_var($recipient, FILTER_VALIDATE_EMAIL) || $this->signingDeliveryError()) {
             return false;
@@ -45,15 +57,30 @@ class AgreementEmail
     {
         $queued = true;
         $pending = false;
+        $anyQueued = false;
         foreach ($agreement->data['signer_indexes'] as $index) {
             if (isset($agreement->data['tenant_signatures'][$index])) {
                 continue;
             }
             $pending = true;
-            $queued = $this->signingLink($agreement, $agreement->data['subtenants'][$index]['email'] ?? '', $index) && $queued;
+            $signerQueued = $this->queueSigningLink($agreement, $agreement->data['subtenants'][$index]['email'] ?? '', $index);
+            $anyQueued = $anyQueued || $signerQueued;
+            $queued = $queued && $signerQueued;
+        }
+        if ($anyQueued) {
+            $this->notifySigning($agreement->id);
         }
 
         return $pending && $queued;
+    }
+
+    public function notifySigning(int $agreementId): void
+    {
+        try {
+            Mail::to(AccommodationMailIdentity::staffCopy())->queue(new AccommodationSigningNotice($agreementId));
+        } catch (Throwable) {
+            Log::warning('Accommodation signing staff notice could not be queued', ['agreement' => $agreementId]);
+        }
     }
 
     public function completedCopy(AccommodationAgreement $agreement, bool $exalt = false): bool

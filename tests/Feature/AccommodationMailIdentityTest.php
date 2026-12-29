@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Mail\AccommodationSignedCopy;
+use App\Mail\AccommodationSigningNotice;
 use App\Mail\AccommodationViewingBooked;
 use App\Mail\AgreementSigningLink;
 use App\Mail\OnboardingStageEmail;
@@ -14,8 +15,9 @@ use Tests\TestCase;
 class AccommodationMailIdentityTest extends TestCase
 {
     #[Test]
-    public function viewing_and_onboarding_messages_use_the_exalt_mailbox(): void
+    public function viewing_and_onboarding_messages_use_support_and_copy_accommodation_staff(): void
     {
+        config(['mail.from.address' => 'support@example.test', 'mail.from.name' => 'Support QA', 'services.contact.reply_to' => 'monitored@example.test']);
         $booking = (new Booking)->setRelation('property', null);
 
         foreach ([
@@ -24,24 +26,30 @@ class AccommodationMailIdentityTest extends TestCase
             new OnboardingStageEmail('Pre-tenancy form', 'Please complete the form.'),
         ] as $mail) {
             $envelope = $mail->envelope();
-            $this->assertSame('Exalt', $envelope->from->name);
-            $this->assertSame('janille@janilles.me', $envelope->from->address);
-            $this->assertSame(['janille@janilles.me'], array_column($envelope->replyTo, 'address'));
+            $this->assertSame('Support QA', $envelope->from->name);
+            $this->assertSame('support@example.test', $envelope->from->address);
+            $this->assertSame(['monitored@example.test'], array_column($envelope->replyTo, 'address'));
+            $this->assertSame(['janille@janilles.me'], array_column($envelope->cc, 'address'));
         }
     }
 
     #[Test]
-    public function signing_invitations_and_completed_copies_use_the_configured_exalt_mailbox(): void
+    public function private_signing_messages_have_no_staff_cc_and_the_notice_has_only_a_staff_url(): void
     {
-        config(['accommodation.mail.address' => 'exalt@example.test', 'accommodation.mail.name' => 'Exalt QA']);
+        config(['mail.from.address' => 'support@example.test', 'mail.from.name' => 'Support QA', 'services.contact.reply_to' => 'monitored@example.test']);
 
         foreach ([
             new AgreementSigningLink('Test Tenant', 'Standard Flatmate', 'https://example.test/agreement/test/sign'),
             new AccommodationSignedCopy('Test Tenant', 'test.pdf'),
         ] as $mail) {
             $mail->build();
-            $this->assertTrue($mail->hasFrom('exalt@example.test', 'Exalt QA'));
-            $this->assertTrue($mail->hasReplyTo('exalt@example.test', 'Exalt QA'));
+            $this->assertTrue($mail->hasFrom('support@example.test', 'Support QA'));
+            $this->assertTrue($mail->hasReplyTo('monitored@example.test'));
+            $this->assertFalse($mail->hasCc('janille@janilles.me'));
         }
+
+        $notice = (new AccommodationSigningNotice(123))->render();
+        $this->assertStringContainsString('/portal/accommodation/forms/agreements', $notice);
+        $this->assertStringNotContainsString('/agreement/', $notice);
     }
 }

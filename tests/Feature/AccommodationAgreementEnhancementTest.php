@@ -741,6 +741,9 @@ class AccommodationAgreementEnhancementTest extends TestCase
             ->where('individualLink', true)->has('signers', 1)->where('signers.0.name', 'Adult Two'));
         $linkMail = \App\Mail\AgreementSigningLink::class;
         Mail::assertQueued($linkMail, 2);
+        Mail::assertQueued(\App\Mail\AccommodationSigningNotice::class, 1);
+        Mail::assertQueued(\App\Mail\AccommodationSigningNotice::class, fn ($mail) =>
+            $mail->hasTo('janille@janilles.me') && $mail->agreementId === $agreement->id);
         Mail::assertQueued($linkMail, fn ($mail) => $mail->hasTo('second@example.test') && str_ends_with($mail->signUrl, $second.'/sign'));
         Mail::assertQueued($linkMail, fn ($mail) => $mail->hasTo('tenant@example.test') && str_ends_with($mail->signUrl, $main.'/sign'));
         Mail::assertNotQueued($linkMail, fn ($mail) => $mail->hasTo('minor@example.test'));

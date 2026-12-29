@@ -147,7 +147,9 @@ class ExaltEmailTemplatesTest extends TestCase
             'recipient_address' => self::EMAIL,
             'subject' => 'We’ve received your registration for Sample House',
         ]);
-        Mail::assertQueued(TemplatedMessage::class, fn (TemplatedMessage $mail) => $mail->fromEmail === 'janille@janilles.me' && $mail->replyToEmail === 'janille@janilles.me');
+        Mail::assertQueued(TemplatedMessage::class, fn (TemplatedMessage $mail) => $mail->fromEmail === config('mail.from.address')
+            && $mail->replyToEmail === (config('services.contact.reply_to') ?: config('mail.from.address'))
+            && array_column($mail->envelope()->cc, 'address') === ['janille@janilles.me']);
         $property = Property::create(['name' => 'Sample House', 'address' => '97 Sample Avenue']);
         $tenant = Tenant::create([
             'property_id' => $property->id, 'first_name' => 'Sample', 'family_name' => 'Client',

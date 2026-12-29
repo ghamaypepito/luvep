@@ -61,8 +61,8 @@ class AccommodationComposeTest extends TestCase
         Storage::fake('local');
         config([
             'mail.from.address' => 'support@example.test',
-            'accommodation.mail.name' => 'Exalt Accommodation',
-            'accommodation.mail.address' => 'exalt@example.test',
+            'mail.from.name' => 'Support QA',
+            'services.contact.reply_to' => 'monitored@example.test',
         ]);
         $property = $this->property();
         $staff = User::factory()->create(['role' => 'accommodation', 'name' => 'Accommodation staff']);
@@ -77,7 +77,8 @@ class AccommodationComposeTest extends TestCase
 
         Mail::assertQueuedCount(2);
         Mail::assertQueued(TemplatedMessage::class, fn ($mail) => $mail->hasTo('owner@example.test')
-            && $mail->fromEmail === 'exalt@example.test' && $mail->replyToEmail === 'exalt@example.test' && $mail->envelope()->cc === []);
+            && $mail->fromEmail === 'support@example.test' && $mail->replyToEmail === 'monitored@example.test'
+            && array_column($mail->envelope()->cc, 'address') === ['janille@janilles.me']);
         $log = MessageLog::where('source', MessageLog::SOURCE_ACCOMMODATION_COMPOSE)->where('recipient_address', 'owner@example.test')->sole();
         $log->update(['status' => MessageLog::STATUS_SENT, 'sent_at' => now()]);
         $path = $log->compose_details['attachments'][0]['path'];
@@ -95,7 +96,7 @@ class AccommodationComposeTest extends TestCase
             $this->assertSame($log->id, $message['id']);
             $this->assertSame('Viewing confirmation', $message['subject']);
             $this->assertSame('<p>The viewing is at 11 am.</p>', $message['body']);
-            $this->assertSame('Exalt Accommodation', $message['from_name']);
+            $this->assertSame('Support QA', $message['from_name']);
             $this->assertSame('Accommodation staff', $message['sender']);
             $this->assertSame($log->fresh()->sent_at->toIso8601String(), $message['sent_at']);
             $this->assertSame('Viewing details.pdf', $message['attachments'][0]['name']);
@@ -127,13 +128,13 @@ class AccommodationComposeTest extends TestCase
         $this->post(self::PATH.'/send', $payload + ['cc' => ['invalid-address']])->assertInvalid('cc.0');
         Mail::assertNothingOutgoing();
         $this->post(self::PATH.'/send', $payload + [
-            'cc' => ['COPY@example.test', 'copy@example.test', 'extra@example.test', 'OWNER@example.test', 'TO@example.test'],
+            'cc' => ['COPY@example.test', 'copy@example.test', 'extra@example.test', 'OWNER@example.test', 'TO@example.test', 'JANILLE@JANILLES.ME'],
         ])->assertSessionHasNoErrors();
 
         Mail::assertQueuedCount(2);
         foreach (['owner@example.test', 'to@example.test'] as $to) {
             Mail::assertQueued(TemplatedMessage::class, fn ($mail) => $mail->hasTo($to)
-                && array_column($mail->envelope()->cc, 'address') === ['copy@example.test', 'extra@example.test']);
+                && array_column($mail->envelope()->cc, 'address') === ['copy@example.test', 'extra@example.test', 'janille@janilles.me']);
         }
         $this->assertSame(2, MessageLog::where('source', MessageLog::SOURCE_ACCOMMODATION_COMPOSE)->count());
     }

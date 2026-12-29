@@ -53,10 +53,14 @@ class ExaltEmailController extends Controller
             accommodation: [
                 'recipient_name' => $message['recipient_name'],
                 'onboarding' => $message['onboarding'],
+                'auto_staff_copy' => $message['auto_staff_copy'],
             ],
         );
         if ($log->status === MessageLog::STATUS_FAILED) {
             throw ValidationException::withMessages(['email' => 'The email could not be queued. Please review Compose and try again.']);
+        }
+        if ($message['signing_agreement_id'] !== null) {
+            app(\App\Services\Accommodation\AgreementEmail::class)->notifySigning($message['signing_agreement_id']);
         }
 
         return back()->with('success', 'Email queued for '.$message['email'].'.');
@@ -119,6 +123,11 @@ class ExaltEmailController extends Controller
             'email' => $email,
             'recipient_name' => $data['fields']['First Name'] ?? null,
             'onboarding' => $milestone,
+            ...($preview ? [] : [
+                'auto_staff_copy' => ! in_array($action, ['agreement', 'signed_agreement', 'invoice'], true)
+                    && ! ($action === 'pre_tenancy' && $record > 0),
+                'signing_agreement_id' => $action === 'agreement' ? $record : null,
+            ]),
         ];
     }
 

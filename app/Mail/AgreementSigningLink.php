@@ -58,7 +58,7 @@ class AgreementSigningLink extends Mailable
         $sender = AccommodationMailIdentity::address();
 
         return $this->from($sender->address, $sender->name)
-            ->replyTo($sender->address, $sender->name)
+            ->replyTo(AccommodationMailIdentity::replyAddress()->address)
             ->subject('Your Exalt tenancy agreement — ready to sign')
             ->view('emails.agreement-signing-link');
     }

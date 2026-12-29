@@ -24,12 +24,12 @@ class ViewingConfirmationMail extends Mailable implements ShouldQueue
 
     public function envelope(): Envelope
     {
-        $sender = AccommodationMailIdentity::address();
         $property = $this->booking->property?->name;
 
         return new Envelope(
-            from: $sender,
-            replyTo: [$sender],
+            from: AccommodationMailIdentity::address(),
+            replyTo: [AccommodationMailIdentity::replyAddress()],
+            cc: [AccommodationMailIdentity::staffCopy()],
             subject: 'Viewing request received'.($property ? ' — '.$property : ''),
         );
     }
