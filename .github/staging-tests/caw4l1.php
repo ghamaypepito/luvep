@@ -54,7 +54,7 @@ try {
         });
         exit;
     }
-    $require(hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Http/Controllers/Portal/ImmigrationController.php')), 'Wrong staging revision.');
+    $require(hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'resources/js/pages/portal/immigration/Engagement.jsx')), 'Wrong staging revision.');
     if ($mode === 'diagnose-page') {
         $logs = glob(storage_path('logs/laravel*.log'));
         usort($logs, fn ($first, $second) => filemtime($second) <=> filemtime($first));
@@ -107,7 +107,6 @@ try {
         $review = $flow->review($case, $saved['pack_id']);
         $flow->send($case, $review['token']);
         $agreement = $case->documents()->where('source_variant', 'engagement:written_agreement')->sole();
-        $agreement->update(['client_signed_at' => now(), 'client_signer_name' => 'Invoice QA Client']);
         $invoice = $case->documents()->where('source_variant', 'invoice')->sole();
         // The fixture is seeded as the deployment user and edited via PHP-FPM.
         // Give the shared staging group access to this disposable case directory.
