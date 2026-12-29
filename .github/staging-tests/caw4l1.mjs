@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 
 const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-assert.equal(fixture.origin, 'https://staging.epathways.co.nz');
+assert.equal(fixture.origin, 'https://luvep.com');
 const browser = await chromium.launch();
 try {
     const page = await browser.newPage({ baseURL: fixture.origin, viewport: { width: 1360, height: 1080 } });
@@ -39,11 +39,6 @@ try {
         page.waitForResponse(res => res.url().endsWith('/engagement/save') && res.request().method() === 'POST'),
         modal.getByRole('button', { name: 'Save as Draft', exact: true }).click(),
     ]);
-    if (save.status() >= 500) {
-        const { token } = save.request().postDataJSON();
-        assert.match(token, /^[a-f0-9-]{36}$/);
-        execFileSync(process.argv[3], ['diagnose-save', token], { stdio: 'inherit' });
-    }
     assert.equal(save.status(), 200, (await save.json().catch(() => ({}))).message);
     await expect(modal.getByText('Draft saved. Ready to review the email.')).toBeVisible({ timeout: 15000 });
     await modal.getByRole('button', { name: 'Close', exact: true }).click();
@@ -86,17 +81,15 @@ try {
     await page.goto('/portal/immigration/cases/invoice');
     const invoiceState = JSON.parse(await page.locator('[data-page]').getAttribute('data-page', { timeout: 5000 }));
     const invoiceRow = invoiceState.props.generated?.find(entry => entry.invoices.some(invoice => invoice.number === fixture.paidInvoice));
-    console.log('Immigration invoice UI state: ' + JSON.stringify({
+    console.log('Immigration invoice test state: ' + JSON.stringify({
         component: invoiceState.component,
         canVoid: invoiceState.props.canVoidCaseInvoices,
         financeWorkspace: invoiceState.props.financeWorkspace,
         matches: invoiceRow?.invoices.map(invoice => ({ number: invoice.number, issued: invoice.issued, superseded: invoice.superseded })),
         rowCount: invoiceState.props.generated?.length,
     }));
-    if (!invoiceRow) {
-        execFileSync(process.argv[3], ['diagnose-page'], { stdio: 'inherit' });
-    }
-    const removalRow = page.getByRole('row').filter({ hasText: 'Invoice Removal QA Example' });
+    assert.ok(invoiceRow, 'The disposable invoice is missing from Immigration.');
+    const removalRow = page.getByRole('row').filter({ has: page.getByText(fixture.paidInvoice, { exact: true }) });
     const protectedInvoice = removalRow.getByRole('button', { name: 'Remove ' + fixture.paidInvoice, exact: true });
     await expect(protectedInvoice).toBeVisible();
     page.once('dialog', dialog => dialog.accept());
@@ -121,6 +114,7 @@ try {
     const retained = page.getByRole('row').filter({ hasText: fixture.paidInvoice });
     await expect(retained.getByText(/^partial$/i)).toBeVisible();
     console.log('Verified removal affected only the chosen invoice and its linked Finance entry. The invoice with a payment remained active.');
+    console.log(execFileSync(process.argv[3], ['verify-void'], { encoding: 'utf8' }).trim());
 } finally {
     await browser.close();
 }

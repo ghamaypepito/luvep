@@ -1,7 +1,6 @@
 <?php
 
-use App\Mail\ReviewedEngagementMail;
-use App\Models\{FinanceReceivable, Lead, MessageLog, User, VisaType};
+use App\Models\{ActivityLog, FinanceReceivable, Lead, MessageLog, User, VisaType};
 use App\Services\Immigration\EngagementPackWorkflow;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\{Auth, DB, Mail, Storage};
@@ -9,22 +8,22 @@ use Illuminate\Support\Str;
 
 $run = getenv('QA_RUN');
 $mode = getenv('QA_MODE');
-$origin = 'https://staging.epathways.co.nz';
-if (realpath(getcwd()) !== '/var/www/epathways-staging' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) {
+$origin = 'https://luvep.com';
+if (realpath(getcwd()) !== '/var/www/epathways-production' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) {
     exit(1);
 }
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_staging') {
+if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_production') {
     exit(1);
 }
 
 $code = "CAW4L1-{$run}";
-$staffEmail = "qa-caw4l1-staff-{$run}@example.test";
-$adviserEmail = "qa-caw4l1-adviser-{$run}@example.test";
-$clientEmail = "qa-caw4l1-client-{$run}@example.test";
-$removeEmail = "qa-caw4l1-remove-{$run}@example.test";
+$staffEmail = "qa-caw4l1-live-staff-{$run}@example.test";
+$adviserEmail = "qa-caw4l1-live-adviser-{$run}@example.test";
+$clientEmail = "qa-caw4l1-live-client-{$run}@example.test";
+$removeEmail = "qa-caw4l1-live-remove-{$run}@example.test";
 $require = function ($condition, string $message) {
     if (! $condition) {
         throw new RuntimeException($message);
@@ -50,30 +49,22 @@ try {
         VisaType::where('code', $code)->first()?->forceDeleteQuietly();
         User::whereIn('email', [$staffEmail, $adviserEmail])->get()->each(function (User $user) {
             DB::table('sessions')->where('user_id', $user->id)->delete();
+            ActivityLog::where('user_id', $user->id)->delete();
             $user->forceDeleteQuietly();
         });
         exit;
     }
-    $require(hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Services/Immigration/EngagementPackWorkflow.php')), 'Wrong staging revision.');
-    if ($mode === 'diagnose-page') {
-        $logs = glob(storage_path('logs/laravel*.log'));
-        usort($logs, fn ($first, $second) => filemtime($second) <=> filemtime($first));
-        if ($logs) {
-            $log = new SplFileObject($logs[0]);
-            $log->seek(PHP_INT_MAX);
-            $log->seek(max(0, $log->key() - 1250));
-            $last = null;
-            while (! $log->eof()) {
-                $line = $log->fgets();
-                if (preg_match('/Immigration invoice page failed (\{.*\})/', $line, $match)) {
-                    $last = json_decode($match[1], true)['error'] ?? null;
-                }
-            }
-            if ($last) {
-                $reason = explode(' (Connection:', $last, 2)[0];
-                echo 'Invoice page error: '.mb_substr($reason, 0, 240).PHP_EOL;
-            }
-        }
+    $require(hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Services/Immigration/EngagementPackWorkflow.php')), 'Wrong production revision.');
+    $require(hash_equals((string) getenv('QA_REMOVE_HASH'), hash_file('sha256', 'app/Services/Immigration/RemoveCaseInvoice.php')), 'Wrong production removal revision.');
+    if ($mode === 'verify-void') {
+        $case = Lead::where('email', $removeEmail)->sole();
+        $voided = $case->documents()->whereNotNull('notes->invoice_voided_from_immigration_at')->sole();
+        $ledger = $voided->receivable()->sole();
+        $require($ledger->status === 'void' && Storage::disk('local')->exists($voided->file_path), 'Missing retained void record or PDF.');
+        $require(ActivityLog::where('action', 'finance.portal_invoice_voided_from_immigration')->where('entity_id', $ledger->id)
+            ->where('properties->invoice_document_id', $voided->id)->count() === 1, 'Missing linked void audit entry.');
+        $require($case->documents()->where('source_variant', 'engagement:written_agreement')->count() === 2, 'A written agreement was changed.');
+        echo "Verified retained production PDF and one linked Finance void audit entry.\n";
         exit;
     }
     if ($mode === 'setup') {
@@ -113,9 +104,9 @@ try {
         // Give the shared staging group access to this disposable case directory.
         $disk = Storage::disk('local');
         $directory = dirname($disk->path($invoice->file_path));
-        $require(chmod($directory, 02770), 'Cannot grant staging web group access to the fixture directory.');
+        $require(chmod($directory, 02770), 'Cannot grant production web group access to the fixture directory.');
         foreach ($case->documents as $document) {
-            $require(chmod($disk->path($document->file_path), 0660), 'Cannot grant staging web group access to the fixture PDF.');
+            $require(chmod($disk->path($document->file_path), 0660), 'Cannot grant production web group access to the fixture PDF.');
         }
         $require($invoice->receivable()->exists(), 'Original invoice did not post.');
         DB::beginTransaction();
@@ -158,39 +149,13 @@ try {
     }
 
     $token = getenv('QA_TOKEN');
-    $require(in_array($mode, ['send', 'diagnose-save'], true) && Str::isUuid($token), 'Invalid verification input.');
+    $require($mode === 'send' && Str::isUuid($token), 'Invalid verification input.');
     $staff = User::where('email', $staffEmail)->sole();
     $case = Lead::where('email', $clientEmail)->sole();
     Auth::setUser($staff);
-    Mail::fake();
+    config(['mail.default' => 'array']);
+    $transport = Mail::mailer('array')->getSymfonyTransport();
     $flow = app(EngagementPackWorkflow::class);
-    if ($mode === 'diagnose-save') {
-        $logs = glob(storage_path('logs/laravel*.log'));
-        usort($logs, fn ($first, $second) => filemtime($second) <=> filemtime($first));
-        if ($logs) {
-            $log = new SplFileObject($logs[0]);
-            $log->seek(PHP_INT_MAX);
-            $end = $log->key();
-            $log->seek(max(0, $end - 300));
-            $recent = '';
-            while (! $log->eof()) {
-                $recent .= $log->fgets();
-            }
-            foreach (array_reverse(preg_split('/(?=^\[\d{4}-\d{2}-\d{2} )/m', $recent)) as $entry) {
-                if (str_contains($entry, 'EngagementPackWorkflow')) {
-                    if (preg_match('/"exception":"\[object\] \(([\w\\\]+)\(code: [^)]*\): .*? at ([^:\n]+:\d+)/', $entry, $match)) {
-                        fwrite(STDERR, "HTTP save exception: {$match[1]} at ".basename($match[2]).PHP_EOL);
-                    }
-                    if (str_contains($entry, 'The document PDF could not be saved.')) {
-                        fwrite(STDERR, "HTTP save could not write the fixture PDF.\n");
-                    }
-                    break;
-                }
-            }
-        }
-        $flow->save($case, $token);
-        exit;
-    }
     $agreement = $case->documents()->where('source_variant', 'engagement:written_agreement')->sole();
     $agreementBefore = $agreement->getAttributes();
     $agreementPdf = Storage::disk('local')->get($agreement->file_path);
@@ -201,16 +166,19 @@ try {
     $require(MessageLog::where('recipient_type', 'lead')->where('recipient_id', $case->id)->count() === 1, 'Preview or draft sent mail.');
     $require($flow->send($case, $token), 'Expected invoice-only send.');
     $replacement = $case->documents()->where('notes->invoice_revision_of', $invoice->id)->sole();
-    $sent = Mail::sent(ReviewedEngagementMail::class)->sole();
-    $require($sent->hasTo($clientEmail) && count($sent->files) === 1 && $sent->files[0]['type'] === 'invoice'
-        && base64_decode($sent->files[0]['bytes']) === Storage::disk('local')->get($replacement->file_path), 'Mail attachment differs from saved invoice.');
+    $sent = $transport->messages()->sole()->getOriginalMessage();
+    $attachments = $sent->getAttachments();
+    $require(count($sent->getTo()) === 1 && $sent->getTo()[0]->getAddress() === $clientEmail
+        && ! $sent->getCc() && ! $sent->getBcc() && count($attachments) === 1
+        && $attachments[0]->getFilename() === $replacement->original_name
+        && $attachments[0]->getBody() === Storage::disk('local')->get($replacement->file_path), 'Captured MIME attachment differs from the saved invoice.');
     $require($agreementBefore === $agreement->fresh()->getAttributes()
         && $agreementPdf === Storage::disk('local')->get($agreement->file_path), 'Written agreement was changed.');
     $require($invoicePdf === Storage::disk('local')->get($invoice->file_path)
         && $invoice->fresh()->notes['invoice_replaced_by'] === $replacement->id, 'Original invoice was not retained.');
     $require(FinanceReceivable::where('lead_id', $case->id)->count() === 1 && (float) $ledger->fresh()->amount === 3930.0,
         'Revised invoice did not update the same receivable.');
-    echo "Verified one revised PDF in the captured email, unchanged signed agreement, original PDF history, and one updated receivable.\n";
+    echo "Verified one revised PDF in the rendered test email, unchanged signed agreement, original PDF history, and one updated receivable.\n";
 } catch (Throwable $error) {
     fwrite(STDERR, $error::class.' at line '.$error->getLine().': '.$error->getMessage().PHP_EOL);
     exit(1);
