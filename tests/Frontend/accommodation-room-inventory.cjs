@@ -38,7 +38,10 @@ const change = (label, value) => act(async () => {
     node.dispatchEvent(new Event(node.tagName==='SELECT'?'change':'input',{bubbles:true}));
 });
 (async () => {
-    await render(Dashboard,{inventoryStats:stats, propertyStats:{available:9,unavailable:3}, applicationStats:{total:12}, viewingTotal:8, pipelineCounts:{renewals:2,moveOuts:3}});
+    await render(Dashboard,{auth:{user:{name:'  Alex Sample '}}, insights:{as_of:'2026-12-29',calendar:{month:'2026-12',bookings:[]}}, inventoryStats:stats, propertyStats:{available:9,unavailable:3}, applicationStats:{total:12}, viewingTotal:8, pipelineCounts:{renewals:2,moveOuts:3}});
+    assert.match(document.querySelector('h1').textContent, /^Good (morning|afternoon|evening), Alex$/);
+    assert.match(document.querySelector('header time').textContent, /Tuesday, 29 December 2026/);
+    assert.equal(document.querySelector('header a.ai-primary').getAttribute('href'), '/portal/accommodation/properties/create');
     const expectedCards = [['Total Active Properties','11'],['Total Rooms','43'],['Total Active Agreements','38'],['Total Occupied Rooms','40'],['Total Vacant Rooms','3'],['Total Leads','12'],['Total Viewings','8'],['Tenant Renewals','2'],['Tenant Move-Outs','3']];
     assert.deepEqual([...document.querySelector('[aria-label="Property and room totals"]').children].map(node=>node.querySelector('p').textContent), expectedCards.map(([label])=>label));
     for(const [label,expected] of expectedCards) assert.equal(value(label),expected);
@@ -54,6 +57,7 @@ const change = (label, value) => act(async () => {
     assert.equal(value('Total Occupied Rooms'),'—'); assert.equal(value('Total Vacant Rooms'),'—');
     assert.match(document.querySelector('[role="status"]').textContent,/not assumed vacant/);
     await render(Dashboard,{inventoryStats:null,inventoryError:'Totals unavailable'});
+    assert.match(document.querySelector('h1').textContent, /^Good (morning|afternoon|evening)$/);
     assert.equal(value('Total Rooms'),'—'); assert.equal(document.querySelector('[role="alert"]').textContent,'Totals unavailable');
     await render(PortfolioSummary,{stats});
     assert.equal(value('Current household tenancies'),'38');
