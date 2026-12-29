@@ -15,9 +15,16 @@ try {
     await page.locator('#password').fill(fixture.password);
     await page.getByRole('button', { name: 'Login', exact: true }).click();
     await page.waitForURL(url => url.pathname !== '/login');
-    const listUrl = '/portal/immigration/cases/engagement?search=' + encodeURIComponent(fixture.caseReference);
+    const listUrl = '/portal/immigration/cases/engagement?q=' + encodeURIComponent(fixture.caseReference);
     await page.goto(listUrl);
-    const row = page.getByRole('row').filter({ hasText: 'Invoice Revision QA Example' });
+    const data = await page.locator('[data-page]').getAttribute('data-page', { timeout: 5000 });
+    const state = JSON.parse(data);
+    const match = state.props.generated?.find(entry => entry.case_id === fixture.caseId);
+    assert.equal(state.component, 'portal/immigration/Engagement');
+    assert.ok(match?.revisable_invoice_id, 'Synthetic sent invoice was not exposed for revision: ' + JSON.stringify({
+        match: !!match, draft: match?.is_draft, invoice: match?.has_invoice,
+    }));
+    const row = page.getByRole('row').filter({ hasText: match.case_name });
     const button = row.getByRole('button', { name: 'Revise invoice', exact: true });
     await button.click();
     const modal = page.getByRole('dialog', { name: 'Revise invoice', exact: true });

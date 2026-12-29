@@ -87,6 +87,19 @@ try {
         $agreement->update(['client_signed_at' => now(), 'client_signer_name' => 'Invoice QA Client']);
         $invoice = $case->documents()->where('source_variant', 'invoice')->sole();
         $require($invoice->receivable()->exists(), 'Original invoice did not post.');
+        DB::beginTransaction();
+        try {
+            $invoice->receivable()->update(['status' => 'paid']);
+            $blocked = false;
+            try {
+                $flow->invoiceRevision($case, $invoice->id);
+            } catch (\Illuminate\Validation\ValidationException) {
+                $blocked = true;
+            }
+            $require($blocked, 'An invoice marked paid must go through Finance.');
+        } finally {
+            DB::rollBack();
+        }
         echo json_encode(compact('origin', 'staffEmail', 'password', 'clientEmail') + [
             'caseId' => $case->id, 'caseReference' => $case->lead_id, 'invoiceNumber' => $invoice->invoice_number,
         ], JSON_THROW_ON_ERROR);
