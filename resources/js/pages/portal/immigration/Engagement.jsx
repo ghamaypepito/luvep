@@ -348,7 +348,7 @@ export default function Engagement({ cases = [], documents = [], generated = [],
                                         <td className="px-4 py-3">
                                             <Link href={`/portal/immigration/cases/${c.case_id}/profile`} className="inline-block">
                                                 <div className="w-9 h-9 rounded-full overflow-hidden flex items-center justify-center bg-gray-100 text-gray-500 text-[11px] font-bold ring-1 ring-gray-200">
-                                                    <AvatarPhoto src={c.avatar_url} title={c.case_name}>
+                                                    <AvatarPhoto loading="lazy" src={c.avatar_url} title={c.case_name}>
                                                         {rowInitials(c.case_name)}
                                                     </AvatarPhoto>
                                                 </div>

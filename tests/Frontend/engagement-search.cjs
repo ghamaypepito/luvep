@@ -10,11 +10,11 @@ const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/portal/i
 for (const key of ['window', 'document', 'HTMLElement', 'Event', 'MouseEvent']) global[key] = dom.window[key];
 global.IS_REACT_ACT_ENVIRONMENT = true;
 const calls = [];
-const compiled = buildSync({entryPoints:['resources/js/pages/portal/immigration/Engagement.jsx'],bundle:true,write:false,format:'cjs',platform:'node',jsx:'automatic',external:['react','react-dom','@/*','@inertiajs/react','sonner','lucide-react']}).outputFiles[0].text;
+const compiled = buildSync({entryPoints:['resources/js/pages/portal/immigration/Engagement.jsx'],bundle:true,write:false,format:'cjs',platform:'node',jsx:'automatic',alias:{'@/components/ui/Avatar':path.resolve('resources/js/components/ui/Avatar.jsx')},external:['react','react-dom','@/*','@inertiajs/react','sonner','lucide-react']}).outputFiles[0].text;
 const component = new Module(path.resolve('engagement-search-test.cjs'), module);
 const empty = () => null;
 component.require = name => {
-    if (name === '@inertiajs/react') return {Head:empty, Link:empty, router:{get:(...args)=>calls.push(args)}};
+    if (name === '@inertiajs/react') return {Head:empty, Link:({children})=>children, router:{get:(...args)=>calls.push(args)}};
     if (name === 'lucide-react') return new Proxy({}, {get:()=>empty});
     if (name === 'sonner') return {toast:{}};
     if (name.startsWith('@/')) return {__esModule:true, default:empty, AvatarPhoto:empty, confirmDialog:empty};
@@ -24,7 +24,9 @@ component.filename=path.resolve('engagement-search-test.cjs');component.paths=mo
 const Page=component.exports.default;
 const root=createRoot(document.getElementById('root'));
 (async()=>{
-    await act(async()=>root.render(React.createElement(Page,{search:'Older Client'})));
+    await act(async()=>root.render(React.createElement(Page,{generated:[{case_id:1,case_name:'Test',avatar_url:'/photo/1',documents:[]}]})));
+    assert.equal(document.querySelector('tbody img[src="/photo/1"]').getAttribute('loading'),'lazy');
+    await act(async()=>root.render(React.createElement(Page,{key:'search',search:'Older Client'})));
     const form=document.querySelector('form[aria-label="Search Engagement"]');
     assert.ok(form);
     assert.equal(form.querySelector('input').value,'Older Client');

@@ -15,7 +15,7 @@ const { createRoot } = require('react-dom/client');
 const built = buildSync({
     entryPoints: ['resources/js/pages/portal/immigration/Cases.jsx'], bundle: true, write: false,
     format: 'cjs', platform: 'node', jsx: 'automatic', alias: { '@': path.resolve('resources/js') },
-    external: ['react', 'react-dom', 'lucide-react', '@inertiajs/react', 'sonner', '@/components/ui/Avatar', '@/components/immigration/CaseFilesModal'],
+    external: ['react', 'react-dom', 'lucide-react', '@inertiajs/react', 'sonner', '@/components/immigration/CaseFilesModal'],
 }).outputFiles[0].text;
 const empty = () => null;
 const stagePosts = [];
@@ -42,7 +42,7 @@ const records = [
     [5, 'Delta Sample', 'urgent', 'Visa Lodged', 'Gamma', 'Australia', '2026-08-06T06:00:00Z'],
     [6, 'Charlie Sample', 'medium', 'Request to Lodge', 'Epsilon', 'Belgium', '2026-11-05T05:00:00Z'],
 ].map(([id, name, immigration_priority, immigration_stage, inz_visa_type, country, updated_at]) => ({
-    id, name, immigration_priority, immigration_stage, inz_visa_type, country, updated_at,
+    id, name, immigration_priority, immigration_stage, inz_visa_type, country, updated_at, avatar_url: '/photo/' + id,
 }));
 const stages = [
     'For Assessment', 'Endorsed', 'For Agreement & Invoice', 'Agreement Sent',
@@ -68,6 +68,7 @@ const root = createRoot(document.getElementById('root'));
         cases: records, stages, canManageCaseArchive: true, archivedCaseCount: 4,
     })));
 
+    assert.equal(document.querySelectorAll('tbody img[loading="lazy"][src^="/photo/"]').length, records.length);
     assert.deepEqual(orderedIds(), [1, 5, 3, 6, 4, 2], 'Initial priority order stays in place until a column is selected');
     assert.equal(document.querySelector('[aria-sort]'), null);
     assert.match(document.querySelector('a[href="/portal/immigration/cases/archived"]').textContent, /Archived Cases\s*4/);

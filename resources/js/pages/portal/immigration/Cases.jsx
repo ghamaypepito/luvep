@@ -1072,7 +1072,7 @@ function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, can
                             className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0 overflow-hidden ${c.avatar_url ? `ring-2 ring-offset-1 ${priorityRing(c.immigration_priority)}` : priorityColor(c.immigration_priority)}`}
                             title={c.immigration_priority ? `Priority: ${c.immigration_priority}` : 'No priority set'}
                         >
-                            <AvatarPhoto src={c.avatar_url} title={c.name}>
+                            <AvatarPhoto loading="lazy" src={c.avatar_url} title={c.name}>
                                 {initials(c.name)}
                             </AvatarPhoto>
                         </div>
@@ -1326,7 +1326,7 @@ function CustodyCell({ c, meId = null }) {
             {owner ? (
                 <>
                     <div className="w-6 h-6 rounded-full overflow-hidden bg-gray-100 ring-1 ring-gray-200 flex items-center justify-center text-[9px] font-bold text-gray-500 flex-shrink-0">
-                        <AvatarPhoto src={owner.avatar_url} title={owner.name}>
+                        <AvatarPhoto loading="lazy" src={owner.avatar_url} title={owner.name}>
                             {initials(owner.name)}
                         </AvatarPhoto>
                     </div>
