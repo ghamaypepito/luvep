@@ -5,7 +5,7 @@ import PreviewBanner from '../hr/PreviewBanner';
 import '../../../css/hr.css';
 import { Link, usePage, router } from "@inertiajs/react";
 import { useState, useEffect } from "react";
-import { Menu, X, Mail, Settings, LogOut, ChevronDown, Eye, ArrowLeft, Sparkles, LayoutGrid, GraduationCap, Languages, Globe, Building2, Building, Wallet, UserRound, UserCheck, Users, KeyRound, FolderOpen, BookOpen } from "lucide-react";
+import { PanelLeft, ChevronRight, Menu, X, Mail, Settings, LogOut, ChevronDown, Eye, ArrowLeft, Sparkles, LayoutGrid, GraduationCap, Languages, Globe, Building2, Building, Wallet, UserRound, UserCheck, Users, KeyRound, FolderOpen, BookOpen } from "lucide-react";
 
 // Admin-area restricted modules that, when granted via Module Management, should
 // surface as a sidebar link for a NON-admin staffer (admins already see them in
@@ -66,6 +66,8 @@ export default function DashboardLayout({
     const [showUnifiedCrm, setShowUnifiedCrm] = useState(false);
     const { url, props } = usePage();
     const user = props.auth?.user;
+    const [folded, setFolded] = useState(false);
+    const dashboard = /^\/admin\/(super-)?dashboard\/?$/.test(url.split(/[?#]/)[0]);
     const isMediaDrive = url.split(/[?#]/)[0].endsWith('/media-drive') && user?.role !== 'lead';
 
     // Department portals this user can switch between (their role + any granted
@@ -359,7 +361,8 @@ export default function DashboardLayout({
             )}
 
             </>}
-            <div className="flex-1 overflow-y-auto px-3 py-1.5 flex flex-col gap-0.5 scrollbar-hide">
+            <div className={`flex-1 overflow-y-auto px-3 py-1.5 flex flex-col gap-0.5 scrollbar-hide ${dashboard ? 'lv-nav' : ''}`}>
+                {dashboard && <p className="px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-gray-500">Overview</p>}
                 {navWithPortals.map((item) => {
                     if (item.children) return renderNavGroup(item);
 
@@ -391,7 +394,7 @@ export default function DashboardLayout({
                         >
                             <div className={`${isActive ? "text-white" : "text-gray-500 group-hover:text-gray-600"}`}>{item.icon}</div>
                             <span className="flex-1">{item.name}</span>
-                            <NavBadge value={item.badge} tone={item.badgeTone} />
+                            <NavBadge value={dashboard && item.href === '/admin/system-tickets' ? props.ticketSummary?.open_count : item.badge} tone={item.badgeTone} />
                         </Link>
                     );
                 })}
@@ -455,7 +458,7 @@ export default function DashboardLayout({
     );
 
     return (
-        <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${isMediaDrive ? "media-drive-workspace" : ""}`}>
+        <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${dashboard ? (folded ? 'lv-admin lv-folded' : 'lv-admin') : ''} ${isMediaDrive ? "media-drive-workspace" : ""}`}>
             {showUnifiedCrm && <UnifiedCrmIntro onClose={() => setShowUnifiedCrm(false)}/>}
             {/* Mobile Sidebar Overlay */}
             {sidebarOpen && (
@@ -486,13 +489,16 @@ export default function DashboardLayout({
                 {/* Top Navbar */}
                 <header className="md-workspace-topbar flex items-center justify-between px-8 py-3 bg-[#F5F5F7] lg:bg-transparent">
                     <div className="flex items-center gap-4">
-                        <button className="lg:hidden p-2 -ml-2 text-gray-600 hover:bg-gray-200 rounded-xl" onClick={() => setSidebarOpen(true)}>
+                        <button aria-label="Open navigation" className="lg:hidden p-2 -ml-2 text-gray-600 hover:bg-gray-200 rounded-xl" onClick={() => setSidebarOpen(true)}>
                             <Menu className="w-5 h-5" />
                         </button>
-                        {isMediaDrive ? <p className="md-workspace-context hidden lg:block">Workspace <span>/ Media Drive</span></p> : <h1 className="text-2xl font-bold text-gray-900 hidden lg:block tracking-tight">{getPageTitle()}</h1>}
+                        {dashboard ? <>
+                            <button type="button" className="lv-toggle" aria-label="Toggle navigation" aria-expanded={!folded} onClick={() => setFolded(value => !value)}><PanelLeft size={19} /></button>
+                            <span className="lv-crumb">{subtitle} <ChevronRight size={14} /> <b>{url.startsWith('/admin/super-dashboard') ? 'Super Dashboard' : 'Dashboard'}</b></span>
+                        </> : isMediaDrive ? <p className="md-workspace-context hidden lg:block">Workspace <span>/ Media Drive</span></p> : <h1 className="text-2xl font-bold text-gray-900 hidden lg:block tracking-tight">{getPageTitle()}</h1>}
                     </div>
 
-                    <div className="flex items-center gap-4 lg:gap-5 mt-2">
+                    <div className={dashboard ? "lv-tools flex items-center" : "flex items-center gap-4 lg:gap-5 mt-2"}>
                         {portals.length > 1 && (
                             <div className="relative hidden sm:block" title="Switch portal">
                                 <select
@@ -508,11 +514,11 @@ export default function DashboardLayout({
                             </div>
                         )}
 
-                        <UserViewButton />
-                        <GlobalSearchBar />
+                        {dashboard ? <><GlobalSearchBar /><UserViewButton /></> : <><UserViewButton /><GlobalSearchBar /></>}
 
                         {user?.role !== "lead" && user?.role !== "agent" && <RequestTicketButton />}
 
+                        {dashboard && (epAgent?.enabled || props.auth?.ai_enabled !== false) && <span className="lv-chat-slot" aria-hidden="true" />}
                         {/* Agents have no notifications surface. */}
                         {user?.role !== "agent" && <NotificationBell />}
 
@@ -549,7 +555,7 @@ export default function DashboardLayout({
                             </Link>
                         </div>
                     )}
-                    {!isMediaDrive && <h1 className="text-2xl font-bold text-gray-900 lg:hidden mb-6 tracking-tight">{getPageTitle()}</h1>}
+                    {!dashboard && !isMediaDrive && <h1 className="text-2xl font-bold text-gray-900 lg:hidden mb-6 tracking-tight">{getPageTitle()}</h1>}
                     <ClockWidget />
                     {children}
                 </main>
