@@ -119,6 +119,20 @@
     border-color: var(--brand);
 }
 
+.edu-portal .edu-school-mail {
+    border-color: var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+}
+.edu-portal .edu-school-mail :is(select, input).ml-3 { max-width: calc(100% - 12px); }
+.edu-portal :is(.edu-intake-tools, .edu-intake-tracks) { flex-wrap: wrap; }
+.edu-portal .edu-intake-tracks button { white-space: nowrap; }
+@media (max-width: 639px) {
+    .edu-portal .edu-school-mail :is(select, input).ml-3 { display: block; margin: 4px 0 0; width: 100%; max-width: 100%; }
+    .edu-portal .edu-intake-tools, .edu-portal .edu-intake-tools > div:first-child { width: 100%; }
+    .edu-portal .edu-intake-tools { justify-content: space-between; }
+}
+
 /* The illustration shares a single surface with the four live dashboard totals. */
 .edu-overview {
     border: 1px solid var(--line);
