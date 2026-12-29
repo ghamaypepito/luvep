@@ -1,17 +1,19 @@
 import { Head, Link, router, useForm, usePage } from "@inertiajs/react";
 import { useEffect, useRef, useState } from "react";
-import { Archive, ArrowDown, ArrowLeftRight, ArrowUp, ArrowUpDown, Copy, ExternalLink, FileText, KeyRound, Paperclip, Pencil, TrendingUp } from "lucide-react";
+import { Archive, ArrowDown, ArrowLeft, ArrowLeftRight, ArrowUp, ArrowUpDown, BriefcaseBusiness, Building2, Contact, Copy, ExternalLink, FileText, KeyRound, LayoutGrid, NotebookPen, Paperclip, Pencil, Plus, Search, TrendingUp } from "lucide-react";
 import RowMenu from "../../../components/immigration/RowMenu";
 import { toast } from "sonner";
 import { EmployerDocuments, EmployerDocumentUpload, EmployerPagination, employerWorkspace } from "../../../components/immigration/EmployerDocuments";
 import { EmployerForm } from "./EmployerJobChecks";
 
-const panel = "rounded-xl border border-gray-200 bg-white p-5";
+const panel = "rounded-2xl border border-gray-200 bg-white p-5 shadow-sm";
 const link = "font-semibold text-teal-800 hover:underline";
 const date = new Intl.DateTimeFormat("en-NZ", { dateStyle: "medium", timeStyle: "short", timeZone: "Pacific/Auckland" });
 
-const primary = "rounded-lg bg-teal-800 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60";
-const tab = "rounded-lg px-3 py-1.5 font-medium text-gray-600 aria-pressed:bg-teal-50 aria-pressed:text-teal-900";
+const primary = "inline-flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-slate-800 disabled:opacity-60";
+const secondary = "inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3 py-2 text-sm font-semibold text-slate-800 hover:bg-gray-50";
+const tab = "whitespace-nowrap border-b-2 border-transparent px-4 py-3 text-sm font-semibold text-slate-600 aria-pressed:border-slate-900 aria-pressed:text-slate-950";
+const badge = "inline-flex items-center gap-1.5 rounded-full bg-teal-50 px-2.5 py-1 text-xs font-semibold text-teal-800";
 const dot = "h-2 w-2 shrink-0 rounded-full ";
 const priorityDots = {
     urgent: dot + "bg-rose-500", high: dot + "bg-orange-500", medium: dot + "bg-yellow-400",
@@ -28,22 +30,22 @@ function PortalAccess({ employer }) {
     if (employer.portal_account_exists) return <span className="text-gray-600">Portal account created</span>;
     if (employer.portal_requested_at) return <span className="text-gray-600">Portal access requested</span>;
     if (!employer.contact_email) return <span className="text-gray-600">Add an email for portal access</span>;
-    return <button type="button" className={link} disabled={saving} onClick={() => {
+    return <button type="button" className={secondary} disabled={saving} onClick={() => {
         setSaving(true);
         router.post(`${employerWorkspace}/${employer.id}/request-access`, {}, {
             preserveScroll: true,
             onError: errors => toast.error(errors.error || "Could not request employer portal access."),
             onFinish: () => setSaving(false),
         });
-    }}>Request portal access</button>;
+    }}><KeyRound size={15} /> Request portal access</button>;
 }
 
 
 function DirectorySummary({ counts, stages, priorities, stage, priority, onFilter }) {
     const buckets = Object.entries(counts.stages);
     const peak = Math.max(1, ...buckets.map(([, count]) => count));
-    return <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(280px,1fr)]">
-        <section className={panel} aria-label="Employer stage distribution">
+    return <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(280px,1fr)]">
+        <section className={`${panel} min-w-0`} aria-label="Employer stage distribution">
             <div className="flex items-center gap-3">
                 <TrendingUp size={20} className="text-emerald-600" />
                 <div>
@@ -66,7 +68,7 @@ function DirectorySummary({ counts, stages, priorities, stage, priority, onFilte
                 </div>
             </div>
         </section>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-2" aria-label="Employer priorities">
+        <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-2" aria-label="Employer priorities">
             {Object.entries({ ...priorities, none: "No Priority" }).map(([key, label]) => {
                 const count = counts.priorities[key];
                 const percent = counts.total ? Math.round(count / counts.total * 100) : 0;
@@ -114,13 +116,16 @@ function ReferralDialog({ employer, staff, onClose }) {
 }
 
 function Directory({ employers, search, canManage, employerStages, employerStageOptions, priorities,
-    directoryCounts, directoryView, stageFilter, priorityFilter, referralStaff, sortColumn, sortDirection }) {
+    directoryCounts, directoryViewCounts, directoryView, stageFilter, priorityFilter, assignmentFilter, referralStaff, sortColumn, sortDirection }) {
     const [query, setQuery] = useState(search);
     const [referring, setReferring] = useState(null);
+    const [adding, setAdding] = useState(false);
     const archived = directoryView === "archived";
+    const filtered = Boolean(search || stageFilter || priorityFilter || assignmentFilter);
+    useEffect(() => setQuery(search), [search]);
     const filter = changes => router.get(employerWorkspace, {
         search: query.trim() || null, stage: stageFilter, priority: priorityFilter, view: archived ? "archived" : null,
-        sort: sortColumn, direction: sortDirection,
+        assignment: assignmentFilter, sort: sortColumn, direction: sortDirection,
         ...changes,
     }, { preserveState: true, preserveScroll: true });
 
@@ -177,51 +182,72 @@ function Directory({ employers, search, canManage, employerStages, employerStage
     return <>
         {!archived && <DirectorySummary counts={directoryCounts} stages={employerStages} priorities={priorities}
             stage={stageFilter} priority={priorityFilter} onFilter={filter} />}
-        <div className="flex flex-wrap items-end justify-between gap-3">
-            <form className="flex flex-wrap items-end gap-2" onSubmit={event => { event.preventDefault(); filter({}); }}>
-                <label className="space-y-1 text-sm font-medium">
-                    <span className="block">Search employer name or identifier</span>
-                    <input type="search" className="rounded-lg border border-gray-200 px-3 py-2" value={query} onChange={event => setQuery(event.target.value)} />
-                </label>
-                <button className={primary}>Search</button>
+        <div className="flex flex-wrap items-center gap-3">
+            <form className="flex w-full max-w-xl gap-2 sm:w-auto sm:flex-1" onSubmit={event => { event.preventDefault(); filter({}); }}>
+                <div className="relative min-w-0 flex-1">
+                    <Search size={16} aria-hidden="true" className="pointer-events-none absolute left-3 top-3 text-gray-400" />
+                    <input type="search" aria-label="Search employer name or identifier" placeholder="Search by employer name, NZBN or INZ employer ID"
+                        maxLength={120} className="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm shadow-sm"
+                        value={query} onChange={event => setQuery(event.target.value)} />
+                </div>
+                <button className={secondary}>Search</button>
             </form>
-            <Link href={employerWorkspace + "/job-checks"} className={link}>Job Check pipeline</Link>
+            {canManage && !archived && <button type="button" className={primary} aria-expanded={adding} onClick={() => setAdding(!adding)}>
+                {!adding && <Plus size={16} />}{adding ? "Close employer form" : "Add employer"}
+            </button>}
+            <Link href={employerWorkspace + "/job-checks"} className={secondary}><BriefcaseBusiness size={15} /> Job Check pipeline</Link>
         </div>
-        {canManage && !archived && <details className={panel}>
-            <summary className="cursor-pointer font-semibold">Add employer</summary>
+        {canManage && !archived && adding && <section className={panel} aria-label="New employer">
+            <h2 className="font-semibold">New employer</h2>
             <EmployerForm stages={employerStageOptions} priorities={priorities} />
-        </details>}
-        <section className="rounded-xl border border-gray-200 bg-white" aria-label="Employer directory">
-            <div className="flex flex-wrap items-center gap-3 border-b border-gray-100 p-3 text-sm">
-                <button type="button" aria-pressed={!archived} className={tab}
-                    onClick={() => filter({ view: null, stage: null, priority: null })}>Active employers</button>
-                <button type="button" aria-pressed={archived} className={tab}
-                    onClick={() => filter({ view: "archived", stage: null, priority: null })}>Archived employers</button>
-                {(stageFilter || priorityFilter) && <button type="button" className={link}
-                    onClick={() => filter({ stage: null, priority: null })}>Clear stage and priority filters</button>}
-                <span className="ml-auto text-gray-600">{employers.total} employers</span>
+        </section>}
+        <section className="rounded-2xl border border-gray-200 bg-white shadow-sm" aria-label="Employer directory">
+            <div className="flex items-center gap-2 overflow-x-auto border-b border-gray-100 px-3" aria-label="Employer status">
+                {[["active", "Active employers"], ["archived", "Archived employers"]].map(([value, label]) =>
+                    <button key={value} type="button" aria-pressed={archived === (value === "archived")} className={tab}
+                        onClick={() => filter({ view: value === "archived" ? value : null })}>
+                        {label} <span className="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-xs tabular-nums">{directoryViewCounts[value]}</span>
+                    </button>)}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 p-3">
+                <DirectoryFilter label="Stage" value={stageFilter} placeholder="All stages" options={employerStages} onChange={value => filter({ stage: value })} />
+                <DirectoryFilter label="Priority" value={priorityFilter} placeholder="All priorities" options={{ ...priorities, none: "No priority" }} onChange={value => filter({ priority: value })} />
+                <DirectoryFilter label="Assigned staff" value={assignmentFilter} placeholder="All staff"
+                    options={{ mine: "My queue", unassigned: "Unassigned", ...Object.fromEntries(referralStaff.map(person => [person.id, person.name])) }}
+                    onChange={value => filter({ assignment: value })} />
+                {(filtered || query) && <button type="button" className="px-2 text-sm font-semibold text-teal-800 hover:underline"
+                    onClick={() => { setQuery(""); filter({ search: null, stage: null, priority: null, assignment: null }); }}>Clear filters</button>}
+                <span className="ml-auto text-sm text-gray-600" aria-live="polite">{employers.total} {employers.total === 1 ? "employer" : "employers"}</span>
             </div>
             {employers.data.length === 0 ? <p className="p-5 text-sm text-gray-600">No matching employers.</p> :
                 <div className="overflow-x-auto">
-                    <table className="w-full min-w-[680px] text-left text-sm">
+                    <table className="w-full min-w-[760px] text-left text-sm">
                         <thead className="border-b border-gray-100 bg-gray-50 text-xs text-gray-600"><tr>
                             {sortHeader("employer", "Employer")}
                             {sortHeader("stage", "Stage")}
-                            <th scope="col" className="px-4 py-3">Refer</th>
+                            <th scope="col" className="px-4 py-3">Assigned staff</th>
+                            <th scope="col" className="px-4 py-3">Files</th>
                             {sortHeader("updated", "Updated")}
                             <th scope="col" className="px-4 py-3">Actions</th>
                         </tr></thead>
                         <tbody className="divide-y divide-gray-100">
                             {employers.data.map(employer => <tr key={employer.id} className="hover:bg-gray-50/50">
                                 <td className="p-4">
-                                    <Link href={employerWorkspace + "/" + employer.id} className={link}>{employer.legal_name}</Link>
-                                    <p className="text-xs text-gray-600">{employer.employer_identifier}</p>
-                                    {employer.priority && <span className="mt-1 inline-flex items-center gap-1 text-xs text-gray-600">
-                                        <span className={priorityDots[employer.priority]} aria-hidden="true" />{priorities[employer.priority]}
-                                    </span>}
+                                    <div className="flex items-center gap-3">
+                                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-slate-100 text-slate-600"><Building2 size={18} aria-hidden="true" /></span>
+                                        <div>
+                                            <Link href={employerWorkspace + "/" + employer.id} className="font-semibold text-slate-950 hover:underline">{employer.legal_name}</Link>
+                                            <p className="text-xs text-gray-600">{employer.employer_identifier}</p>
+                                            {employer.priority && <span className="mt-1 inline-flex items-center gap-1 text-xs text-gray-600">
+                                                <span className={priorityDots[employer.priority]} aria-hidden="true" />{priorities[employer.priority]}
+                                            </span>}
+                                        </div>
+                                    </div>
                                 </td>
-                                <td className="p-4">{employerStages[employer.stage] ?? "Not set"}</td>
+                                <td className="p-4"><span className={badge}>{employerStages[employer.stage] ?? "Not set"}</span></td>
                                 <td className="p-4">{employer.referrer?.name ?? "Unassigned"}</td>
+                                <td className="p-4"><Link className={link} aria-label={`File history for ${employer.legal_name} (${employer.file_count})`}
+                                    href={`${employerWorkspace}/${employer.id}?view=files`}>{employer.file_count}</Link></td>
                                 <td className="p-4">
                                     {employer.updated_at ? date.format(new Date(employer.updated_at)) : "—"}
                                     {employer.updater && <p className="text-xs text-gray-600">by {employer.updater.name}</p>}
@@ -238,82 +264,187 @@ function Directory({ employers, search, canManage, employerStages, employerStage
     </>;
 }
 
-function Profile({ employer, employerStages, employerStageOptions, jobStages, jobChecks, canManage,
-    categories, documents, priorities, directoryView, fileHistory }) {
-    const details = [
-        ["Trading name", employer.trading_name],
-        ["NZBN or INZ employer ID", employer.employer_identifier],
-        ["Stage", employerStages[employer.stage]],
-        ["Employer contact", employer.contact_name],
-        ["Employer email", employer.contact_email],
-        ["Accreditation expiry", employer.accreditation_expires_on],
-        ["Approved positions", employer.approved_positions],
-    ];
+function DirectoryFilter({ label, value, placeholder, options, onChange }) {
+    return <select aria-label={label} className="max-w-full rounded-lg border border-gray-200 bg-white py-2 pl-2.5 pr-8 text-sm text-slate-700"
+        value={value ?? ""} onChange={event => onChange(event.target.value || null)}>
+        <option value="">{placeholder}</option>
+        {Object.entries(options).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+    </select>;
+}
 
-    const accreditation = <section className={panel}>
-        <h2 className="mb-3 font-semibold">Accreditation evidence</h2>
-        <EmployerDocuments documents={documents} categories={categories} />
-        {canManage && <EmployerDocumentUpload action={employerWorkspace + "/" + employer.id + "/documents"}
-            categories={{ accreditation: categories.accreditation }} />}
-    </section>;
-    if (directoryView === "documents" || fileHistory) return <>
-        <Link href={employerWorkspace + "/" + employer.id} className={link}>Back to employer overview</Link>
-        {fileHistory ? <section className={panel}>
-            <h2 className="mb-3 font-semibold">File history</h2>
-            <EmployerDocuments documents={fileHistory.data} categories={categories} showDate />
-            <EmployerPagination collection={fileHistory} />
-        </section> : accreditation}
-    </>;
+const profileTabs = [
+    ["overview", "Overview", LayoutGrid],
+    ["company", "Company Details", Building2],
+    ["contacts", "Contacts", Contact],
+    ["documents", "Documents", FileText],
+    ["job-checks", "Job Checks", BriefcaseBusiness],
+    ["activity", "Notes & Activity", NotebookPen],
+];
+
+const activityLabels = {
+    "immigration_employer.details_updated": "Employer details updated",
+    "immigration_employer.stage_changed": "Employer stage updated",
+    "immigration_employer.document_uploaded": "Accreditation document added",
+    "immigration_employer.portal_requested": "Employer portal access requested",
+};
+
+function EmployerDetails({ values }) {
+    return <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+        {values.map(([label, value]) => <div key={label} className="min-w-0">
+            <dt className="text-xs font-semibold text-slate-500">{label}</dt>
+            <dd className="mt-1 break-words font-medium text-slate-900">{value ?? "Not recorded"}</dd>
+        </div>)}
+    </dl>;
+}
+
+function Profile({ employer, employerStages, employerStageOptions, jobStages, jobChecks, canManage, categories,
+    documents, priorities, directoryView, fileHistory, profileTab, referralStaff, employerActivity, canOpenInvitations }) {
+    const [referring, setReferring] = useState(false);
+    const profile = employerWorkspace + "/" + employer.id;
+    const toTab = key => key === "overview" ? profile : profile + "?tab=" + key;
+    const stage = employerStages[employer.stage] ?? "Stage not set";
+    const archived = Boolean(employer.archived_at);
+    const accreditation = { standard: "Standard", high_volume: "High volume", other: "Other" };
+    const latest = employer.updated_at ? date.format(new Date(employer.updated_at)) : null;
 
     return <>
-        <Link href={employerWorkspace} className={link}>Back to employers</Link>
-        <section className={panel}>
-            <h2 className="font-semibold">Employer overview</h2>
-            <div className="mt-2 text-sm"><PortalAccess employer={employer} /></div>
-            <dl className="mt-3 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
-                {details.map(([label, value]) => <div key={label} className="break-words">
-                    <dt className="text-gray-600">{label}</dt><dd className="font-medium">{value ?? "Not recorded"}</dd>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+            <Link href={employerWorkspace} className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-teal-800">
+                <ArrowLeft size={16} /> Back to employers
+            </Link>
+            {canOpenInvitations && <Link href="/admin/portal-invitations/employers" className={secondary}>Employer Portal Invitations</Link>}
+        </div>
+        <section className={panel} aria-label="Employer summary">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+                <div className="flex min-w-0 items-start gap-4">
+                    <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-teal-50 text-teal-800"><Building2 size={25} aria-hidden="true" /></span>
+                    <div className="min-w-0">
+                        <h1 className="break-words text-2xl font-bold tracking-tight text-slate-950 sm:text-3xl">{employer.legal_name}</h1>
+                        <p className="mt-1 break-words text-sm text-slate-600">{employer.employer_identifier || "Employer ID not recorded"}</p>
+                        {employer.trading_name && <p className="mt-1 break-words text-sm text-slate-600">{employer.trading_name}</p>}
+                    </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                    <span className={badge}>{stage}</span>
+                    {employer.priority && <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
+                        <span className={priorityDots[employer.priority]} aria-hidden="true" />{priorities[employer.priority]}
+                    </span>}
+                    {archived && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">Archived</span>}
+                </div>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+                {canManage && <Link href={profile + "?view=edit"} className={primary}><Pencil size={15} /> Edit employer</Link>}
+                {canManage && !archived && <button type="button" className={secondary} onClick={() => setReferring(true)}><ArrowLeftRight size={15} /> Assign employer</button>}
+                {!archived && <div className="text-sm"><PortalAccess employer={employer} /></div>}
+                <Link href={employerWorkspace + "/job-checks"} className={secondary}><BriefcaseBusiness size={15} /> Job Check pipeline</Link>
+            </div>
+            <div className="mt-5 grid gap-3 sm:grid-cols-3">
+                {[
+                    ["Accreditation expiry", employer.accreditation_expires_on ?? "Not recorded", "company"],
+                    ["Approved positions", employer.approved_positions ?? "Not recorded", "overview"],
+                    ["Linked Job Checks", jobChecks.total, "job-checks"],
+                ].map(([label, value, key]) => <div key={label} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                    <p className="text-xs font-semibold text-slate-600">{label}</p>
+                    {key === "overview" ? <p className="mt-1 text-lg font-bold text-slate-950">{value}</p> :
+                        <Link href={toTab(key)} aria-label={`${label}: ${value}`} className="mt-1 inline-block text-lg font-bold text-slate-950 hover:underline">{value}</Link>}
                 </div>)}
-            </dl>
-            {employer.business_activity && <div className="mt-4 text-sm">
-                <h3 className="font-medium">Business products and services</h3>
-                <p className="whitespace-pre-wrap">{employer.business_activity}</p>
+            </div>
+        </section>
+        <nav aria-label="Employer profile sections" className="flex overflow-x-auto rounded-2xl border border-gray-200 bg-white px-2 shadow-sm">
+            {profileTabs.map(([key, label, Icon]) => <Link key={key} href={toTab(key)} aria-current={profileTab === key ? "page" : undefined}
+                className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap border-b-2 border-transparent px-4 py-3.5 text-sm font-semibold text-slate-600 hover:text-slate-950 aria-[current=page]:border-slate-900 aria-[current=page]:text-slate-950">
+                <Icon size={16} aria-hidden="true" />{label}
+            </Link>)}
+        </nav>
+        {profileTab === "overview" && <section className={panel}>
+            <h2 className="mb-4 text-lg font-bold text-slate-950">Employer overview</h2>
+            <EmployerDetails values={[
+                ["Assigned staff", employer.referrer?.name ?? "Unassigned"],
+                ["Employer contact", employer.contact_name],
+                ["Employer email", employer.contact_email],
+                ["Accreditation type", accreditation[employer.accreditation_type]],
+                ["Accreditation documents", documents.length],
+                ["Last updated", latest],
+            ]} />
+        </section>}
+        {profileTab === "company" && <section className={panel}>
+            <h2 className="mb-4 text-lg font-bold text-slate-950">Company details</h2>
+            <EmployerDetails values={[
+                ["Legal name", employer.legal_name], ["Trading name", employer.trading_name],
+                ["NZBN or INZ employer ID", employer.employer_identifier], ["Accreditation type", accreditation[employer.accreditation_type]],
+                ["Accreditation expiry", employer.accreditation_expires_on], ["Approved positions", employer.approved_positions],
+            ]} />
+            {employer.business_activity && <div className="mt-5 border-t border-gray-100 pt-4 text-sm">
+                <h3 className="font-semibold">Business products and services</h3>
+                <p className="mt-1 whitespace-pre-wrap break-words">{employer.business_activity}</p>
             </div>}
-            {employer.internal_notes && <div className="mt-4 text-sm">
-                <h3 className="font-medium">Internal notes</h3>
-                <p className="whitespace-pre-wrap">{employer.internal_notes}</p>
-            </div>}
-            {canManage && <details id="edit-employer" className="mt-4" open={directoryView === "edit" || undefined}>
-                <summary className="cursor-pointer text-sm font-semibold">Edit employer</summary>
+            {canManage && <details id="edit-employer" className="mt-5 border-t border-gray-100 pt-4" open={directoryView === "edit" || undefined}>
+                <summary className="cursor-pointer text-sm font-semibold">Edit company and contact details</summary>
                 <EmployerForm employer={employer} stages={employerStageOptions} priorities={priorities} />
             </details>}
-        </section>
-        {accreditation}
-        <section className={panel}>
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-semibold">Job Checks</h2>
-                <Link href={`${employerWorkspace}/job-checks`} className={link}>Open Job Check pipeline</Link>
+        </section>}
+        {profileTab === "contacts" && <section className={panel}>
+            <h2 className="mb-4 text-lg font-bold text-slate-950">Contacts</h2>
+            <EmployerDetails values={[["Employer contact", employer.contact_name], ["Employer email", employer.contact_email],
+                ["Assigned staff", employer.referrer?.name ?? "Unassigned"]]} />
+            {canManage && <Link href={profile + "?view=edit"} className={`${secondary} mt-5`}><Pencil size={15} /> Edit contact details</Link>}
+        </section>}
+        {profileTab === "documents" && <section className={panel}>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-bold text-slate-950">{fileHistory ? "File history" : "Accreditation evidence"}</h2>
+                <Link href={fileHistory ? toTab("documents") : profile + "?view=files"} className={secondary}>
+                    {fileHistory ? "Accreditation evidence" : "File history"}
+                </Link>
             </div>
-            {jobChecks.data.length ? <ul className="divide-y text-sm">
-                {jobChecks.data.map(job => <li key={job.id} className="flex flex-wrap justify-between gap-2 py-3">
+            <EmployerDocuments documents={fileHistory?.data ?? documents} categories={categories} showDate={Boolean(fileHistory)} />
+            {fileHistory ? <EmployerPagination collection={fileHistory} /> :
+                canManage && <EmployerDocumentUpload action={profile + "/documents"} categories={{ accreditation: categories.accreditation }} />}
+        </section>}
+        {profileTab === "job-checks" && <section className={panel}>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-lg font-bold text-slate-950">Job Checks</h2>
+                <Link href={employerWorkspace + "/job-checks"} className={secondary}>Open Job Check pipeline</Link>
+            </div>
+            {jobChecks.data.length ? <ul className="divide-y divide-gray-100 text-sm">
+                {jobChecks.data.map(job => <li key={job.id} className="flex flex-wrap items-center justify-between gap-2 py-3">
                     <Link href={`${employerWorkspace}/job-checks/${job.id}`} className={link}>{job.role_title}</Link>
-                    <span>{jobStages[job.stage]} · {job.assignee?.name ?? "Unassigned"}</span>
+                    <span className="flex flex-wrap items-center gap-2"><span className={badge}>{jobStages[job.stage]}</span>{job.assignee?.name ?? "Unassigned"}</span>
                 </li>)}
             </ul> : <p className="text-sm text-gray-600">No Job Checks to display.</p>}
             <EmployerPagination collection={jobChecks} />
-        </section>
+        </section>}
+        {profileTab === "activity" && <div className="grid gap-4 lg:grid-cols-2">
+            <section className={panel}>
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-lg font-bold text-slate-950">Internal notes</h2>
+                    {canManage && <Link href={profile + "?view=edit"} className={secondary}><Pencil size={15} /> Edit notes</Link>}
+                </div>
+                <p className="whitespace-pre-wrap break-words text-sm text-slate-700">{employer.internal_notes || "No internal notes yet."}</p>
+            </section>
+            <section className={panel}>
+                <h2 className="mb-3 text-lg font-bold text-slate-950">Recent activity</h2>
+                {employerActivity.length ? <ul className="divide-y divide-gray-100 text-sm">
+                    {employerActivity.map(entry => <li key={entry.id} className="py-2">
+                        <p className="font-semibold text-slate-900">{entry.description || activityLabels[entry.action]}</p>
+                        <p className="mt-0.5 text-xs text-slate-500">{[entry.actor_name, date.format(new Date(entry.created_at))].filter(Boolean).join(" · ")}</p>
+                    </li>)}
+                </ul> : <p className="text-sm text-slate-600">{employer.update_summary || "No activity recorded yet."}
+                    {employer.update_summary && latest && <span className="mt-1 block text-xs">{[employer.updater?.name, latest].filter(Boolean).join(" · ")}</span>}
+                </p>}
+            </section>
+        </div>}
+        {referring && <ReferralDialog employer={employer} staff={referralStaff} onClose={() => setReferring(false)} />}
     </>;
 }
 
 export default function EmployerDirectory(props) {
     const title = props.employer?.legal_name ?? "List of Employers";
     const { auth } = usePage().props;
-    return <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
+    const canOpenInvitations = auth?.modules?.includes("employer_portal_invitation");
+    return <main className="mx-auto w-full min-w-0 max-w-[1600px] space-y-4 px-4 py-5 sm:px-6">
         <Head title={title} />
-        <h1 className="text-2xl font-bold text-gray-900">{title}</h1>
-        {!props.employer && <Link href={`${employerWorkspace}/job-checks`} className={`${link} inline-block text-sm`}>Job Checks</Link>}
-        {auth?.modules?.includes("employer_portal_invitation") &&
-            <Link href="/admin/portal-invitations/employers" className={`${link} inline-block text-sm`}>Employer Portal Invitations</Link>}
-        {props.employer ? <Profile key={props.employer.id} {...props} /> : <Directory {...props} />}
+        {!props.employer && canOpenInvitations &&
+            <Link href="/admin/portal-invitations/employers" className={secondary}>Employer Portal Invitations</Link>}
+        {props.employer ? <Profile key={props.employer.id} {...props} canOpenInvitations={canOpenInvitations} /> : <Directory {...props} />}
     </main>;
 }

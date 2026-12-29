@@ -70,6 +70,105 @@ class EngagementWorkflowTest extends TestCase
             ->assertOk()->json();
     }
 
+    public function test_generated_engagements_include_invoices_saved_before_revision_metadata(): void
+    {
+        $saved = $this->save();
+        $invoice = $this->lead->documents()->where('source_variant', 'invoice')->sole();
+        $notes = $invoice->notes;
+        unset($notes['invoice_revision_of'], $notes['invoice_items']);
+        $invoice->update(['notes' => $notes]);
+
+        foreach (['', '?q=Fixture'] as $query) {
+            $this->get('/portal/immigration/cases/engagement'.$query)->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->missing('loadError')
+                    ->has('generated', 1)
+                    ->where('generated.0.pack_id', $saved['pack_id'])
+                    ->where('generated.0.total_amount', $notes['engagement_total'])
+                    ->where('generated.0.has_invoice', true));
+        }
+    }
+
+    public function test_sent_invoice_revision_keeps_agreement_and_emails_only_updated_invoice(): void
+    {
+        $base = "/admin/leads/{$this->lead->id}/engagement";
+        $saved = $this->save();
+        $firstReview = $this->postJson("$base/review", ['pack_id' => $saved['pack_id']])->assertOk()->json();
+        $this->postJson("$base/send-reviewed", ['token' => $firstReview['token']])->assertOk();
+        $original = $this->lead->documents()->where('source_variant', 'invoice')->sole();
+        $agreement = $this->lead->documents()->where('source_variant', 'engagement:initial_consultation')->sole();
+        $agreement->update(['client_signed_at' => now(), 'client_signer_name' => 'Fixture Client']);
+        $agreementBefore = $agreement->getAttributes();
+        $before = Storage::disk('local')->get($original->file_path);
+        $ledger = $original->receivable()->sole();
+        $url = "$base/invoices/{$original->id}/revision";
+
+        $source = $this->getJson($url)->assertOk()->assertJsonPath('number', $original->invoice_number)->json();
+        $items = $source['items'];
+        $items[0]['unit_price'] = '345.00';
+        $items[0]['includes_gst'] = true;
+        $preview = $this->postJson($url, compact('items'))->assertOk()->assertJsonPath('total', 345)->json();
+        $pdf = $this->get($preview['documents'][0]['preview_url'])->assertOk()->getContent();
+        $text = (new Parser)->parseContent($pdf)->getText();
+        $this->assertStringContainsString('345.00', $text);
+        $this->assertStringContainsString('45.00', $text);
+        $this->assertStringContainsString('Replaces invoice '.$original->invoice_number, $text);
+
+        $this->postJson("$base/save", ['token' => $preview['token']])->assertOk();
+        $draft = $this->getJson($url)->assertOk()->assertJsonPath('items.0.unit_price', '345.00')->json();
+        $this->postJson($url, compact('items'))->assertUnprocessable();
+        Mail::assertSentCount(1);
+        $this->assertSame($ledger->invoice_no, $ledger->fresh()->invoice_no);
+        $review = $this->postJson("$base/review", ['pack_id' => $draft['pack_id']])->assertOk()
+            ->assertJsonCount(1, 'documents')->assertJsonPath('documents.0.type', 'invoice')->json();
+        $this->assertStringNotContainsString('Open and sign your agreement', $review['html']);
+        $this->postJson("$base/send-reviewed", ['token' => $review['token']])->assertOk()
+            ->assertJsonPath('message', 'Revised invoice emailed to the client.');
+        $this->postJson("$base/send-reviewed", ['token' => $review['token']])->assertUnprocessable();
+
+        Mail::assertSentCount(2);
+        Mail::assertSent(\App\Mail\ReviewedEngagementMail::class, fn ($mail) =>
+            $mail->hasTo($this->lead->email)
+            && count($mail->files) === 1
+            && $mail->files[0]['type'] === 'invoice'
+            && base64_decode($mail->files[0]['bytes']) === $pdf);
+        $issued = LeadDocument::findOrFail($draft['draft_id']);
+        $this->assertSame($agreementBefore, $agreement->fresh()->getAttributes());
+        $this->assertSame($before, Storage::disk('local')->get($original->file_path));
+        $this->assertSame($issued->id, $original->fresh()->notes['invoice_replaced_by']);
+        $this->assertSame($ledger->id, $issued->receivable()->sole()->id);
+        $this->assertSame('345.00', $ledger->fresh()->amount);
+        $this->assertSame($original->invoice_number, $ledger->invoiceReplacements()->sole()->previous_number);
+    }
+
+    public function test_removing_one_issued_invoice_voids_only_its_own_finance_entry(): void
+    {
+        $base = "/admin/leads/{$this->lead->id}/engagement";
+        foreach (range(1, 2) as $index) {
+            $saved = $this->save();
+            $review = $this->postJson("$base/review", ['pack_id' => $saved['pack_id']])->assertOk()->json();
+            $this->postJson("$base/send-reviewed", ['token' => $review['token']])->assertOk();
+        }
+        [$invoice, $other] = $this->lead->documents()->where('source_variant', 'invoice')->orderBy('id')->get()->all();
+        $target = "/admin/leads/{$this->lead->id}/invoice/documents/{$invoice->id}";
+        $other->receivable()->update(['status' => 'paid']);
+        $this->deleteJson("/admin/leads/{$this->lead->id}/invoice/documents/{$other->id}", ['invoice_number' => $other->invoice_number])
+            ->assertUnprocessable()->assertJsonValidationErrors('invoice');
+        $this->deleteJson($target, ['invoice_number' => 'INV-999999'])->assertUnprocessable();
+        $this->deleteJson($target, ['invoice_number' => $invoice->invoice_number])->assertOk();
+
+        $this->assertSame('void', $invoice->receivable()->sole()->status);
+        $this->assertSame('paid', $other->receivable()->sole()->status);
+        $this->assertSame($this->staff->id, $invoice->fresh()->notes['invoice_voided_from_immigration_by']);
+        $this->assertNull($other->fresh()->notes['invoice_voided_from_immigration_at'] ?? null);
+        Storage::disk('local')->assertExists($invoice->file_path);
+        $this->assertFalse(\App\Services\PaymentProofService::invoiceQuery($this->lead)->whereKey($invoice->id)->exists());
+        $this->get('/portal/finance/receivables?q='.$invoice->invoice_number)->assertInertia(fn (Assert $page) => $page->has('rows', 0));
+        $this->get('/portal/finance/receivables?status=void&q='.$invoice->invoice_number)->assertInertia(fn (Assert $page) => $page
+            ->has('rows', 1)->where('rows.0.payment_status', 'void')->where('rows.0.invoice_no', $invoice->invoice_number));
+        $this->assertSame(2, $this->lead->documents()->where('source_variant', 'engagement:initial_consultation')->count());
+    }
+
     public function test_explicit_usd_consultation_currency_is_preserved_in_previews_draft_and_signing(): void
     {
         $base = "/admin/leads/{$this->lead->id}";
@@ -780,6 +879,35 @@ class EngagementWorkflowTest extends TestCase
             $this->assertStringContainsString('Morgan Lee Client', $content);
             $this->assertStringContainsString('Jordan Client', $content);
         }
+    }
+
+    public function test_engagement_invoice_discloses_included_gst_without_adding_it_to_the_total(): void
+    {
+        $visa = VisaType::create(['code' => 'TEST-GST', 'name' => 'GST Test Visa', 'active' => true]);
+        $this->lead->forceFill([
+            'inz_visa_type' => $visa->name, 'principal_fee_override' => 1800, 'principal_disbursement_override' => 1630,
+        ])->save();
+        $base = "/admin/leads/{$this->lead->id}";
+        $preview = "{$base}/generate/engage_invoice/preview?engagement_type=immigration_advice";
+        $this->get($preview.'&include_gst=1')->assertOk()
+            ->assertSeeTextInOrder(['2,070.00', '1,630.00', 'Includes GST (15%)', '270.00', 'TOTAL NZD', '3,700.00']);
+        $this->get($preview.'&include_gst=0')->assertOk()
+            ->assertDontSeeText('Includes GST (15%)')->assertSeeText('3,430.00');
+
+        $settings = array_replace($this->settings('immigration_advice'), [
+            'types' => ['written_agreement', 'invoice'], 'include_gst' => true,
+        ]);
+        $prepared = $this->postJson("{$base}/engagement/prepare", $settings)->assertOk()->json();
+        $preparedInvoice = collect($prepared['documents'])->firstWhere('type', 'invoice');
+        $pdf = $this->get($preparedInvoice['preview_url'].'?download=1')->assertOk()->getContent();
+        $text = (new Parser)->parseContent($pdf)->getText();
+        $this->assertMatchesRegularExpression('/Includes GST \(15%\)\s+270\.00\s+TOTAL NZD\s+3,700\.00/', $text);
+
+        $this->postJson("{$base}/engagement/save", ['token' => $prepared['token']])->assertOk();
+        $invoice = LeadDocument::where('source_variant', 'invoice')->sole();
+        $this->assertEquals(3700, $invoice->invoice_total);
+        $this->assertSame($pdf, Storage::disk('local')->get($invoice->file_path));
+        Mail::assertNothingOutgoing();
     }
 
     public function test_new_engagement_invoice_keeps_descriptions_when_fees_are_unconfigured(): void

@@ -143,7 +143,8 @@ class AffiliateCompanyController extends Controller
         if (config('session.driver') === 'database') {
             DB::connection(config('session.connection'))->table(config('session.table'))->where('user_id', $user->id)->delete();
         }
-        $user->forceFill(['password' => Str::random(64), 'remember_token' => Str::random(60), 'email_verified_at' => null]);
+        $user->forceFill(['password' => Str::random(64), 'remember_token' => Str::random(60), 'email_verified_at' => null,
+            'affiliate_credentials_issued_at' => null]);
     }
 
     private function ensureEmailAvailable(string $email, ?AffiliateApplication $company = null, ?User $user = null): void

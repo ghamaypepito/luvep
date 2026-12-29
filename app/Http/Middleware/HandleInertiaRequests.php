@@ -50,6 +50,9 @@ class HandleInertiaRequests extends Middleware
 
         return [
             ...parent::share($request), 'userView' => \App\Services\UserView::props($request),
+            'staffEmailSettings' => \App\Support\UnifiedCrmAccess::enabled() && \App\Support\UnifiedCrmAccess::staff($request->user())
+                && ! $request->user()->isAdmin() && ! $request->attributes->has('user_view_actor'),
+            'unifiedCrmPreview' => \App\Support\UnifiedCrmAccess::enabled() && ($request->user()?->isAdmin() ?? false),
             'media_drive' => ['max_upload_mb' => \App\Services\MediaDrive\Limits::maxUploadMb()],
             'hr' => fn () => config('hr.enabled') && $request->user() ? app(\App\Services\Hr\HrContext::class)->props($request) : null,
             'auth' => [
@@ -87,7 +90,7 @@ class HandleInertiaRequests extends Middleware
                 // Admin Portal Invitations — single-shot credential surfacing.
                 'invitation_link' => $request->session()->get('invitation_link'),
                 'invitation_link_lead_id' => $request->session()->get('invitation_link_lead_id'),
-                'generated_credentials' => $request->session()->get('generated_credentials'),
+
                 // Lead CSV import summary — surfaces +N new / N updated / N skipped chip.
                 'import_summary' => $request->session()->get('import_summary'),
                 // Assessment draft save — distinct from `success` so the page

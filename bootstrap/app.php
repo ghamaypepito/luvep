@@ -41,7 +41,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['api_key', 'ghl_api_token']);
+        $exceptions->dontFlash(['api_key', 'ghl_api_token', 'messages_token', 'staff_token']);
         $exceptions->respond(function ($response, $exception, $request) {
             if ($request->attributes->has('user_view_actor') && ! $request->expectsJson() && in_array($response->getStatusCode(), [403, 404])) {
                 return \Inertia\Inertia::render('UserViewError', ['status' => $response->getStatusCode(), 'userView' => \App\Services\UserView::props($request)])

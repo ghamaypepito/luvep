@@ -1,4 +1,6 @@
 import DashboardLayout from "./DashboardLayout";
+import "../../../css/admin-dashboard.css";
+import "../../../css/accommodation-portal.css";
 import { Link, usePage } from "@inertiajs/react";
 import { Clock,
     LayoutDashboard, Home, Users, Workflow, Receipt, Wallet,

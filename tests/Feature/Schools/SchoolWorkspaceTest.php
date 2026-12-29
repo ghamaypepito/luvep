@@ -192,7 +192,9 @@ class SchoolWorkspaceTest extends TestCase
             'program_intakes' => [['program' => 'Synthetic Course', 'intake' => '2027-02-01'], ['program' => 'Second Course', 'intake' => '2027-07-01']],
         ]);
         $this->student->update(['education_stage' => 'Course Ongoing']);
-        $first = $this->get($this->url())->assertOk()->inertiaProps()['studentAssociations'];
+        $props = $this->get($this->url())->assertOk()->inertiaProps();
+        $first = $props['studentAssociations'];
+        $this->assertSame([$this->student->id => 'Course Ongoing'], $props['studentProgress']);
         $this->assertEquals([$this->program->id], array_column($first, 'program_id'));
         $this->assertSame('2027-02-01', $first[0]['intake']);
         $this->assertNull($first[0]['status'], 'Student-wide status cannot verify multiple programmes');

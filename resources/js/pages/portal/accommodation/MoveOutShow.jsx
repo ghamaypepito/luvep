@@ -154,7 +154,12 @@ export default function MoveOutShow({ record, stages, events, owners, agreements
     const agreement = useForm({ agreement_id: record.agreementId ?? '' });
     const base = root + '/' + record.id;
     const checkInDue = today >= record.checkInOn && today <= record.ends;
-    const labels = { ...actionLabels, ...renewalLabels, ...(!record.renewalInvitationCreated ? { resend_renewal: 'Send pre-tenancy form' } : {}) };
+    const labels = {
+        ...actionLabels,
+        ...renewalLabels,
+        ...(actions.includes('renew') ? { renew: 'Send renewal form' } : {}),
+        ...(!record.renewalInvitationCreated ? { resend_renewal: 'Send renewal form' } : {}),
+    };
     const renewalStep = record.renewalFormId ? 'send_renewal_agreement' : record.decision === 'renewal' ? 'renew' : 'check_in';
     const stageLabel = record.pipelineStageLabel || (renewalView ? labels[renewalStep] : stages[record.stage]);
     const showRenewalSteps = renewalView && !record.closed && !record.tenantArchived && record.tenantId && record.decision !== 'move_out';

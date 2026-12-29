@@ -125,6 +125,20 @@ class AgentAgreementService
             ->all();
     }
 
+    private static function fieldLimit(?string $template, string $key): int
+    {
+        return $template === AffiliateAgreementTemplates::CORPORATE && $key === 'commission_and_payment'
+            ? AffiliateAgreementTemplates::CORPORATE_COMMISSION_LIMIT
+            : 500;
+    }
+
+    public static function fieldRules(?string $template): array
+    {
+        return collect(self::fieldKeys($template))
+            ->mapWithKeys(fn ($key) => [$key => ['nullable', 'string', 'max:'.self::fieldLimit($template, $key)]])
+            ->all();
+    }
+
     /**
      * Sensible starting values — the agent's name pre-filled, the standard
      * Schedule A rates/terms, and the company execution block. Blank fields
@@ -174,8 +188,10 @@ class AgentAgreementService
     {
         $out = $template === null ? $this->defaultFields($agent) : AffiliateAgreementTemplates::defaults($template, $agent);
         foreach (self::fieldKeys($template) as $key) {
-            if (array_key_exists($key, $fields) && is_string($fields[$key])) {
-                $out[$key] = mb_substr(trim($fields[$key]), 0, 500);
+            if (isset($fields[$key]) && is_string($fields[$key])) {
+                $out[$key] = mb_substr(trim($fields[$key]), 0, self::fieldLimit($template, $key));
+            } elseif ($template === AffiliateAgreementTemplates::CORPORATE && array_key_exists($key, $fields) && $fields[$key] === null) {
+                $out[$key] = '';
             }
         }
 
@@ -297,6 +313,13 @@ class AgentAgreementService
     public function renderHtml(User $agent, array $fields, ?string $template = null): string
     {
         return $this->renderAgreement($agent, $this->normaliseFields($agent, $fields, $template), $template, true);
+    }
+
+    public function renderPdfPreview(User $agent, array $fields, ?string $template): string
+    {
+        $html = $this->renderAgreement($agent, $this->normaliseFields($agent, $fields, $template), $template);
+
+        return Pdf::loadHTML($html)->setPaper('a4')->output();
     }
 
     private function renderAgreement(User $agent, array $fields, ?string $template, bool $preview = false): string

@@ -157,7 +157,7 @@ class AgentModuleController extends Controller
      */
     private function commissionSummary(User $agent, ?AgentAgreement $agreement): ?array
     {
-        if (str_ends_with($agreement?->template_key ?? '', '-india')) {
+        if (str_ends_with($agreement?->template_key ?? '', '-india') || $agreement?->template_key === AffiliateAgreementTemplates::CORPORATE) {
             return null;
         }
 
@@ -228,6 +228,22 @@ class AgentModuleController extends Controller
             ->header('Cache-Control', 'private, no-store');
     }
 
+    public function downloadAgreementPreview(Request $request, User $agent, AgentAgreementService $service)
+    {
+        abort_unless($agent->role === 'agent', 404);
+        $template = $request->validate([
+            'template_key' => ['nullable', Rule::in(array_keys(AffiliateAgreementTemplates::OPTIONS))],
+        ])['template_key'] ?? null;
+        $fields = $request->validate(AgentAgreementService::fieldRules($template));
+        $name = ($template ?: 'affiliate-agreement').'-preview.pdf';
+        $pdf = $service->renderPdfPreview($agent, $fields, $template);
+
+        return response()->streamDownload(fn () => print($pdf), $name, [
+            'Content-Type' => 'application/pdf',
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
     public function generateAgreement(Request $request, User $agent, AgentAgreementService $service)
     {
         abort_unless($agent->role === 'agent', 404);
@@ -236,7 +252,7 @@ class AgentModuleController extends Controller
         ])['template_key'] ?? null;
         $keys = AgentAgreementService::fieldKeys($template);
         $validated = $request->validate(
-            collect($keys)->mapWithKeys(fn ($key) => [$key => ['nullable', 'string', 'max:500']])->all()
+            AgentAgreementService::fieldRules($template)
             + ['intent' => 'nullable|in:draft,generate', 'draft_id' => 'nullable|integer', 'expires_on' => 'nullable|date_format:Y-m-d|after_or_equal:today']
         );
         $draft = $request->input('intent') === 'draft';

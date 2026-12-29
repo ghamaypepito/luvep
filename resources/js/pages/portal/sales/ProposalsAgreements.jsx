@@ -1762,7 +1762,7 @@ function NotifyLeadModal({ target, onClose }) {
 // every category (Study Proposal). `free` doc types have no fee/bank panel.
 const DOC_TYPES = [
     { value: 'proposal_offshore_arp', label: 'Standard Offshore ARP', category: 'offshore', arpTab: 'proposals' },
-    { value: 'consultancy_offshore_arp', label: 'Standard Offshore ARP', category: 'offshore', arpTab: 'agreements', backendType: 'consultancy_offshore_arp', applicantMode: 'single', singleFee: true },
+    { value: 'consultancy_offshore_arp', label: 'Standard Offshore ARP', category: 'offshore', arpTab: 'agreements', backendType: 'consultancy_offshore_arp', applicantMode: 'single', singleFee: true, currency: 'aed' },
     { value: 'proposal',                          label: 'Study Proposal',                                 category: 'all',         hint: 'Suggest up to 5 programs — the lead picks one on their tracker.' },
 
     { value: 'consultancy_std_single_100',        label: 'Standard · Single · 100,000',                    category: 'philippines', hint: 'Sole applicant. School Enrolment + Documentation Fee.',                                       backendType: 'consultancy_std_100',     applicantMode: 'single', defaultSchoolFee: 100000 },
@@ -1810,6 +1810,7 @@ const CATEGORIES = {
 const CURRENCIES = {
     php: { code: 'php', label: 'Philippine Peso', short: 'PhP', symbol: '₱',   locale: 'en-PH' },
     nzd: { code: 'nzd', label: 'NZ Dollar',       short: 'NZ$', symbol: 'NZ$', locale: 'en-NZ' },
+    aed: { code: 'aed', label: 'UAE Dirham',      short: 'AED', symbol: 'AED', locale: 'en-AE' },
 };
 
 // Bank-detail presets for the consultancy agreement's payment block. Picking

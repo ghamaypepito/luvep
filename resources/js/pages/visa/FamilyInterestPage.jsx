@@ -50,7 +50,7 @@ const FIELD_LABELS = {
 function loadDraft() {
     try {
         const raw = window.localStorage.getItem(DRAFT_KEY);
-        return raw ? JSON.parse(raw) : null;
+        return raw ? { ...JSON.parse(raw), document_files: {} } : null;
     } catch { return null; }
 }
 
@@ -153,7 +153,7 @@ export default function FamilyInterestPage() {
                 const badKeys = Object.keys(errs);
                 let firstInvalid = null;
                 for (const k of badKeys) {
-                    const s = FIELD_TO_STEP[k];
+                    const s = k.startsWith('document_files') ? steps.findIndex(step => step.title === 'Documents') + 1 : FIELD_TO_STEP[k];
                     if (s && (firstInvalid === null || s < firstInvalid)) firstInvalid = s;
                 }
                 if (firstInvalid) setStep(firstInvalid);
@@ -167,7 +167,7 @@ export default function FamilyInterestPage() {
 
     // Auto-save draft.
     useEffect(() => {
-        try { window.localStorage.setItem(DRAFT_KEY, JSON.stringify(data)); } catch {}
+        try { window.localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...data, document_files: undefined })); } catch {}
     }, [data]);
 
     const isPartner = data.applying_as === 'Partner';
@@ -306,7 +306,7 @@ export default function FamilyInterestPage() {
         {
             title: 'Documents',
             render: () => (
-                <IntakeDocumentsStep data={data} setData={setData} />
+                <IntakeDocumentsStep data={data} setData={setData} errors={errors} />
             ),
         },
         {

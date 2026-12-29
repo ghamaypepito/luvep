@@ -1,3 +1,8 @@
+import { useState } from "react";
+import { ModernEducationView } from "./educationView";
+import "../../../css/admin-dashboard.css";
+import "../../../css/admin-workspace.css";
+import "../../../css/education-portal.css";
 import DashboardLayout from "./DashboardLayout";
 import { usePage } from "@inertiajs/react";
 import {
@@ -10,6 +15,22 @@ import {
 
 export default function EducationLayout({ children }) {
     const { props } = usePage();
+    const storageKey = `education-view:${props.auth?.user?.id}`;
+    const [modern, setModern] = useState(() => {
+        try { return localStorage.getItem(storageKey) !== "classic"; }
+        catch { return true; }
+    });
+    function switchView() {
+        setModern(!modern);
+        try { localStorage.setItem(storageKey, modern ? "classic" : "modern"); }
+        catch { /* Storage is optional. Keep the current page usable. */ }
+    }
+    const toggle = (
+        <button type="button" className="edu-view-toggle" role="switch" aria-label="Classic view"
+            aria-checked={!modern} onClick={switchView}>
+            <span aria-hidden="true" />Classic<span className="sr-only"> view</span>
+        </button>
+    );
     const badges = props?.sidebarBadges?.education || {};
     const modules = props?.auth?.modules || [];
 
@@ -22,6 +43,7 @@ export default function EducationLayout({ children }) {
         { name: "List of Leads", href: "/portal/education/leads", icon: <UserSquare2 size={20} />, badge: badges.new_leads_today, badgeTone: "warning" },
         { name: "Proposal & Agreements", href: "/portal/education/leads/proposals-agreements", icon: <FileText size={20} /> },
         { name: "Students",  href: "/portal/education/students",  icon: <Users size={20} /> },
+        { name: "Visa Application Process", href: "/portal/education/visa-application-process", icon: <BookOpen size={20} /> },
         { name: "Offers of Place", href: "/portal/education/offers-of-place", icon: <FileText size={20} /> },
         { name: "Intake Monitoring", href: "/portal/education/students/intake-monitoring", icon: <CalendarDays size={20} /> },
         // Restricted module — only shows when granted (e.g. to Dinah). Two
@@ -78,8 +100,11 @@ export default function EducationLayout({ children }) {
     ];
 
     return (
-        <DashboardLayout brand="EP." subtitle="Education Portal" accent="bg-[#14532d]" nav={EDUCATION_NAV}>
-            {children}
-        </DashboardLayout>
+        <ModernEducationView.Provider value={modern}>
+            <DashboardLayout brand="EP." subtitle="Education Portal" accent="bg-[#14532d]"
+                nav={EDUCATION_NAV} educationView={{ modern, toggle }}>
+                {children}
+            </DashboardLayout>
+        </ModernEducationView.Provider>
     );
 }

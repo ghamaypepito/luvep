@@ -13,6 +13,8 @@ use Illuminate\Support\Str;
  */
 class EmailBranding extends Model
 {
+    public const NONE = 'none';
+
     protected $fillable = [
         'department', 'banner_path', 'footer_path', 'booking_url', 'call_number', 'hide_banner', 'hide_footer',
         // Editable footer text (per department).
@@ -67,6 +69,16 @@ class EmailBranding extends Model
 
     public static function resolveAssets(?string $key): array
     {
+        if ($key === self::NONE) {
+            return [
+                'bannerUrl' => null,
+                'footerUrl' => null,
+                'footerPath' => null,
+                'bookingUrl' => config('services.contact.booking_url') ?: rtrim((string) config('app.url'), '/').'/booking',
+                'callNumber' => config('services.contact.phone'),
+            ];
+        }
+
         $key = $key ?: 'default';
         $cfg = config("email_branding.$key") ?: config('email_branding.default', []);
         $default = config('email_branding.default', []);

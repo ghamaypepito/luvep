@@ -9,6 +9,7 @@ use App\Models\LeadTaskAttachment;
 use App\Models\LeadTaskComment;
 use App\Models\User;
 use App\Notifications\TaskAssigned;
+use App\Support\UploadValidation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Log;
@@ -57,11 +58,8 @@ class TaskController extends Controller
             'tags.*' => 'string|max:50',
             'recurrence_config' => 'nullable|array',
             'cross_dept_reason' => 'nullable|string|max:500',
-            // Any file type up to 20 MB each (images, video, PDF, docs,
-            // audio). The kanban card renders the first image as a
-            // thumbnail and surfaces the total count on the paperclip.
             'attachments' => 'nullable|array|max:8',
-            'attachments.*' => \App\Support\UploadValidation::taskAttachment(),
+            'attachments.*' => UploadValidation::taskAttachment(UploadValidation::TASK_BOARD_MAX_KB),
         ];
 
         if ($taskType === 'linked') {
@@ -380,9 +378,7 @@ class TaskController extends Controller
     }
 
     /**
-     * Attach more images to an existing task. Mirrors the upload validation
-     * used at task-create time so the kanban card render stays consistent.
-     * The same permission rules as update() apply.
+     * Attach more files to an existing task, using the task board size limit.
      */
     public function attach(Request $request, int $id)
     {
@@ -397,7 +393,7 @@ class TaskController extends Controller
 
         $request->validate([
             'attachments' => 'required|array|max:8',
-            'attachments.*' => 'file|max:20480',
+            'attachments.*' => 'file|max:'.UploadValidation::TASK_BOARD_MAX_KB,
         ]);
 
         try {

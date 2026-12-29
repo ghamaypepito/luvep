@@ -19,7 +19,10 @@ export default function ColdLeadDetails({ enquiry }) {
     ];
 
     return <div className="mx-auto max-w-3xl px-4 py-6 sm:px-8">
-        <Link href="/portal/accommodation/leads" className="font-semibold text-emerald-800 hover:underline">Back to Cold Leads</Link>
+        <nav aria-label="Enquiry lists" className="flex flex-wrap gap-x-5 gap-y-2 text-sm font-semibold text-emerald-800">
+            <Link href="/portal/accommodation/leads" className="hover:underline">Back to Cold Leads</Link>
+            <Link href="/portal/accommodation/onboarding?stage=registration" className="hover:underline">Back to Onboarding</Link>
+        </nav>
         <article className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 sm:p-7">
             <div className="flex flex-wrap items-center gap-3">
                 <h1 className="break-words text-2xl font-bold">{enquiry.full_name}</h1>

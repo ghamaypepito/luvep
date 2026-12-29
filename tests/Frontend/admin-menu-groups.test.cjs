@@ -29,7 +29,7 @@ compiled._compile(result.outputFiles[0].text, compiled.filename);
 const {AdminLayout, AccommodationLayout, AffiliateAdminLayout} = compiled.exports;
 let root;
 async function render(url, role = 'admin', Layout = AdminLayout, affiliates = false) {
-    global.__epTestPage = { url, props: { auth: { user: { id: 1, role }, modules: affiliates ? ['agents'] : [], can_manage_affiliates: affiliates, home_url: role === 'accommodation' ? '/portal/accommodation/dashboard' : '/admin/dashboard', portals: [], ai_enabled: false }, hr: null } };
+    global.__epTestPage = { url, props: { auth: { user: { id: 1, role }, modules: affiliates ? ['agents'] : ['accommodation_finance'], can_manage_affiliates: affiliates, home_url: role === 'accommodation' ? '/portal/accommodation/dashboard' : '/admin/dashboard', portals: [], ai_enabled: false }, hr: null } };
     root ||= createRoot(document.getElementById('root'));
     await act(async () => root.render(React.createElement(Layout, null, 'Page content')));
 }
@@ -38,6 +38,31 @@ const button = name => [...sidebar().querySelectorAll('button')].find(el => el.t
 const expanded = name => button(name)?.getAttribute('aria-expanded');
 const visible = href => [...sidebar().querySelectorAll('a')].some(el => el.getAttribute('href') === href && !el.closest('[inert]'));
 test.afterEach(async () => { if (root) await act(async () => root.unmount()); root = null; });
+test('admin portal links stay available without duplicate shortcuts', async () => {
+    for (const role of ['admin', 'super_admin']) {
+        await render('/admin/system-tickets', role);
+        assert.equal(button('Immigration'), undefined);
+        assert.equal(sidebar().querySelector('a[href="/portal/accommodation/rent-utilities"]'), null);
+        if (expanded('Portals') !== 'true') await act(async () => button('Portals').click());
+        for (const path of ['immigration', 'accommodation']) {
+            assert.ok(visible('/portal/' + path + '/dashboard'));
+        }
+    }
+});
+test('Document Queue is a single Leads child with its own active state for both admin roles', async () => {
+    for (const role of ['admin', 'super_admin']) {
+        await render('/admin/media-drive', role);
+        assert.equal(visible('/admin/document-queue'), false);
+        await act(async () => button('Leads').click());
+        assert.equal(visible('/admin/document-queue'), true);
+        for (const href of ['/admin/document-queue', '/admin/leads', '/admin/leads/proposals-agreements']) {
+            await render(href + '?page=2', role);
+            assert.equal(expanded('Leads'), 'true');
+            assert.equal(sidebar().querySelectorAll('a[href="/admin/document-queue"]').length, 1);
+            assert.deepEqual([...sidebar().querySelectorAll('a[aria-current="page"]')].map(a => a.getAttribute('href')), [href]);
+        }
+    }
+});
 test('Marketing opens active Social and Email descendants and preserves a single open sibling branch', async () => {
     await render('/social/compose');
     assert.equal(expanded('Marketing'), 'true');

@@ -137,6 +137,13 @@ class Lead extends Model
 
     public const IMMIGRATION_STAGE_ASSIGNEES = ['Hendry', 'Tarun', 'Dev'];
 
+    public function scopeConvertedClients($query)
+    {
+        return $query->where(fn ($lead) => $lead->where('is_student', true)
+            ->orWhere('is_immigration_case', true)
+            ->orWhere('is_accommodation_client', true));
+    }
+
     /**
      * Query scope — leads currently in the Immigration team's queue.
      * The two qualifying signals are:
@@ -1136,6 +1143,17 @@ class Lead extends Model
             ->latest();
     }
 
+    /** Only the principal applicant's photo may represent the contact in the CRM. */
+    public function crmAvatar()
+    {
+        return $this->faceImage()
+            ->whereNull('dependent_id')
+            ->whereIn('checklist_key', ['face_image', 'face_image_jpg'])
+            ->whereIn('mime', ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/avif'])
+            ->where('file_path', '!=', '')
+            ->orderByDesc('id');
+    }
+
     /**
      * Public URL of the applicant's Face image, or null when none uploaded.
      * Prefers an eager-loaded relation; falls back to a query otherwise.
@@ -1173,6 +1191,11 @@ class Lead extends Model
     public function educationExps(): HasMany
     {
         return $this->hasMany(LeadEducationExp::class);
+    }
+
+    public function educationPathwayProgram(): \Illuminate\Database\Eloquent\Relations\BelongsTo
+    {
+        return $this->belongsTo(Program::class, 'education_pathway_program_id');
     }
 
     public function studyPlans(): HasMany

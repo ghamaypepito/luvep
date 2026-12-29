@@ -84,6 +84,45 @@ class EducationReportPeriodTest extends TestCase
         $this->assertStringContainsString('23:00:00', $this->stage($p, 'School Enrolment')['clients'][0]['date']);
     }
 
+    public function test_education_milestone_cards_and_visa_outcome_lists_match_recorded_clients(): void
+    {
+        $stages = ['New Lead', 'Pre-Screening Done', 'Goal Setting Done', 'Proposal Sent', 'Engagement Sent',
+            'School Enrolment', 'Conditional Offer', 'Unconditional Offer', 'Endorsed to Immigration',
+            'Visa Lodged', 'Approved Visa', 'Declined Visa', 'Started Course', 'Arrived in NZ'];
+        $expected = [];
+        foreach ($stages as $stage) {
+            $expected[$stage] = $this->student([
+                $this->event($stage, '2026-11-03T22:00:00Z'), $this->event($stage, '2026-11-03T23:00:00Z'),
+            ])->id;
+            $this->student([$this->event($stage, '2026-10-28T23:00:00Z')]);
+        }
+        foreach (['?preset=today', '?preset=this_week'] as $preset) {
+            $report = $this->report($preset);
+            foreach ($expected as $stage => $id) {
+                $card = $this->stage($report, $stage);
+                $this->assertSame(1, $card['count'], $stage);
+                $this->assertSame(1, $card['accumulated'], $stage);
+                $this->assertSame([$id], array_column($card['clients'], 'id'), $stage);
+            }
+        }
+    }
+
+    public function test_accumulated_stage_totals_exclude_the_selected_period_at_nz_midnight(): void
+    {
+        $beforeWeek = $this->event('Proposal Sent', '2026-11-01T10:59:59Z');
+        $firstInWeek = $this->event('Proposal Sent', '2026-11-01T11:00:00Z');
+        $firstToday = $this->event('Proposal Sent', '2026-11-03T11:00:00Z');
+        $this->student([$beforeWeek, $beforeWeek, $firstInWeek, $firstToday]);
+        $this->student([$firstInWeek]);
+        $this->student([$this->event('Proposal Sent', '2026-11-04T02:00:00Z')]);
+        foreach (['?preset=today' => [2, 1], '?preset=this_week' => [1, 2], '?preset=last_week' => [0, 1]] as $query => [$prior, $current]) {
+            $card = $this->stage($this->report($query), 'Proposal Sent');
+            $this->assertSame($prior, $card['accumulated']);
+            $this->assertSame($current, $card['count']);
+            $this->assertCount($current, $card['clients']);
+        }
+    }
+
     public function test_corrected_intake_default_does_not_create_an_enrolment_in_either_report(): void
     {
         $intake = '2026-11-03T21:30:00Z';

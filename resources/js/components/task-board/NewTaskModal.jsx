@@ -6,6 +6,7 @@ import {
     X, Check, CheckCircle2, Search, Paperclip, FileText, Film, FileImage, Music,
 } from "lucide-react";
 import { DEPARTMENT_LABEL, ALL_DEPARTMENTS } from "./departments";
+import { selectTaskAttachments, TASK_ATTACHMENT_MAX_MB } from "./attachmentSize";
 import Avatar from "@/components/ui/Avatar";
 
 // New Task modal — used by every portal Task Board's "+ New Task" button and
@@ -89,12 +90,14 @@ export default function NewTaskModal({
     const [relatedRecords, setRelatedRecords] = useState(lockedRecord ? [lockedRecord] : []);
     const [files, setFiles] = useState([]);
     const [filePreviews, setFilePreviews] = useState([]);
+    const [attachmentError, setAttachmentError] = useState("");
 
     // Reset on open so re-opening never shows stale state.
     useEffect(() => {
         if (!open) return;
         setSubmitting(false);
         setErrors({});
+        setAttachmentError("");
         setTaskDepartment(isAdminPortal ? "sales" : department);
         setTitle("");
         setDescription("");
@@ -115,7 +118,8 @@ export default function NewTaskModal({
     }, []);
 
     const addFiles = (selected) => {
-        const list = Array.from(selected || []);
+        const { accepted: list, error } = selectTaskAttachments(selected);
+        setAttachmentError(error);
         if (list.length === 0) return;
         const newPreviews = list.map((f) => (f.type.startsWith("image/") ? URL.createObjectURL(f) : null));
         setFiles((prev) => [...prev, ...list].slice(0, 8));
@@ -356,7 +360,7 @@ export default function NewTaskModal({
                                         disabled={files.length >= 8}
                                     />
                                     <p className="text-sm font-semibold text-gray-600">Add file or drop it here</p>
-                                    <p className="text-[11px] text-gray-400 mt-0.5">image · video · pdf · doc — up to 20 MB, max 8</p>
+                                    <p className="text-[11px] text-gray-400 mt-0.5">JPG, PNG, PDF, Word, Excel, CSV, TXT · up to {TASK_ATTACHMENT_MAX_MB} MB per file · max 8</p>
                                 </label>
                                 {files.length > 0 && (
                                     <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mt-2">
@@ -365,9 +369,10 @@ export default function NewTaskModal({
                                         ))}
                                     </div>
                                 )}
-                                {(errors["attachments.0"] || errors.attachments) && (
-                                    <p className="mt-1 text-[11px] text-red-600">{errors["attachments.0"] || errors.attachments}</p>
-                                )}
+                                {attachmentError && <p role="alert" className="mt-1 text-[11px] text-red-600">{attachmentError}</p>}
+                                {Object.entries(errors).filter(([key]) => key === "attachments" || key.startsWith("attachments.")).map(([key, message]) => (
+                                    <p key={key} role="alert" className="mt-1 text-[11px] text-red-600">{message}</p>
+                                ))}
                             </div>
                         </div>
 

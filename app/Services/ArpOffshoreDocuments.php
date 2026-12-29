@@ -11,6 +11,8 @@ final class ArpOffshoreDocuments
 
     public const AGREEMENT = 'consultancy_offshore_arp';
 
+    public const AGREEMENT_CURRENCY = 'aed';
+
     public const PROPOSAL = 'proposal_offshore_arp';
 
     public const BANK = [

@@ -14,6 +14,24 @@ class FreeAssessmentTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_typed_upload_waits_for_case_checklist_and_is_assigned_in_place(): void
+    {
+        Storage::fake('local');
+        $payload = $this->fullPayload();
+        $payload['document_files'] = ['typed_applicant_passport_pdf' => [
+            UploadedFile::fake()->create('Passport.pdf', 1, 'application/pdf'),
+        ]];
+        $this->post('/free-assessment', $payload)->assertSessionHasNoErrors();
+        $lead = Lead::where('email', $payload['email'])->sole();
+        $lead->update(['document_checklist' => [['key' => 'passport_pdf', 'label' => 'Passport (PDF)']]]);
+        $document = $lead->documents()->where('checklist_key', 'typed_applicant_passport_pdf')->sole();
+        $this->actingAs(\App\Models\User::factory()->create(['role' => 'immigration_manager']))
+            ->post("/portal/immigration/assessments/{$lead->id}/convert-to-case", ['intake_type' => 'free', 'intake_id' => $lead->id])
+            ->assertSessionHas('success');
+        $this->assertSame('passport_pdf', $document->fresh()->checklist_key);
+        $this->assertSame($document->file_path, $document->fresh()->file_path);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();

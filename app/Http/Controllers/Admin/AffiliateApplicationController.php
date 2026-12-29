@@ -41,6 +41,7 @@ class AffiliateApplicationController extends Controller
                         'detail_url' => route('admin.agents.applications.show', $application),
                         'archive_url' => ! $application->user_id && ! $application->archived_at
                             ? route('admin.agents.applications.archive', $application) : null,
+                        'delete_url' => $application->canDelete() ? route('admin.agents.applications.destroy', $application) : null,
                         'account_state' => $state,
                         'account_actions' => array_values(array_intersect($onboarding->accountActions($state ?? ''), ['disable', 'archive'])),
                         'lifecycle_url' => $state ? route('admin.agents.lifecycle', $partner) : null,
@@ -194,6 +195,23 @@ class AffiliateApplicationController extends Controller
         $onboarding->review($application, $request->user(), true);
 
         return to_route('admin.agents.show', $application->fresh()->user_id)->with('success', 'Application approved. Prepare and send the affiliate agreement.');
+    }
+
+    public function destroy(AffiliateApplication $application)
+    {
+        DB::transaction(function () use ($application) {
+            $record = AffiliateApplication::query()->lockForUpdate()->findOrFail($application->id);
+            if (! $record->canDelete()) {
+                throw ValidationException::withMessages(['application' => 'This application has linked records and cannot be deleted.']);
+            }
+
+            ActivityLog::record('affiliate.application.deleted', [
+                'entity_type' => AffiliateApplication::class, 'entity_id' => $record->id,
+            ]);
+            $record->delete();
+        });
+
+        return back()->with('success', 'Affiliate application deleted.');
     }
 
     public function decline(Request $request, AffiliateApplication $application, AffiliateOnboarding $onboarding)

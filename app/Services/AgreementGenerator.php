@@ -418,9 +418,13 @@ class AgreementGenerator
     public function buildArpAgreementPayload(Lead $lead, array $overrides): array
     {
         $contact = $overrides['arp_contact'] ?? ArpOffshoreDocuments::contact();
+        // Existing reviews keep their submitted currency. New ARP agreements use AED.
+        $currency = ($overrides['currency'] ?? null) === 'nzd' ? 'nzd' : ArpOffshoreDocuments::AGREEMENT_CURRENCY;
         return array_replace($this->buildOffshorePayload($lead, $overrides), [
             'arp' => true,
             'arp_bank' => ArpOffshoreDocuments::bank($overrides),
+            'currency' => $currency,
+            'currency_symbol' => ConsultancyReviewService::currencySymbol($currency),
             'package_fee' => $overrides['school_enrolment_fee'] ?? null,
             'signer_name' => $contact['representative_name'] ?? 'Representative to be confirmed',
             'signer_mobile' => $contact['representative_phone'] ?? '',

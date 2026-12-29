@@ -7,6 +7,7 @@ use App\Http\Controllers\Concerns\SyncsIntakeToCase;
 use App\Models\Assessment;
 use App\Models\WorkIntake;
 use App\Support\IntakeVisaTypeMap;
+use App\Support\IntakeUploadTypes;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -40,8 +41,9 @@ class WorkIntakeController extends Controller
     private function persistUploadedFiles(Request $request, string $intakeId): array
     {
         $files = [];
+        $allowed = [...self::DOCUMENT_KEYS, ...array_keys(IntakeUploadTypes::groups())];
         foreach ((array) $request->file('document_files', []) as $key => $uploads) {
-            if (! in_array($key, self::DOCUMENT_KEYS, true)) {
+            if (! in_array($key, $allowed, true)) {
                 continue;
             }
             $paths = [];
@@ -221,6 +223,7 @@ class WorkIntakeController extends Controller
             'document_files' => 'nullable|array',
             'document_files.*' => 'nullable|array',
             'document_files.*.*' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:10240',
+            ...IntakeUploadTypes::rules(),
         ];
     }
 }

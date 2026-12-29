@@ -763,7 +763,7 @@ class SalesController extends Controller
                         // scenario's default fee total.
                         'total_amount' => $this->agreementTotal($review, $d->checklist_key, $d->source_variant),
                         'currency_symbol' => isset($review['currency'])
-                            ? ($review['currency'] === 'nzd' ? 'NZ$' : 'Php')
+                            ? \App\Services\ConsultancyReviewService::currencySymbol($review['currency'])
                             : $this->agreementCurrencySymbol($d->checklist_key, $d->source_variant),
                         // True when this doc's agreement was approved in the
                         // verification queue — the Agreements tab shows "Sent"
@@ -842,7 +842,7 @@ class SalesController extends Controller
                                 'pending_verification' => true,
                                 'verification_status' => $review['status'],
                                 'total_amount' => \App\Services\ConsultancyReviewService::totalAmount($review),
-                                'currency_symbol' => ($review['currency'] ?? 'php') === 'nzd' ? 'NZ$' : 'Php',
+                                'currency_symbol' => \App\Services\ConsultancyReviewService::currencySymbol($review['currency'] ?? null),
                             ];
                         })->values();
 

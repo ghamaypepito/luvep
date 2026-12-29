@@ -14,15 +14,21 @@ export default function Applications({ applications, search = "", archived = fal
     const filters = (includeArchived, term) => ({ ...(includeArchived ? { archived: 1 } : {}), ...(term ? { search: term } : {}) });
     const act = async (row, action) => {
         if (busy) return;
-        const applicationOnly = action === "archive-application";
-        const confirmed = applicationOnly
+        const deleting = action === "delete-application";
+        const archiving = action === "archive-application";
+        const confirmed = deleting
+            ? await confirmDialog({ title: "Delete application", message: `Permanently delete the application for ${row.name}?`, confirmText: "Delete application", tone: "danger" })
+            : archiving
             ? await confirmDialog({ title: "Archive application", message: "Move this application to Archived and close it to further edits and review. Its details will remain available to administrators.", confirmText: "Archive application" })
             : await confirmAffiliateAccountAction(action, row.account_state);
         if (!confirmed) return;
         setBusy(true);
         setError("");
-        router.post(applicationOnly ? row.archive_url : row.lifecycle_url, applicationOnly ? {} : { action, expected: row.account_state }, {
+        router.visit(deleting ? row.delete_url : archiving ? row.archive_url : row.lifecycle_url, {
+            method: deleting ? "delete" : "post",
+            data: deleting || archiving ? {} : { action, expected: row.account_state },
             preserveScroll: true,
+            preserveState: true,
             onError: errors => setError(errors.application || errors.user || "Refresh the list and try again."),
             onFinish: () => setBusy(false),
         });
@@ -69,6 +75,7 @@ export default function Applications({ applications, search = "", archived = fal
                             key: action, label: affiliateAccountActionLabels[action], danger: true, disabled: busy, onClick: () => act(row, action),
                         })),
                         ...(row.archive_url ? [{ key: "archive-application", label: "Archive application", danger: true, disabled: busy, onClick: () => act(row, "archive-application") }] : []),
+                        ...(row.delete_url ? [{ key: "delete-application", label: "Delete application", danger: true, disabled: busy, onClick: () => act(row, "delete-application") }] : []),
                     ]} /></td>
                 </tr>)}</tbody>
             </table>

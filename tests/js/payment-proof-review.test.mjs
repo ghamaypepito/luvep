@@ -8,7 +8,7 @@ import React,{act} from 'react'; import {createRoot} from 'react-dom/client';
 import {router} from '@inertiajs/react'; import axios from 'axios';
 import ProofReviewModal from './resources/js/components/payments/ProofReviewModal.jsx';
 window.IS_REACT_ACT_ENVIRONMENT=true;window.act=act;window.calls=[];
-axios.get=async()=>({data:{can_review:true,today:'2026-11-02',status:'Submitted',invoices:[{id:17,number:'INV-QA',currency_recorded:!window.legacyCurrency,summary:{currency:'NZD',total:1200,remaining:1200}}],payments:[{id:9,invoice_id:17,currency:'NZD',amount:400,reference:'BANK-400',paid_at:'2026-11-02'}]}});
+axios.get=async()=>({data:{can_review:true,today:'2026-11-02',status:'Submitted',invoices:[{id:17,number:'INV-QA',currency_recorded:!window.legacyCurrency,summary:{currency:'NZD',total:1200,remaining:1200}}],payments:[{id:9,invoice_id:17,currency:'NZD',amount:400,reference:'BANK-400',paid_at:'2026-11-02'},{id:'ledger:19',invoice_id:17,currency:'NZD',amount:200,reference:'FINANCE-200',paid_at:'2026-11-01'}]}});
 router.post=(url,data,options)=>window.calls.push({url,data,options});
 window.render=()=>act(async()=>createRoot(document.getElementById('root')).render(<ProofReviewModal proof={{id:2,original_name:'proof.pdf'}} leadId={42} onClose={()=>{}}/>));
 `,resolveDir:process.cwd(),loader:'jsx'},bundle:true,write:false,format:'iife',jsx:'automatic'});
@@ -27,6 +27,10 @@ test('actual Inertia form submits a separate receipt without chaining transform'
 test('supporting proof submits existing receipt without another amount',async()=>{const dom=await mount(),w=dom.window;try{
  await fill(w,'Payment record','existing');await fill(w,'Existing confirmed payment','9');await click(w,'Confirm payment');
  assert.equal(w.calls.length,1);assert.equal(w.calls[0].data.finance_payment_id,'9');assert.equal(w.calls[0].data.amount,null);
+}finally{w.close();}});
+test('supporting proof can link a Finance receipt without creating a payment',async()=>{const dom=await mount(),w=dom.window;try{
+ await fill(w,'Payment record','existing');await fill(w,'Existing confirmed payment','ledger:19');await click(w,'Confirm payment');
+ assert.equal(w.calls.length,1);assert.equal(w.calls[0].data.ledger_payment_id,'19');assert.equal(w.calls[0].data.finance_payment_id,null);assert.equal(w.calls[0].data.amount,null);
 }finally{w.close();}});
 test('needs attention submits only the selected proof and reason',async()=>{const dom=await mount(),w=dom.window;try{
  await click(w,'Needs attention');const label=[...w.document.querySelectorAll('label')].find(e=>e.htmlFor.endsWith('-note'));await fill(w,label.textContent,'Please upload a clearer copy');await click(w,'Save needs attention');

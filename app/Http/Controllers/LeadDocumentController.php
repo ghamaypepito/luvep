@@ -703,7 +703,7 @@ class LeadDocumentController extends Controller
                 }
                 $details = $request->validate(['school_enrolment_fee' => 'required|integer|min:0|max:99999999', 'arp_confirmed' => 'accepted']);
                 $overrides['school_enrolment_fee'] = (int) $details['school_enrolment_fee'];
-                $overrides['currency'] = 'nzd';
+                $overrides['currency'] = \App\Services\ArpOffshoreDocuments::AGREEMENT_CURRENCY;
                 $overrides['arp_contact'] = \App\Services\ArpOffshoreDocuments::requireContact();
             }
 
@@ -1169,6 +1169,8 @@ class LeadDocumentController extends Controller
         // & service line (single applicant); family invoices stay per-applicant.
         if (isset($overrides['professional_fee'])) {
             $o['service_fee'] = (float) $overrides['professional_fee'];
+            // Legacy engagement overrides are billed as entered, without a GST uplift.
+            $o['service_fee_excludes_gst'] = true;
         }
 
         return $o;
@@ -1270,6 +1272,7 @@ class LeadDocumentController extends Controller
             'items.*.description' => 'nullable|string|max:600',
             'items.*.quantity' => 'nullable|numeric|min:0',
             'items.*.unit_price' => 'nullable|numeric|min:0',
+            'items.*.includes_gst' => 'sometimes|boolean',
         ]);
 
         $draft = DB::transaction(function () use ($request, $generator, $leadId, $input) {
@@ -1514,6 +1517,14 @@ class LeadDocumentController extends Controller
                 return back()->withErrors(['error' => 'Could not delete the invoices.']);
             }
         });
+    }
+
+    public function removeInvoice(Request $request, \App\Services\Immigration\RemoveCaseInvoice $invoices, int $id, int $invoice)
+    {
+        $data = $request->validate(['invoice_number' => 'required|string|max:60']);
+        $message = $invoices->remove($request->user(), $id, $invoice, $data['invoice_number']);
+
+        return $request->wantsJson() ? response()->json(compact('message')) : back()->with('success', $message);
     }
 
     /**
@@ -1775,7 +1786,7 @@ class LeadDocumentController extends Controller
             $payload['preview'] = true;   // in-flow logo, no PDF-only running footer
             $view = 'agreements.onshore-engagement';
         } elseif ($type === \App\Services\ArpOffshoreDocuments::AGREEMENT) {
-            $overrides['currency'] = 'nzd';
+            $overrides['currency'] = \App\Services\ArpOffshoreDocuments::AGREEMENT_CURRENCY;
             $fee = $request->input('school_enrolment_fee');
             if ($fee === '0' || $fee === 0) {
                 $overrides['school_enrolment_fee'] = 0;
@@ -2745,7 +2756,17 @@ class LeadDocumentController extends Controller
         return $this->streamDocument($request, LeadDocument::findOrFail($docId));
     }
 
-    private function streamDocument(Request $request, LeadDocument $doc)
+    public function crmAvatar(Request $request, Lead $lead, int $document)
+    {
+        abort_unless(\App\Support\UnifiedCrmAccess::enabled(), 404);
+        abort_unless(\App\Support\CaseRecordAccess::canManage($request), 403);
+        $photo = $lead->crmAvatar;
+        abort_unless($photo && $photo->id === $document, 404);
+
+        return $this->streamDocument($request, $photo, avatar: true);
+    }
+
+    private function streamDocument(Request $request, LeadDocument $doc, bool $avatar = false)
     {
         $user = Auth::user();
         if ($user->isLead() && $doc->source_variant === 'engagement:written_agreement') {
@@ -2758,7 +2779,7 @@ class LeadDocumentController extends Controller
                 abort_if($doc->checklist_key && in_array($doc->checklist_key, $hidden, true), 404);
             }
             if (! $doc->client_signed_at && ! $doc->client_signature_path) {
-                return app(\App\Services\MediaDrive\Library::class)->stream($file, $request->boolean('inline'));
+                return app(\App\Services\MediaDrive\Library::class)->stream($file, $avatar || $request->boolean('inline'));
             }
         }
 
@@ -2771,7 +2792,8 @@ class LeadDocumentController extends Controller
 
         // Build 12 phase 4 — a staff member opening a case document is passive
         // attention on the case (§5, throttled). Never for lead/client opens.
-        if (! $user->isLead() && $doc->lead_id && optional($doc->lead)->is_immigration_case) {
+        // Rendering a list of contacts does not mean the viewer opened each case.
+        if (! $avatar && ! $user->isLead() && $doc->lead_id && optional($doc->lead)->is_immigration_case) {
             \App\Models\CaseView::recordOpen($doc->lead_id, $user->id);
         }
 
@@ -2788,7 +2810,7 @@ class LeadDocumentController extends Controller
         // renders the PDF in-tab instead of forcing a download — used by the
         // "View" button on the agreements panel.
         $headers = ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff'];
-        if ($request->boolean('inline')) {
+        if ($avatar || $request->boolean('inline')) {
             return response()->file(Storage::disk($disk)->path($doc->file_path), [
                 ...$headers,
                 'Content-Type' => $doc->mime ?: 'application/pdf',

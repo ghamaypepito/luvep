@@ -1,7 +1,7 @@
 import { hrPath } from "@/lib/hrPath";
 import { Head, Link, router, useForm, usePage } from "@inertiajs/react";
 
-export default function Profile({ profile, readOnly = false }) {
+export default function Profile({ profile, readOnly = false, canViewEquipment = false }) {
     const { hr } = usePage().props;
     const locked = readOnly || !!hr?.preview;
     const photo = useForm({ avatar: null });
@@ -50,6 +50,7 @@ export default function Profile({ profile, readOnly = false }) {
                         </Link>
                     )}
                 </div>
+                {canViewEquipment && <p><Link className="hr-text-link" href={hrPath(`/equipment?employee=${profile.id}`)}>View employee equipment history</Link></p>}
                 <dl className="hr-profile-grid">
                     {[
                         ["Employee ID", profile.employee_number],

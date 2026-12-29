@@ -1,3 +1,4 @@
+import "../../../css/admin-workspace.css";
 import { usePage } from "@inertiajs/react";
 import DashboardLayout from "./DashboardLayout";
 import {
@@ -43,12 +44,12 @@ function gateNav(items, modules) {
 
 const ADMIN_NAV = [
     { name: "Dashboard", href: "/admin/dashboard", icon: <Home size={20} /> },
-    { name: "Document Queue", href: "/admin/document-queue", icon: <Inbox size={20} /> },
     {
         name: "Leads",
         icon: <Users size={20} />,
         children: [
             { name: "List of Leads",         href: "/admin/leads",                      icon: <Users size={16} /> },
+            { name: "Document Queue",        href: "/admin/document-queue",             icon: <Inbox size={16} /> },
             { name: "Proposal & Agreements", href: "/admin/leads/proposals-agreements", icon: <FileText size={16} /> },
         ],
     },
@@ -58,6 +59,7 @@ const ADMIN_NAV = [
         children: [
             { name: "Proposal", href: "/program-verification", icon: <FileText size={16} />, module: "program_verification.proposal" },
             { name: "Consultancy Agreement", href: "/consultancy-verification", icon: <Wallet size={16} />, module: "program_verification.consultancy" },
+            { name: "Refund requests", href: "/admin/refund-requests", icon: <Wallet size={16} /> },
         ],
     },
     { name: "Offers of Place", href: "/admin/offers-of-place", icon: <FileText size={20} /> },
@@ -65,13 +67,6 @@ const ADMIN_NAV = [
     { name: "Schools",  href: "/admin/schools",  icon: <Building2 size={20} /> },
     { name: "System Tickets", href: "/admin/system-tickets", icon: <LifeBuoy size={20} /> },
     { name: "Portal Invitations", href: "/admin/portal-invitations", icon: <KeyRound size={20} />, module: "portal_invitation" },
-    {
-        name: "Immigration",
-        icon: <Globe size={20} />,
-        children: [
-            { name: "Dashboard", href: "/portal/immigration/dashboard", icon: <LayoutDashboard size={16} /> },
-        ],
-    },
     {
         // Cross-portal view — admin can open any role's dashboard.
         name: "Portals",

@@ -55,10 +55,115 @@
 .tw-table-card{padding:24px 0 0;overflow:hidden}.tw-table-card>.tw-section-heading{padding:0 24px}.tw-table-scroll table{width:100%;text-align:left;font-size:13px;border-collapse:collapse}.tw-table-scroll th{padding:13px 20px;background:var(--tw-surface);color:var(--tw-muted);font-size:12px;font-weight:500;white-space:nowrap}.tw-table-scroll td{padding:16px 20px;border-top:1px solid var(--tw-line);vertical-align:top;font-variant-numeric:tabular-nums;min-width:100px}.tw-table-scroll td:first-child{font-weight:600}.tw-table-scroll tr:hover td{background:#fafbf8}.tw-empty{padding:40px 12px!important;text-align:center;font-size:13px;color:var(--tw-muted)}
 .ticket-board .tw-queue{padding:0;position:relative}.ticket-board .tw-queue thead tr{background:var(--tw-surface);color:var(--tw-muted);text-transform:none;letter-spacing:normal}.ticket-board .tw-queue tbody tr{border-color:var(--tw-line)}.ticket-board .tw-queue tbody button{color:var(--tw-ink)}
 .ticket-board [aria-label="Ticket status"] button[aria-pressed=true]{background:var(--tw-lime);color:var(--tw-ink)}
-.ticket-board .tw-status-count{min-width:20px;padding:0 6px;border-radius:999px;background:#e5ebe5;color:var(--tw-ink);font-size:12px;line-height:20px;font-weight:650;font-variant-numeric:tabular-nums}
-.ticket-board [aria-pressed=true] .tw-status-count{background:var(--tw-green);color:#fff}
 @media(max-width:1100px){.tw-filter-fields{grid-template-columns:repeat(3,minmax(0,1fr))}.tw-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-chart-grid{grid-template-columns:minmax(0,1fr)}.tw-breakdowns{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:540px){.ticket-workspace h1{font-size:28px}.tw-card{padding:18px;border-radius:16px}.ticket-analytics{gap:18px}.tw-filter-fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.tw-summary{gap:12px}.tw-metric{padding:16px}.tw-metric .tw-metric-value{font-size:32px}.tw-metric>div{margin-bottom:16px}.tw-service-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.tw-service-metrics>div{padding:16px 5px}.tw-service-metrics dd{font-size:19px}.tw-breakdowns{grid-template-columns:minmax(0,1fr)}.tw-nav{gap:8px 18px}.tw-filter-actions p{margin-left:0}.tw-table-card{padding:18px 0 0}.tw-table-card>.tw-section-heading{padding:0 18px}}
 
 .cw-analytics{display:grid;gap:24px;margin-top:28px}.cw-analytics>.tw-section-heading{margin-bottom:0}.cw-analytics .tw-chart-grid{align-items:start}.cw-owner-workload{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:32px;align-items:center}.cw-owner-workload .cw-avatar{margin-bottom:14px}.cw-owner-workload h2{margin-bottom:8px}.cw-owner-open{display:flex;align-items:baseline;gap:10px;margin-top:18px!important;font-size:13px;color:var(--tw-muted)}.cw-owner-open strong{font-size:36px;line-height:1.2;color:var(--tw-ink);font-weight:650;font-variant-numeric:tabular-nums}.cw-owner-stages{display:grid;gap:20px}.cw-owner-stages>div>div:first-child{display:flex;justify-content:space-between;gap:16px;font-size:14px}.cw-owner-stages dd{font-weight:600;font-variant-numeric:tabular-nums}
 @media(max-width:540px){.cw-analytics{gap:18px}.cw-owner-workload{grid-template-columns:minmax(0,1fr);gap:24px}.cw-analytics .tw-metric h3{font-size:14px}}
+
+/* Admin ticket board */
+.lv-admin .ticket-board {
+    --tw-ink: var(--ink);
+    --tw-muted: var(--muted);
+    --tw-line: var(--line);
+    --tw-green: var(--brand);
+    --tw-lime: var(--lime);
+    font: 500 14px/1.45 LuvepDM, Arial, sans-serif;
+}
+.ticket-board .tw-heading { padding:0 0 22px; gap:14px }
+.ticket-board .tw-heading h1 { letter-spacing:-1.1px; font-weight:700 }
+.ticket-board .tw-heading nav { padding:4px; border:1px solid var(--tw-line); background:white; border-radius:13px; gap:4px }
+.ticket-board .tw-heading [aria-current] { background:var(--tw-green); color:white }
+.ticket-board :is(.tw-controls,.tw-queue) { box-shadow:var(--shadow) }
+.ticket-board .tw-controls { padding:0 16px; margin:0; container-type:inline-size }
+.tw-tools, .tw-statuses, .tw-search, .tw-list-heading, .tw-meta { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.tw-tools { justify-content:space-between; padding:14px 0 }
+.tw-tools .tw-nav { gap:4px; border:none }
+.tw-tools .tw-nav > *, .tw-statuses button {
+    display:inline-flex; align-items:center; justify-content:center; gap:7px;
+    min-height:38px; border:none; border-radius:10px; padding:6px 12px;
+    font-size:14px; font-weight:600; color:var(--tw-muted);
+}
+.tw-tools .tw-nav > :hover, .tw-statuses button:hover, .tw-queue tbody tr:hover { background:#f5f8f1 }
+.tw-tools .tw-nav [aria-current] { background:var(--tw-lime); color:var(--tw-ink) }
+.tw-search { padding:4px 5px 4px 12px; flex-wrap:nowrap; gap:8px; background:white; border:1px solid var(--tw-line); border-radius:11px; color:var(--tw-muted) }
+.tw-search:focus-within { border-color:var(--tw-green); box-shadow:0 0 0 3px #114d3c16 }
+.tw-search input { min-width:0; width:150px; flex:auto; padding:0; border:none; font:inherit; color:var(--tw-ink) }
+.tw-search input:focus { outline:none; box-shadow:none }
+.tw-search button { display:grid; place-items:center; width:30px; height:30px; border-radius:7px; background:var(--tw-surface); color:var(--tw-green) }
+.tw-search button:hover { color:white; background:var(--tw-green) }
+.tw-statuses { border-top:1px solid var(--tw-line); padding:10px 0; gap:4px }
+.tw-statuses button { min-height:34px; font-size:13px; padding-inline:9px; gap:6px; white-space:nowrap }
+.tw-status-count {
+    min-width:20px; padding:0 6px; border-radius:7px; background:#edf1e9;
+    color:var(--tw-ink); font-size:12px; line-height:20px; font-weight:650; font-variant-numeric:tabular-nums;
+}
+.tw-statuses [aria-pressed=true] .tw-status-count { background:var(--tw-lime); color:var(--tw-ink) }
+.ticket-board .tw-statuses[aria-label] [aria-pressed=true] { background:var(--tw-green); color:white }
+.ticket-board [data-stage] { --dot:#82918b; --wash:#f0f3f1; --label:#485b53 }
+.ticket-board [data-stage=open] { --dot:#19a36f; --wash:#e3f6eb; --label:#126443 }
+.ticket-board [data-stage=in_review] { --dot:#dc9221; --wash:#fff3d9; --label:#81520c }
+.ticket-board [data-stage=planned] { --dot:#9270cf; --wash:#f1ebfc; --label:#6945a1 }
+.ticket-board [data-stage=in_progress] { --dot:#5588db; --wash:#e7f0ff; --label:#2559a4 }
+.ticket-board [data-stage=declined] { --dot:#d86460; --wash:#fcece9; --label:#9c3b36 }
+.tw-statuses i, .tw-state span:before { content:""; display:block; width:7px; height:7px; background:var(--dot); border-radius:50% }
+.tw-statuses [aria-pressed=true] i { background:var(--tw-lime) }
+.tw-statuses i[data-stage=all] { display:none }
+.tw-list-heading { margin:26px 2px 14px; color:var(--tw-muted); font-size:13px }
+.tw-list-heading h2 { display:flex; align-items:center; gap:9px }
+.tw-list-heading span { font-size:12px; letter-spacing:0; padding:3px 9px; color:var(--tw-green); font-weight:650; background:#e6ecdf; border-radius:8px }
+.tw-list-heading .tw-open-count { margin-left:auto; background:#e3f6eb; color:#126443 }
+.ticket-board .tw-queue { container-type:inline-size }
+.ticket-board .tw-queue :focus-visible[role=region] { outline-offset:-3px }
+.tw-queue table { font-size:13px; color:#394f46 }
+.tw-queue :is(td,th) { padding:17px 10px; vertical-align:middle }
+.tw-queue :is(td,th):first-child { padding-left:20px }
+.tw-queue :is(td,th):last-child { padding-right:16px }
+.tw-queue th { font-size:12px; padding-block:13px; white-space:nowrap }
+.tw-queue .tw-request { width:46%; overflow-wrap:anywhere }
+.tw-request button { font-size:15px; font-weight:650; letter-spacing:-.2px; line-height:1.35; text-align:left }
+.tw-request button:hover { text-decoration:underline; text-underline-offset:3px }
+.tw-meta { color:var(--tw-muted); font-size:12px; gap:4px 10px; margin-top:6px }
+.tw-meta span { display:inline-flex; gap:4px; align-items:center }
+.tw-meta span:first-child { font-variant-numeric:tabular-nums; font-weight:600; color:var(--tw-green) }
+.tw-type span { display:block }
+.tw-type [data-priority] { font-size:12px; margin-top:2px; color:var(--tw-muted) }
+.tw-type [data-priority=high], .tw-type [data-priority=urgent] { font-weight:650; color:#ad461b }
+.tw-state span { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:20px; font-size:12px; font-weight:650; background:var(--wash); color:var(--label); white-space:nowrap }
+.tw-submitted { white-space:nowrap; color:var(--tw-muted); font-variant-numeric:tabular-nums }
+.tw-queue .tw-actions { width:46px; padding-left:0 }
+.tw-detail > header { position:sticky; top:0; background:white; z-index:2; border-color:var(--tw-line) }
+.tw-detail > header button { background:var(--tw-surface); border-radius:10px }
+.tw-detail :is(textarea,input,select) { border-color:#cbd6ce }
+.tw-detail :is(.bg-gray-900,.bg-slate-900) { background:var(--tw-green) }
+@container (max-width: 720px) {
+    .tw-search, .tw-tools .tw-nav { width:100% }
+    .tw-tools .tw-nav > * { flex:auto }
+    .tw-queue table, .tw-queue tbody { display:block }
+    .tw-queue thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
+    .tw-queue tbody tr { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; padding:16px; position:relative }
+    .tw-queue tbody tr td, .tw-queue tbody tr td:is(:first-child,:last-child) { padding:0 }
+    .tw-queue .tw-request { width:100% }
+    .tw-queue tr:has(.tw-actions) .tw-request { padding-right:34px }
+    .tw-queue .tw-actions { position:absolute; top:10px; right:6px; width:auto }
+    .tw-state { order:1 }
+    .tw-type span { display:inline }
+    .tw-type span + span { margin-left:6px }
+    .tw-submitted { order:2; font-size:12px; margin-left:auto }
+}
+@container (max-width: 485px) {
+    .tw-tools .tw-nav { display:grid; grid-template-columns:1fr 1fr }
+    .tw-tools .tw-nav > * { padding-inline:4px; font-size:13px }
+    .tw-statuses { justify-content:center }
+    .tw-statuses button { min-height:38px; padding-inline:7px }
+}
+@media (max-width: 600px) {
+    .tw-list-heading p { order:1; width:100% }
+    .ticket-board .tw-heading nav { width:100% }
+    .ticket-board .tw-heading nav a { flex:1; text-align:center }
+}
+@media (prefers-reduced-motion:no-preference) {
+    .ticket-board :is(button,a,tr) { transition:color .16s, background-color .16s }
+    .tw-detail { animation:ticket-enter .28s var(--ease,ease-out) }
+    @keyframes ticket-enter { from { transform:translateX(24px); opacity:0 } }
+}

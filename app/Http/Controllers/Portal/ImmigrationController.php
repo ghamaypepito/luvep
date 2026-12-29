@@ -17,9 +17,11 @@ use App\Services\Reports\ImmigrationLeadFollowUps;
 use App\Services\Reports\ImmigrationVisaStatistics;
 use App\Services\Reports\ReportPeriod;
 use App\Services\Immigration\VisaProgressService;
+use App\Services\PaymentProofService;
 use App\Services\Reports\ReportWeek;
 use App\Support\CaseRecordAccess;
 use App\Support\SmcIntakeDocuments;
+use App\Support\IntakeUploadTypes;
 use App\Traits\BuildsLeadRow;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -28,6 +30,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Inertia\Inertia;
 
 class ImmigrationController extends Controller
 {
@@ -912,7 +915,9 @@ class ImmigrationController extends Controller
                     $settings = $first->notes['engagement_settings'] ?? [];
                     $invoiceQuery = LeadDocument::where('lead_id', $first->lead_id)->where('source_variant', 'invoice');
                     $packId === 'legacy' ? $invoiceQuery->whereNull('notes->engagement_pack_id') : $invoiceQuery->where('notes->engagement_pack_id', $packId);
-                    $packInvoice = $invoiceQuery->latest('id')->first();
+                    $invoiceHistory = $invoiceQuery->latest('id')->get();
+                    $packInvoice = $invoiceHistory->first(fn ($invoice) =>
+                        empty($invoice->notes['invoice_replaced_by']) && empty($invoice->notes['invoice_voided_from_immigration_at']));
 
                     // The scoped client link for this engagement pack. Ensure the
                     // token exists so staff can copy/open the link even before the
@@ -957,12 +962,22 @@ class ImmigrationController extends Controller
                         // Whether this case already has a generated invoice, so the
                         // draft modal reopens with the Invoice document ticked.
                         'has_invoice' => (bool) $packInvoice,
+                        'revisable_invoice_id' => ! $isDraft && ! empty($packInvoice?->notes['engagement_sent_at'])
+                            && ! empty($packInvoice?->notes['engagement_pack_id']) ? $packInvoice->id : null,
+                        'invoice_history' => $invoiceHistory->map(fn ($invoice) => [
+                            'id' => $invoice->id,
+                            'number' => $invoice->invoice_number,
+                            'superseded' => ! empty($invoice->notes['invoice_replaced_by']),
+                            'voided' => ! empty($invoice->notes['invoice_voided_from_immigration_at']),
+                            'url' => route('admin.documents.download', $invoice->id).'?inline=1',
+                        ])->values(),
                         // The (ex-GST) professional fee the pack was generated at.
                         'fee_total' => $first->notes['engagement_fee_excl'] ?? ($lead?->engagement_fee_total !== null ? (float) $lead->engagement_fee_total : null),
                         // The grand total — our fees (incl GST if quoted so) + INZ
                         // disbursements across the family. Drives the "Total amount"
                         // column; falls back to the ex-GST fee for older rows.
-                        'total_amount' => $first->notes['engagement_total'] ?? ($lead?->engagement_total_amount !== null ? (float) $lead->engagement_total_amount : null),
+                        'total_amount' => ! empty($packInvoice?->notes['invoice_revision_of']) ? (float) $packInvoice->invoice_total
+                            : ($first->notes['engagement_total'] ?? ($lead?->engagement_total_amount !== null ? (float) $lead->engagement_total_amount : null)),
                         // Consolidated summary the table shows instead of every
                         // file — include the bundled invoice so it matches the
                         // client link's document count.
@@ -1048,6 +1063,7 @@ class ImmigrationController extends Controller
                 'cases' => [],
                 'documents' => \App\Services\Immigration\EngagementDocumentGenerator::catalogue(),
                 'generated' => [],
+                'loadError' => true,
                 'signers' => $this->signingAdvisers(),
                 'default_signer_id' => $this->defaultSignerId(),
                 'me_id' => auth()->id(),
@@ -1173,6 +1189,8 @@ class ImmigrationController extends Controller
                 'uploader:id,name',
             ])
                 ->where('source_variant', 'invoice')
+                ->whereNull('notes->invoice_voided_from_immigration_at')
+                ->where(fn ($query) => $query->whereNull('notes->invoice_revision_of')->orWhereNotNull('notes->engagement_sent_at'))
                 ->orderByDesc('created_at')->orderByDesc('id')
                 ->limit(300)
                 ->get()
@@ -1203,11 +1221,13 @@ class ImmigrationController extends Controller
                         // Total invoiced for this case (sum of its invoice totals);
                         // null when none were stored (pre-column invoices).
                         'total_amount' => $docs->whereNotNull('invoice_total')->isNotEmpty()
-                            ? (float) $docs->sum(fn ($d) => (float) ($d->invoice_total ?? 0))
+                            ? (float) $docs->sum(fn ($d) => empty($d->notes['invoice_replaced_by']) ? (float) ($d->invoice_total ?? 0) : 0)
                             : null,
                         'invoices' => $docs->map(fn ($d) => [
                             'id' => $d->id,
                             'number' => $d->invoice_number,
+                            'superseded' => ! empty($d->notes['invoice_replaced_by']),
+                            'issued' => ! app(\App\Services\Finance\PortalInvoiceReceivables::class)->isDraft($d),
                             'currency' => $d->notes['engagement_currency'] ?? 'NZD',
                             'total' => $d->invoice_total !== null ? (float) $d->invoice_total : null,
                             'size' => $d->size,
@@ -1224,6 +1244,7 @@ class ImmigrationController extends Controller
             // suggestions so staff don't have to hunt the case in the picker.
             // Signing an engagement is the trigger to bill; this closes the gap.
             $invoicedLeadIds = LeadDocument::where('source_variant', 'invoice')
+                ->currentInvoice()
                 ->distinct()
                 ->pluck('lead_id');
 
@@ -1255,7 +1276,10 @@ class ImmigrationController extends Controller
 
             // Proof-of-payment uploads clients submitted from the engagement
             // page — staff verify (approve/reject) them here.
-            $proofs = LeadDocument::with(['lead:id,first_name,last_name,lead_id', 'lead.faceImage', 'reviewer:id,name', 'proofReview.invoice.invoicePayments', 'proofReview.payment'])
+            $proofService = app(PaymentProofService::class);
+            $staff = auth()->user();
+            $proofs = LeadDocument::with(['lead:id,first_name,last_name,lead_id', 'lead.faceImage', 'reviewer:id,name',
+                'proofReview.invoice.invoicePayments', 'proofReview.invoice.receivable.payments', 'proofReview.payment', 'proofReview.ledgerPayment'])
                 ->where('source_variant', 'proof_of_payment')
                 ->orderByDesc('created_at')
                 ->orderByDesc('id')->get()
@@ -1269,13 +1293,14 @@ class ImmigrationController extends Controller
                     'size' => $d->size,
                     'status' => $d->status,
                     'note' => $d->note,
-                    'proof_review' => app(\App\Services\PaymentProofService::class)->metadata($d),
+                    'proof_review' => $proofService->metadata($d),
                     'reviewed_by' => $d->reviewer?->name,
                     'reviewed_at' => $d->reviewed_at?->toIso8601String(),
                     'uploaded_at' => optional($d->created_at)?->toIso8601String(),
                     'view_url' => route('admin.documents.download', $d->id).'?inline=1',
                     'download_url' => route('admin.documents.download', $d->id),
                     'status_url' => "/admin/leads/{$d->lead_id}/documents/{$d->id}/status",
+                    'delete_url' => $proofService->canDeleteProof($staff, $d) ? route('clients.payment-proofs.destroy', ['lead' => $d->lead_id, 'document' => $d->id], false) : null,
                 ])
                 ->values();
 
@@ -1284,6 +1309,9 @@ class ImmigrationController extends Controller
                 'generated' => $generated,
                 'suggestions' => $suggestions,
                 'proofs' => $proofs,
+                'canManageRefunds' => app(\App\Services\CaseRefundService::class)->canManage($staff),
+                'canVoidCaseInvoices' => app(\App\Services\PaymentProofService::class)->canReview($staff),
+                'paymentSummary' => Inertia::optional(fn () => $proofService->casePaymentSummary()),
                 'drafts' => $drafts,
                 'financeWorkspace' => $page === 'portal/finance/Invoice',
                 'canDeleteInvoiceDrafts' => $page === 'portal/finance/Invoice'
@@ -2313,6 +2341,9 @@ class ImmigrationController extends Controller
                 if ($link['conversion_blocked']) {
                     return back()->with('error', $link['conversion_issue']);
                 }
+                if ($link['explicit_vif_link'] ?? false) {
+                    return redirect($link['case_url'])->with('success', 'This VIF is already linked to the case.');
+                }
                 // Find-or-create the Lead. Emails are NOT unique to a person
                 // (a parent often registers several people under one email),
                 // so a same-email lead is only the right target when the NAME
@@ -2449,14 +2480,22 @@ class ImmigrationController extends Controller
     /**
      * Convert a FREE-assessment lead into an immigration case. A free assessment
      * is just a Lead with an AI eligibility score — there is no intake or paired
-     * Assessment to migrate, and its enrolment uploads are already LeadDocument
-     * rows, so this simply flips the case flag (idempotent on a re-run).
+     * Assessment to migrate. Its typed uploads already have LeadDocument rows,
+     * so classification updates their checklist assignment in place.
      */
     private function convertFreeAssessmentToCase(int $leadId)
     {
         $lead = Lead::find($leadId);
         if (! $lead) {
             return back()->with('error', 'Could not find this assessment.');
+        }
+
+        $link = \App\Models\CaseVifLink::where('source_type', 'free')->where('source_id', $lead->id)->first();
+        if ($link) {
+            $case = Lead::immigrationCase()->find($link->lead_id);
+
+            return $case ? redirect("/portal/immigration/cases/{$case->id}/profile?tab=documents")
+                ->with('success', 'This VIF is already linked to the case.') : back()->with('error', 'The VIF case link needs staff review.');
         }
 
         if (! $lead->is_immigration_case) {
@@ -2468,6 +2507,8 @@ class ImmigrationController extends Controller
                 'stage_updated_by' => auth()->id(),
             ])->save();
         }
+
+        \App\Services\Immigration\IntakeDocumentMigrator::placeFreeAssessmentFiles($lead);
 
         // Free assessments pre-screen on the Lead itself (no intake record).
         $this->recordPreScreeningConversion($lead, $lead);
@@ -2482,6 +2523,9 @@ class ImmigrationController extends Controller
             $link = (new AssessmentCaseLink)->resolve($intake, null);
             if ($link['conversion_blocked']) {
                 return back()->with('error', $link['conversion_issue']);
+            }
+            if ($link['explicit_vif_link'] ?? false) {
+                return redirect($link['case_url'])->with('success', 'This VIF is already linked to the case.');
             }
             // Match a same-email lead only when the full name also matches —
             // families share an inbox, so email alone would hijack a relative.
@@ -3617,6 +3661,7 @@ class ImmigrationController extends Controller
             'current_nz_visa' => 'Current NZ Visa Copy', 'anzsco_skills' => 'ANZSCO Skills 3/4/5 evidence',
             'english_test' => 'English Proficiency Test Result', 'ird_earnings' => 'IRD Earnings Summary',
         ];
+        $docLabels += IntakeUploadTypes::labels();
         $documents = [];
         if ($type === 'resident') {
             $docLabels += SmcIntakeDocuments::labels();
@@ -4353,6 +4398,7 @@ class ImmigrationController extends Controller
             'current_nz_visa' => 'Current NZ Visa Copy', 'anzsco_skills' => 'ANZSCO Skills 3/4/5 evidence',
             'english_test' => 'English Proficiency Test Result', 'ird_earnings' => 'IRD Earnings Summary',
         ];
+        $labels += IntakeUploadTypes::labels();
         $present = [];
         if ($type === 'resident') {
             $labels += SmcIntakeDocuments::labels();
@@ -4948,6 +4994,7 @@ class ImmigrationController extends Controller
         $quotations = $stageRows('For Agreement & Invoice');
         $quotedInvoices = LeadDocument::with('lead')->whereHas('lead', fn ($query) => $query->immigrationCase())
             ->where('source', LeadDocument::SOURCE_GENERATED)->where('source_variant', 'invoice')
+            ->currentInvoice()
             ->where('status', '!=', LeadDocument::STATUS_REJECTED)
             ->where(fn ($query) => $query->whereNotNull('notes->engagement_sent_at')
                 ->orWhere('status', LeadDocument::STATUS_STAFF_SHARED)->orWhere('notes->invoice_finance->draft', false));

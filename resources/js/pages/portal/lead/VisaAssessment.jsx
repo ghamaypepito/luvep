@@ -122,7 +122,7 @@ function VifStatusPill({ vif }) {
     return chip("Awaiting adviser approval", Clock, "#d97706");
 }
 
-function AssessmentEditor({ assessment }) {
+export function AssessmentEditor({ assessment, privateRequest = false }) {
     const sections = ASSESSMENT_SECTIONS[assessment.type] || [];
     const [values, setValues] = useState(assessment.values || {});
     const [baseline, setBaseline] = useState(assessment.values || {});
@@ -169,7 +169,7 @@ function AssessmentEditor({ assessment }) {
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                     <div>
                         <h2 className="text-base font-semibold text-gray-900">Your assessment</h2>
-                        <p className="text-[13px] text-gray-500 mt-0.5">Update any answer below. When you save, your form is refreshed and your adviser is notified.</p>
+                        <p className="text-[13px] text-gray-500 mt-0.5">{privateRequest ? "Save a draft to finish later, or submit the form for your adviser to review." : "Update any answer below. When you save, your form is refreshed and your adviser is notified."}</p>
                     </div>
                     <button type="button" onClick={() => save()} disabled={saving}
                         className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-white text-sm font-semibold disabled:opacity-50"

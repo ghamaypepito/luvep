@@ -1,21 +1,42 @@
 import { useId, useState } from 'react';
 import { Link } from '@inertiajs/react';
-import { ArrowUpRight, ChevronLeft, ChevronRight, CalendarDays, Plus } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight, CalendarDays, Building2, BedDouble, FileSignature, Users, DoorOpen, UserPlus, CalendarClock, RefreshCw, LogOut } from 'lucide-react';
+import SouthernAlps from '../immigration/SouthernAlps';
 
 export const dateLabel = (date, options = {}) => date ? new Date(`${date.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-NZ', {day:'numeric',month:'short',timeZone:'UTC',...options}) : '—';
 export const inventoryComplete = stats => !!stats && !stats.unverified_properties && !stats.missing_capacity;
 
-export function InsightsHeader({ reports = false, asOf, children }) {
+function DashboardWelcome({ name, asOf }) {
+    const firstName = name?.trim().split(/\s+/)[0];
+    const hour = new Date().getHours();
+    const greeting = hour < 12 ? 'morning' : hour < 18 ? 'afternoon' : 'evening';
+    return <div className="ai-welcome">
+        <SouthernAlps/>
+        <div>
+            {asOf && <time dateTime={asOf}><CalendarDays size={16} aria-hidden="true"/><span className="sr-only">Portfolio as of </span>{dateLabel(asOf, {weekday:'long', month:'long', year:'numeric'})}</time>}
+            <h1>Good {greeting}{firstName && `, ${firstName}`}</h1>
+            <Link className="ai-primary" href="/portal/accommodation/properties/create">New property <ArrowRight size={16} aria-hidden="true"/></Link>
+        </div>
+    </div>;
+}
+
+export function InsightsHeader({ reports = false, asOf, name, children }) {
     return <header className="ai-header">
-        <div><nav className="ai-tabs" aria-label="Accommodation insights">
+        <nav className="ai-tabs" aria-label="Accommodation insights">
             <Link href="/portal/accommodation/dashboard" aria-current={!reports ? 'page' : undefined}>Dashboard</Link>
             <Link href="/portal/accommodation/reports" aria-current={reports ? 'page' : undefined}>Reports</Link>
-        </nav><h1>{reports ? 'Accommodation reports' : 'A clear view of your portfolio.'}</h1>
-            <p>{reports ? 'Your team’s activity, room coverage and weekly updates.' : 'Properties, people and the rooms they call home.'}</p>
-        </div>
-        <div className="ai-header-actions">{asOf && <span className="ai-snapshot">Portfolio as of <time dateTime={asOf}>{dateLabel(asOf, {year:'numeric'})}</time> · NZ</span>}
-            {children || <Link className="ai-primary" href="/portal/accommodation/properties/create"><Plus size={16}/> New property</Link>}
-        </div>
+        </nav>
+        {reports ? <div className="ai-masthead">
+            <div>
+                <h1>Accommodation reports</h1>
+                <p>Tenancy activity, room coverage and weekly updates.</p>
+                {asOf && <span className="ai-snapshot"><CalendarDays size={14} aria-hidden="true"/> Portfolio as of <time dateTime={asOf}>{dateLabel(asOf, {year:'numeric'})}</time></span>}
+            </div>
+            <div className="ai-header-actions">{children}</div>
+        </div> : <div className="ai-overview">
+            <DashboardWelcome name={name} asOf={asOf}/>
+            {children}
+        </div>}
     </header>;
 }
 
@@ -24,15 +45,15 @@ export function PortfolioSummary({ stats, dashboardCounts = null, onFilter = () 
     const roomReview = 'Room setup needs review';
     const inventoryLink = '#room-inventory';
     const cards = dashboardCounts ? [
-        ['Total Active Properties', stats?.properties, 'Managed portfolio', '/portal/accommodation/properties'],
-        ['Total Rooms', stats && !stats.missing_capacity ? stats.rooms : null, 'Recorded room and unit capacity', inventoryLink],
-        ['Total Active Agreements', stats?.households, 'Current household tenancies', '/portal/accommodation/tenants'],
-        ['Total Occupied Rooms', complete ? stats.occupied : null, complete ? 'Distinct rooms and units in use' : roomReview, inventoryLink],
-        ['Total Vacant Rooms', complete ? stats.vacant : null, complete ? 'Verified empty rooms and units' : roomReview, inventoryLink, 'vacant'],
-        ['Total Leads', dashboardCounts.leads, 'Website registrations', '/portal/accommodation/onboarding'],
-        ['Total Viewings', dashboardCounts.viewings, 'Recorded in Viewings', '/portal/accommodation/viewings'],
-        ['Tenant Renewals', dashboardCounts.renewals, 'Active renewal records', '/portal/accommodation/renewals'],
-        ['Tenant Move-Outs', dashboardCounts.moveOuts, 'Active move-out records', '/portal/accommodation/move-out'],
+        ['Total Active Properties', stats?.properties, 'Managed portfolio', '/portal/accommodation/properties', null, Building2],
+        ['Total Rooms', stats && !stats.missing_capacity ? stats.rooms : null, 'Recorded room and unit capacity', inventoryLink, null, BedDouble],
+        ['Total Active Agreements', stats?.households, 'Current household tenancies', '/portal/accommodation/tenants', null, FileSignature],
+        ['Total Occupied Rooms', complete ? stats.occupied : null, complete ? 'Distinct rooms and units in use' : roomReview, inventoryLink, null, Users],
+        ['Total Vacant Rooms', complete ? stats.vacant : null, complete ? 'Verified empty rooms and units' : roomReview, inventoryLink, 'vacant', DoorOpen],
+        ['Total Leads', dashboardCounts.leads, 'Website registrations', '/portal/accommodation/onboarding', null, UserPlus],
+        ['Total Viewings', dashboardCounts.viewings, 'Recorded in Viewings', '/portal/accommodation/viewings', null, CalendarClock],
+        ['Tenant Renewals', dashboardCounts.renewals, 'Active renewal records', '/portal/accommodation/renewals', null, RefreshCw],
+        ['Tenant Move-Outs', dashboardCounts.moveOuts, 'Active move-out records', '/portal/accommodation/move-out', null, LogOut],
     ] : [
         ['Active properties', stats?.properties, 'Managed portfolio', '/portal/accommodation/properties'],
         ['Total rooms', stats && !stats.missing_capacity ? stats.rooms : null, 'Recorded room capacity', '#room-inventory'],
@@ -43,10 +64,15 @@ export function PortfolioSummary({ stats, dashboardCounts = null, onFilter = () 
         ['Available rooms to let', complete ? stats.available_to_let : null, 'Excludes whole-property bedrooms', '#room-inventory', 'available'],
         ['Unavailable rooms', complete ? stats.unavailable : null, 'Verified rooms held from letting', '#room-inventory'],
     ];
-    return <div className={dashboardCounts ? "ai-summary ai-pipeline-summary" : "ai-summary"} aria-label="Property and room totals">{cards.map(([label, value, note, href, filter]) => {
-        const content = <><p className="ai-metric-label">{label}</p><p className="ai-metric-value">{value ?? '—'}</p><p className="ai-metric-note">{note}</p></>;
-        return href.startsWith('#') ? <a key={label} href={href} onClick={() => onFilter(filter || 'all')}>{content}</a>
-            : <Link key={label} href={href}>{content}</Link>;
+    return <div className={dashboardCounts ? "ai-summary ai-pipeline-summary" : "ai-summary"} aria-label="Property and room totals">{cards.map(([label, value, note, href, filter, Icon]) => {
+        const content = <>
+            <p className="ai-metric-label">{label}</p>
+            <p className="ai-metric-value">{Icon && <Icon size={18} aria-hidden="true"/>}{value ?? '—'}</p>
+            <p className={Icon && value != null ? 'sr-only' : 'ai-metric-note'}>{note}</p>
+            {!Icon && <ArrowUpRight className="ai-metric-arrow" size={15} aria-hidden="true"/>}
+        </>;
+        return href.startsWith('#') ? <a key={label} title={note} href={href} onClick={() => onFilter(filter || 'all')}>{content}</a>
+            : <Link key={label} title={note} href={href}>{content}</Link>;
     })}</div>;
 }
 

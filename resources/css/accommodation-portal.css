@@ -1,0 +1,82 @@
+/* Use the same workspace palette, navigation and sizing as Super Dashboard. */
+.accommodation-frame .md-workspace-drawer:not(.translate-x-0) {
+    visibility: hidden;
+}
+
+.accommodation-frame a[href="/assistant"] {
+    background: #edf2e9;
+    box-shadow: none;
+    color: var(--brand);
+}
+
+.accommodation-frame a[href="/assistant"] > span:first-child {
+    background: var(--brand);
+}
+
+.accommodation-frame a[href="/assistant"] > span:last-child > span:last-child {
+    color: #52665b;
+}
+
+.accommodation-frame a[href="/assistant"]:hover { background: #e0ebdd; }
+
+.accommodation-frame .lv-nav > p {
+    color: var(--muted);
+    font-size: 10px;
+    letter-spacing: .1em;
+}
+
+.accommodation-frame .md-workspace-main:has(.accommodation-insights) > .md-workspace-mobile-title,
+.accommodation-frame .md-workspace-main:has(.ac-property-page) > .md-workspace-mobile-title {
+    display: none;
+}
+
+.accommodation-frame :is(a,button,select,input,textarea):focus-visible {
+    outline: 2px solid #3a7961;
+    outline-offset: 3px;
+}
+
+.ac-property-page .ac-property-heading h1 {
+    color: var(--ink);
+    font-size: clamp(28px, 3vw, 40px);
+    font-weight: 700;
+    letter-spacing: -.05em;
+}
+
+.ac-property-page .ac-property-heading p {
+    color: var(--muted);
+    margin-top: 4px;
+}
+
+.ac-property-page .ac-property-primary {
+    background: var(--brand);
+    border-radius: 9px;
+}
+
+.ac-property-page .ac-property-primary:hover {
+    background: #284b3e;
+}
+
+@media (max-width: 639px) {
+    .accommodation-frame.lv-admin { --pad: 16px; height: 100dvh; }
+    .accommodation-frame .md-workspace-main { padding-top: 16px; }
+}
+
+@supports not (position-anchor: --lv-chat) {
+    body:has(.accommodation-frame) button[aria-controls="ep-assistant-panel"] {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        gap: 0;
+        justify-content: center;
+        font-size: 0;
+        right: 12px;
+        bottom: 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .accommodation-frame :is(.lv-nav, .md-workspace-drawer) {
+        transition-duration: 0s;
+    }
+    .accommodation-frame .lv-nav * { transition-duration: 0s; }
+}

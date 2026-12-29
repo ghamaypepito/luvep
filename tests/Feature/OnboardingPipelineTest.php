@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Listeners\MarkMessageLogSent;
 use App\Mail\TemplatedMessage;
 use App\Models\AccommodationAgreement;
+use App\Models\AccommodationHomeEnquiry;
 use App\Models\AccommodationViewingSlot;
 use App\Models\EoiSubmission;
 use App\Models\MessageLog;
@@ -21,6 +22,7 @@ use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as AssertInertia;
 use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mime\Address;
@@ -30,6 +32,36 @@ use Tests\TestCase;
 class OnboardingPipelineTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_registration_pagination_keeps_home_enquiries_and_ordinary_registrations_separate(): void
+    {
+        $this->withoutVite();
+        $registration = $this->submission(['status' => 'new', 'form_type' => 'hot']);
+        for ($i = 1; $i <= 15; $i++) {
+            AccommodationHomeEnquiry::create([
+                'submission_token' => (string) Str::uuid(), 'full_name' => 'Cold Applicant '.$i,
+                'email' => "cold{$i}@example.test", 'phone' => '0211234567', 'suburbs' => ['Albany'],
+                'home_size' => 'Two bedrooms', 'household_size' => 2, 'furnishing' => 'Either is fine',
+                'weekly_budget' => 600, 'move_in_date' => '2027-01-01',
+                'stay_duration' => 'Long-term (12 months or more)', 'requirements' => 'None',
+                'source' => AccommodationHomeEnquiry::SOURCE,
+            ]);
+        }
+        $url = '/portal/accommodation/onboarding?stage=registration';
+        $this->actingAs($this->user())->get($url)->assertInertia(fn (AssertInertia $page) => $page
+            ->where('stageCounts.registration', 16)->where('submissions.total', 16)->has('submissions.data', 15));
+        $this->get($url.'&page=2')->assertInertia(fn (AssertInertia $page) => $page
+            ->has('submissions.data', 1)->where('submissions.data.0.id', $registration->id)
+            ->missing('submissions.data.0.record_type'));
+        $this->get($url.'&form_type=hot')->assertInertia(fn (AssertInertia $page) => $page
+            ->where('stageCounts.registration', 1)->where('submissions.total', 1));
+        $this->get($url.'&lead_type=hot')->assertInertia(fn (AssertInertia $page) => $page
+            ->where('stageCounts.registration', 1)->where('submissions.total', 1)
+            ->where('submissions.data.0.lead_type', 'hot'));
+        $this->get($url.'&lead_type=cold')->assertInertia(fn (AssertInertia $page) => $page
+            ->where('stageCounts.registration', 15)->where('submissions.total', 15)
+            ->where('submissions.data.0.lead_type', 'cold')->where('submissions.data.0.property_label', null));
+    }
 
     public function test_listing_registration_review_and_assignment_keep_the_full_applicant_history(): void
     {
@@ -64,6 +96,42 @@ class OnboardingPipelineTest extends TestCase
         $this->patch($path.'/registration-review', ['decision' => 'approved'])->assertSessionHasNoErrors();
         $this->assertSame('shortlisted', $source->fresh()->status);
         $this->assertNotNull($source->fresh()->registration_reviewed_at);
+    }
+
+    public function test_duplicate_review_requires_approval_and_preserves_applications_and_tenancies(): void
+    {
+        $this->withoutVite();
+        $property = $this->property();
+        $tenant = Tenant::create([
+            'property_id' => $property->id, 'first_name' => 'Jane', 'family_name' => 'Doe',
+            'email' => 'jane@example.test', 'phone' => '+64 21 123 4567',
+            'contract_end' => '2026-12-31', 'contract_start' => '2026-01-01', 'current_status' => 'active',
+        ]);
+        $first = $this->submission(['email' => 'jane@example.test', 'full_legal_name' => 'Jane Doe']);
+        $other = $this->submission(['email' => 'other@example.test', 'full_legal_name' => 'Other Person']);
+        $reviewer = $this->user();
+        $url = '/portal/accommodation/duplicate-review';
+        $pair = ['first' => 'application-'.$first->id, 'second' => 'tenant-'.$tenant->id, 'decision' => 'merged'];
+
+        $this->actingAs(User::factory()->create(['role' => 'education']))->post($url, $pair + ['confirm' => true])->assertForbidden();
+        $this->actingAs($reviewer)->get($url)->assertInertia(fn (AssertInertia $page) => $page
+            ->has('candidates.data', 3)->has('groups', 0));
+        $this->assertDatabaseCount('accommodation_duplicate_reviews', 0);
+        $this->postJson($url, $pair)->assertUnprocessable()->assertJsonValidationErrors('confirm');
+        $this->post($url, $pair + ['confirm' => true])->assertRedirect($url);
+        $this->assertDatabaseHas('accommodation_duplicate_reviews', [
+            'first_record' => $pair['first'], 'second_record' => $pair['second'], 'decision' => 'merged', 'reviewed_by' => $reviewer->id,
+        ]);
+        $this->post($url, [
+            'first' => 'application-'.$other->id, 'second' => 'tenant-'.$tenant->id, 'decision' => 'dismissed',
+        ])->assertRedirect($url);
+        $this->get($url)->assertInertia(fn (AssertInertia $page) => $page
+            ->has('groups', 1)->has('groups.0', 2)->has('candidates.data', 1));
+        $this->assertDatabaseCount('accommodation_eoi_submissions', 2);
+        $this->assertDatabaseCount('accommodation_tenants', 1);
+        $this->assertNull($first->fresh()->converted_to_tenant_id);
+        $this->assertNull($other->fresh()->converted_to_tenant_id);
+        $this->assertSame('2026-12-31', $tenant->fresh()->contract_end->toDateString());
     }
 
     public function test_applicant_viewing_moves_only_after_invitation_and_matching_booked_slot(): void

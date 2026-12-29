@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class PaymentProofReview extends Model
 {
-    protected $fillable = ['document_id', 'invoice_document_id', 'finance_payment_id', 'supporting'];
+    protected $fillable = ['document_id', 'invoice_document_id', 'finance_payment_id', 'ledger_payment_id', 'supporting'];
 
     protected $casts = ['supporting' => 'boolean'];
 
@@ -24,5 +24,10 @@ class PaymentProofReview extends Model
     public function payment(): BelongsTo
     {
         return $this->belongsTo(CaseFinancePayment::class, 'finance_payment_id');
+    }
+
+    public function ledgerPayment(): BelongsTo
+    {
+        return $this->belongsTo(FinancePayment::class, 'ledger_payment_id');
     }
 }

@@ -89,13 +89,15 @@ class EducationPersonalReport
             $fields[$field] = is_string($notes[$field] ?? null) ? $notes[$field] : '';
         }
 
+        [$contacts, $contactAccumulated] = $this->contacts($period, $user);
+
         return [
             'kinds' => self::KINDS, 'entries' => $page, 'daily_counts' => $dailyCounts, 'statuses' => Lead::EDUCATION_STAGES, 'activity_kind' => $kind ?? '',
             'counts' => collect(self::KINDS)->map(fn ($label, $kind) => [
                 'label' => $label, 'events' => (int) ($counts[$kind]['events'] ?? 0),
                 'clients' => (int) ($counts[$kind]['clients'] ?? 0),
             ])->all(),
-            'contacts' => $this->contacts($period, $user),
+            'contacts' => $contacts, 'contact_accumulated' => $contactAccumulated,
             'notes' => $fields, 'notes_week_start' => $monday,
             'dated_notes' => EducationDatedNotes::forPeriod($period, $user),
             'today' => $period->now->toDateString(),
@@ -105,10 +107,11 @@ class EducationPersonalReport
     private function contacts(ReportPeriod $period, User $user): array
     {
         $result = ['Contact Attempted' => [], 'Contacted' => []];
+        $accumulated = $period->isAll() ? null : ['Contact Attempted' => 0, 'Contacted' => 0];
         $logs = ActivityLog::where('action', 'lead.updated')->where('user_id', $user->id)
-            ->when(! $period->isAll(), fn ($q) => $q->where('created_at', '>=', $period->start->utc())
-                ->where('created_at', '<', $period->end->utc()))
+            ->when(! $period->isAll(), fn ($q) => $q->where('created_at', '<', $period->end->utc()))
             ->where('created_at', '<=', $period->now->utc())
+            ->where(fn ($q) => $q->whereNotNull('properties->changes->status')->orWhereNotNull('changes->status'))
             ->orderByDesc('created_at')->orderByDesc('id')
             ->get(['properties', 'changes', 'entity_type', 'entity_id', 'created_at']);
         $events = [];
@@ -128,18 +131,23 @@ class EducationPersonalReport
                 default => null,
             };
             if ($label && $new !== ($change['old'] ?? null)) {
-                $key = $label.'|'.(int) $id;
-                $events[$key] ??= ['id' => (int) $id, 'label' => $label, 'date' => $log->created_at->toIso8601String()];
+                $before = ! $period->isAll() && $log->created_at->lt($period->start);
+                $key = (int) $before.'|'.$label.'|'.(int) $id;
+                $events[$key] ??= ['id' => (int) $id, 'label' => $label, 'date' => $log->created_at->toIso8601String(), 'before' => $before];
             }
         }
         $leads = self::leadsOnly()->whereIn('id', array_column($events, 'id'))
             ->get(['id', 'first_name', 'last_name'])->keyBy('id');
         foreach ($events as $event) {
             if ($lead = $leads->get($event['id'])) {
+                if ($event['before']) {
+                    $accumulated[$event['label']]++;
+                    continue;
+                }
                 $result[$event['label']][] = ['id' => $lead->id, 'name' => trim($lead->first_name.' '.$lead->last_name), 'date' => $event['date']];
             }
         }
 
-        return $result;
+        return [$result, $accumulated];
     }
 }

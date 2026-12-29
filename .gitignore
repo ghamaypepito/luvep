@@ -52,3 +52,7 @@ prod-db-latest.sql.gz
 /storage/fonts/*.afm.json
 
 .env.testing
+
+/public/unified-crm/*.js
+/public/unified-crm/*.mjs
+/public/unified-crm/style.css
