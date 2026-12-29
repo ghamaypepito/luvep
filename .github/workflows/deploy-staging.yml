@@ -1,13 +1,13 @@
-name: Deploy to Staging
+name: Deploy PR 394 invoice menu to staging
 
 on:
   push:
     branches:
-      - staging
+      - ops/staging-generated-invoice-menu
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
 
     steps:
       - name: Checkout code
