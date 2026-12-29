@@ -129,7 +129,14 @@ class ExaltEmailTemplatesTest extends TestCase
         Storage::disk('local')->put('sample-signed.pdf', '%PDF-sample');
         $this->send(6, $agreement->id);
         $this->get($this->button(2, 'Download Signed Agreement'))->assertDownload('sample-client-signed.pdf');
-        Mail::assertQueuedCount(3);
+        Mail::assertQueued(TemplatedMessage::class, 3);
+        Mail::assertQueued(\App\Mail\AccommodationSigningNotice::class, 1);
+        Mail::assertQueued(\App\Mail\AccommodationSigningNotice::class, fn ($notice) =>
+            $notice->hasTo('janille@janilles.me') && $notice->agreementId === $agreement->id);
+        $queued = Mail::queued(TemplatedMessage::class)->values();
+        $this->assertSame(['janille@janilles.me'], array_column($queued[0]->envelope()->cc, 'address'));
+        $this->assertSame([], $queued[1]->envelope()->cc);
+        $this->assertSame([], $queued[2]->envelope()->cc);
     }
 
     public function test_registration_and_welcome_validate_free_fields_and_attachments(): void
