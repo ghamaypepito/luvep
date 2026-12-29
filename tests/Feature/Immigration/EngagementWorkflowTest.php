@@ -70,6 +70,58 @@ class EngagementWorkflowTest extends TestCase
             ->assertOk()->json();
     }
 
+    public function test_sent_invoice_revision_keeps_agreement_and_emails_only_updated_invoice(): void
+    {
+        $base = "/admin/leads/{$this->lead->id}/engagement";
+        $saved = $this->save();
+        $firstReview = $this->postJson("$base/review", ['pack_id' => $saved['pack_id']])->assertOk()->json();
+        $this->postJson("$base/send-reviewed", ['token' => $firstReview['token']])->assertOk();
+        $original = $this->lead->documents()->where('source_variant', 'invoice')->sole();
+        $agreement = $this->lead->documents()->where('source_variant', 'engagement:initial_consultation')->sole();
+        $agreement->update(['client_signed_at' => now(), 'client_signer_name' => 'Fixture Client']);
+        $agreementBefore = $agreement->getAttributes();
+        $before = Storage::disk('local')->get($original->file_path);
+        $ledger = $original->receivable()->sole();
+        $url = "$base/invoices/{$original->id}/revision";
+
+        $source = $this->getJson($url)->assertOk()->assertJsonPath('number', $original->invoice_number)->json();
+        $items = $source['items'];
+        $items[0]['unit_price'] = '345.00';
+        $items[0]['includes_gst'] = true;
+        $preview = $this->postJson($url, compact('items'))->assertOk()->assertJsonPath('total', 345)->json();
+        $pdf = $this->get($preview['documents'][0]['preview_url'])->assertOk()->getContent();
+        $text = (new Parser)->parseContent($pdf)->getText();
+        $this->assertStringContainsString('345.00', $text);
+        $this->assertStringContainsString('45.00', $text);
+        $this->assertStringContainsString('Replaces invoice '.$original->invoice_number, $text);
+
+        $this->postJson("$base/save", ['token' => $preview['token']])->assertOk();
+        $draft = $this->getJson($url)->assertOk()->assertJsonPath('items.0.unit_price', '345.00')->json();
+        $this->postJson($url, compact('items'))->assertUnprocessable();
+        Mail::assertSentCount(1);
+        $this->assertSame($ledger->invoice_no, $ledger->fresh()->invoice_no);
+        $review = $this->postJson("$base/review", ['pack_id' => $draft['pack_id']])->assertOk()
+            ->assertJsonCount(1, 'documents')->assertJsonPath('documents.0.type', 'invoice')->json();
+        $this->assertStringNotContainsString('Open and sign your agreement', $review['html']);
+        $this->postJson("$base/send-reviewed", ['token' => $review['token']])->assertOk()
+            ->assertJsonPath('message', 'Revised invoice emailed to the client.');
+        $this->postJson("$base/send-reviewed", ['token' => $review['token']])->assertUnprocessable();
+
+        Mail::assertSentCount(2);
+        Mail::assertSent(\App\Mail\ReviewedEngagementMail::class, fn ($mail) =>
+            $mail->hasTo($this->lead->email)
+            && count($mail->files) === 1
+            && $mail->files[0]['type'] === 'invoice'
+            && base64_decode($mail->files[0]['bytes']) === $pdf);
+        $issued = LeadDocument::findOrFail($draft['draft_id']);
+        $this->assertSame($agreementBefore, $agreement->fresh()->getAttributes());
+        $this->assertSame($before, Storage::disk('local')->get($original->file_path));
+        $this->assertSame($issued->id, $original->fresh()->notes['invoice_replaced_by']);
+        $this->assertSame($ledger->id, $issued->receivable()->sole()->id);
+        $this->assertSame('345.00', $ledger->fresh()->amount);
+        $this->assertSame($original->invoice_number, $ledger->invoiceReplacements()->sole()->previous_number);
+    }
+
     public function test_explicit_usd_consultation_currency_is_preserved_in_previews_draft_and_signing(): void
     {
         $base = "/admin/leads/{$this->lead->id}";

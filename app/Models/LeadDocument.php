@@ -24,6 +24,12 @@ class LeadDocument extends Model
 
     public const STATUS_STAFF_SHARED = 'StaffShared';
 
+    public function scopeCurrentInvoice($query)
+    {
+        return $query->whereNull('notes->invoice_replaced_by')->where(fn ($q) =>
+            $q->whereNull('notes->invoice_revision_of')->orWhereNotNull('notes->engagement_sent_at'));
+    }
+
     public const SOURCE_UPLOAD = 'upload';
 
     public const SOURCE_GENERATED = 'generated';

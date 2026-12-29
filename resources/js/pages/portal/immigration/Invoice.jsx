@@ -235,6 +235,7 @@ export default function Invoice({
                                                     <div key={iv.id} className="flex items-center gap-2 h-5">
                                                         <FileText size={13} className="text-gray-400 shrink-0" />
                                                         <span className="text-[12px] font-semibold text-gray-800 font-mono">{iv.number || "Invoice"}</span>
+                                                        {iv.superseded && <span className="ml-2 text-xs text-gray-500">Superseded</span>}
                                                         <span className="text-[10px] text-gray-400">{fmtSize(iv.size)}</span>
                                                     </div>
                                                 ))}

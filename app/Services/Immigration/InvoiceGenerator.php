@@ -30,7 +30,7 @@ class InvoiceGenerator
 
     private const VIEW = 'invoices.tax-invoice';
 
-    private const SERVICE_FEE_PREFIX = 'Consulting and Service Fee';
+    public const SERVICE_FEE_PREFIX = 'Consulting and Service Fee';
 
     /** Invoice numbers start here when no invoice exists yet. */
     private const FIRST_NUMBER = 116;
