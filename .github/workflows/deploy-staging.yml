@@ -1,13 +1,13 @@
-name: Deploy to Staging
+name: Deploy Engagement menu to Staging on ARM
 
 on:
   push:
     branches:
-      - staging
+      - ops/staging-engagement-menu-retry
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
 
     steps:
       - name: Checkout code
