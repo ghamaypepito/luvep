@@ -36,7 +36,23 @@ try {
             'validate_cert' => true, 'username' => $config['username'], 'password' => $config['password'],
             'protocol' => 'imap', 'timeout' => 25,
         ]);
-        $client->connect();
+        try {
+            $client->connect();
+        } catch (Throwable $error) {
+            $details = '';
+            for ($cause = $error; $cause; $cause = $cause->getPrevious()) {
+                $details .= ' '.$cause->getMessage();
+            }
+            $reason = match (true) {
+                (bool) preg_match('/authenticationfailed|invalid credentials|invalid login|login failed|authenticate failed/i', $details) => 'authentication rejected',
+                (bool) preg_match('/application.specific password|app password/i', $details) => 'mailbox requires an app password',
+                (bool) preg_match('/certificate|handshake|ssl operation/i', $details) => 'TLS setup rejected',
+                (bool) preg_match('/timed out|timeout/i', $details) => 'connection timed out',
+                default => 'server rejected the connection or login',
+            };
+            throw new RuntimeException("The monitored mailbox could not be opened: {$reason}.");
+        }
+        echo "Monitored mailbox authenticated.\n";
         $messages = $client->getFolder($config['folder'] ?? 'INBOX')->query()->subject($subject)
             ->setFetchBody(false)->setFetchFlags(false)->leaveUnread()->limit(5)->get();
         $replies = $messages->filter(fn ($email) => (string) $email->getSubject() === "Re: {$subject}");
