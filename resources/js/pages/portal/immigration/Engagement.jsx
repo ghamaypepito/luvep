@@ -14,7 +14,7 @@ import EngagementEmailReview from "@/components/immigration/EngagementEmailRevie
 import useEngagementWorkflow from "@/components/immigration/useEngagementWorkflow";
 import EngagementInvoiceRevision from "@/components/immigration/EngagementInvoiceRevision";
 import PdfDocumentPreview from "@/components/immigration/PdfDocumentPreview";
-import RowMenu from "@/components/immigration/RowMenu";
+import RowMenu from "../../../components/immigration/RowMenu";
 
 // Initials fallback for the profile avatar when there's no face image.
 const rowInitials = (name = "") =>
