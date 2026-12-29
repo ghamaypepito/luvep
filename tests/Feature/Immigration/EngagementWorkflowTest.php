@@ -122,6 +122,34 @@ class EngagementWorkflowTest extends TestCase
         $this->assertSame($original->invoice_number, $ledger->invoiceReplacements()->sole()->previous_number);
     }
 
+    public function test_removing_one_issued_invoice_voids_only_its_own_finance_entry(): void
+    {
+        $base = "/admin/leads/{$this->lead->id}/engagement";
+        foreach (range(1, 2) as $index) {
+            $saved = $this->save();
+            $review = $this->postJson("$base/review", ['pack_id' => $saved['pack_id']])->assertOk()->json();
+            $this->postJson("$base/send-reviewed", ['token' => $review['token']])->assertOk();
+        }
+        [$invoice, $other] = $this->lead->documents()->where('source_variant', 'invoice')->orderBy('id')->get()->all();
+        $target = "/admin/leads/{$this->lead->id}/invoice/documents/{$invoice->id}";
+        $other->receivable()->update(['status' => 'paid']);
+        $this->deleteJson("/admin/leads/{$this->lead->id}/invoice/documents/{$other->id}", ['invoice_number' => $other->invoice_number])
+            ->assertUnprocessable()->assertJsonValidationErrors('invoice');
+        $this->deleteJson($target, ['invoice_number' => 'INV-999999'])->assertUnprocessable();
+        $this->deleteJson($target, ['invoice_number' => $invoice->invoice_number])->assertOk();
+
+        $this->assertSame('void', $invoice->receivable()->sole()->status);
+        $this->assertSame('paid', $other->receivable()->sole()->status);
+        $this->assertSame($this->staff->id, $invoice->fresh()->notes['invoice_voided_from_immigration_by']);
+        $this->assertNull($other->fresh()->notes['invoice_voided_from_immigration_at'] ?? null);
+        Storage::disk('local')->assertExists($invoice->file_path);
+        $this->assertFalse(\App\Services\PaymentProofService::invoiceQuery($this->lead)->whereKey($invoice->id)->exists());
+        $this->get('/portal/finance/receivables?q='.$invoice->invoice_number)->assertInertia(fn (Assert $page) => $page->has('rows', 0));
+        $this->get('/portal/finance/receivables?status=void&q='.$invoice->invoice_number)->assertInertia(fn (Assert $page) => $page
+            ->has('rows', 1)->where('rows.0.payment_status', 'void')->where('rows.0.invoice_no', $invoice->invoice_number));
+        $this->assertSame(2, $this->lead->documents()->where('source_variant', 'engagement:initial_consultation')->count());
+    }
+
     public function test_explicit_usd_consultation_currency_is_preserved_in_previews_draft_and_signing(): void
     {
         $base = "/admin/leads/{$this->lead->id}";

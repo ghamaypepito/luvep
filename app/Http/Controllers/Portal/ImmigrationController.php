@@ -916,7 +916,8 @@ class ImmigrationController extends Controller
                     $invoiceQuery = LeadDocument::where('lead_id', $first->lead_id)->where('source_variant', 'invoice');
                     $packId === 'legacy' ? $invoiceQuery->whereNull('notes->engagement_pack_id') : $invoiceQuery->where('notes->engagement_pack_id', $packId);
                     $invoiceHistory = $invoiceQuery->latest('id')->get();
-                    $packInvoice = $invoiceHistory->first(fn ($invoice) => empty($invoice->notes['invoice_replaced_by']));
+                    $packInvoice = $invoiceHistory->first(fn ($invoice) =>
+                        empty($invoice->notes['invoice_replaced_by']) && empty($invoice->notes['invoice_voided_from_immigration_at']));
 
                     // The scoped client link for this engagement pack. Ensure the
                     // token exists so staff can copy/open the link even before the
@@ -967,6 +968,7 @@ class ImmigrationController extends Controller
                             'id' => $invoice->id,
                             'number' => $invoice->invoice_number,
                             'superseded' => ! empty($invoice->notes['invoice_replaced_by']),
+                            'voided' => ! empty($invoice->notes['invoice_voided_from_immigration_at']),
                             'url' => route('admin.documents.download', $invoice->id).'?inline=1',
                         ])->values(),
                         // The (ex-GST) professional fee the pack was generated at.
@@ -1186,6 +1188,7 @@ class ImmigrationController extends Controller
                 'uploader:id,name',
             ])
                 ->where('source_variant', 'invoice')
+                ->whereNull('notes->invoice_voided_from_immigration_at')
                 ->where(fn ($query) => $query->whereNull('notes->invoice_revision_of')->orWhereNotNull('notes->engagement_sent_at'))
                 ->orderByDesc('created_at')->orderByDesc('id')
                 ->limit(300)
@@ -1223,6 +1226,7 @@ class ImmigrationController extends Controller
                             'id' => $d->id,
                             'number' => $d->invoice_number,
                             'superseded' => ! empty($d->notes['invoice_replaced_by']),
+                            'issued' => ! app(\App\Services\Finance\PortalInvoiceReceivables::class)->isDraft($d),
                             'currency' => $d->notes['engagement_currency'] ?? 'NZD',
                             'total' => $d->invoice_total !== null ? (float) $d->invoice_total : null,
                             'size' => $d->size,
@@ -1239,6 +1243,7 @@ class ImmigrationController extends Controller
             // suggestions so staff don't have to hunt the case in the picker.
             // Signing an engagement is the trigger to bill; this closes the gap.
             $invoicedLeadIds = LeadDocument::where('source_variant', 'invoice')
+                ->currentInvoice()
                 ->distinct()
                 ->pluck('lead_id');
 
@@ -1304,6 +1309,7 @@ class ImmigrationController extends Controller
                 'suggestions' => $suggestions,
                 'proofs' => $proofs,
                 'canManageRefunds' => app(\App\Services\CaseRefundService::class)->canManage($staff),
+                'canVoidCaseInvoices' => app(\App\Services\PaymentProofService::class)->canReview($staff),
                 'paymentSummary' => Inertia::optional(fn () => $proofService->casePaymentSummary()),
                 'drafts' => $drafts,
                 'nextNumber' => app(\App\Services\Immigration\InvoiceGenerator::class)->nextInvoiceNumber(includeDrafts: true),
