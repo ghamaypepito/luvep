@@ -1437,6 +1437,8 @@ Route::middleware(['auth'])->group(function () {
             ->whereUuid('key')->name('admin.leads.invoice.draft.send');
         Route::delete('/admin/leads/{id}/invoice/documents', [LeadDocumentController::class, 'destroyInvoices'])
             ->name('admin.leads.invoice.destroy');
+        Route::delete('/admin/leads/{id}/invoice/documents/{invoice}', [LeadDocumentController::class, 'removeInvoice'])
+            ->whereNumber('invoice')->name('admin.leads.invoice.remove');
         // Live HTML preview of the same Blade template — feeds the iframe
         // on the Proposal & Agreements "New" modal. Cheap: renders the
         // view without going through dompdf.

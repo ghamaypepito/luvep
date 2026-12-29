@@ -348,7 +348,7 @@ class EngagementPackWorkflow
     {
         $query = $lead->documents()->where(function ($q) {
             $q->where('source_variant', 'like', 'engagement:%')->orWhere('source_variant', 'invoice');
-        })->whereNull('notes->invoice_replaced_by');
+        })->whereNull('notes->invoice_replaced_by')->whereNull('notes->invoice_voided_from_immigration_at');
         $packId === 'legacy' ? $query->whereNull('notes->engagement_pack_id') : $query->where('notes->engagement_pack_id', $packId);
         $docs = $query->orderBy('id')->get();
         if ($docs->isEmpty()) {
