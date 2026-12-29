@@ -68,7 +68,7 @@ export default function DashboardLayout({
     const user = props.auth?.user;
     const [folded, setFolded] = useState(false);
     const path = url.split(/[?#]/)[0].replace(/\/$/, "");
-    const adminWorkspace = ["/admin/super-dashboard", "/admin/dashboard", "/admin/media-drive", "/admin/leads", "/admin/document-queue"].includes(path);
+    const adminWorkspace = path.startsWith("/admin/system-tickets/") || ["/admin/system-tickets", "/admin/super-dashboard", "/admin/dashboard", "/admin/media-drive", "/admin/leads", "/admin/document-queue"].includes(path);
     const isMediaDrive = path.endsWith('/media-drive') && user?.role !== 'lead';
 
     const accommodation = !isMediaDrive && path.startsWith("/portal/accommodation/");
@@ -116,7 +116,7 @@ export default function DashboardLayout({
         ...nav.slice(0, drivePosition),
         ...(driveRoles.includes(user?.role)?[{name:user.role==='lead'?'Shared folders':'Media Drive',href:driveHref,icon:<FolderOpen size={20}/>}]:[]),
         ...nav.slice(drivePosition),
-        ...(portalPath !== 'accommodation' && grantedModules.includes('accommodation_finance')
+        ...((!isPrivileged || portalPath) && portalPath !== 'accommodation' && grantedModules.includes('accommodation_finance')
             ? [{ name: "Accommodation Finance", href: "/portal/accommodation/rent-utilities", icon: <Wallet size={20} /> }] : []),
         ...(hr?.enabled && (hr?.employee || Object.values(hr?.permissions || {}).some(Boolean)) ? [{name: "HR Portal", href: "/portal/hr/dashboard", icon: <LayoutGrid size={20} />}]: []),
         ...(moduleExtras.length > 0 ? [{ section: true, name: "Tools" }, ...moduleExtras] : []),

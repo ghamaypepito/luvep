@@ -68,13 +68,6 @@ const ADMIN_NAV = [
     { name: "System Tickets", href: "/admin/system-tickets", icon: <LifeBuoy size={20} /> },
     { name: "Portal Invitations", href: "/admin/portal-invitations", icon: <KeyRound size={20} />, module: "portal_invitation" },
     {
-        name: "Immigration",
-        icon: <Globe size={20} />,
-        children: [
-            { name: "Dashboard", href: "/portal/immigration/dashboard", icon: <LayoutDashboard size={16} /> },
-        ],
-    },
-    {
         // Cross-portal view — admin can open any role's dashboard.
         name: "Portals",
         icon: <LayoutDashboard size={20} />,

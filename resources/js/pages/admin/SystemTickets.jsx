@@ -1,22 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { Head, router } from "@inertiajs/react";
 import TicketTypeTabs from "@/components/creative/TicketTypeTabs";
-import { Search, X } from "lucide-react";
+import { Archive, ArrowRight, BarChart3, BookOpen, Inbox, Search, UserRound, X } from "lucide-react";
 import TicketConversation from "@/components/TicketConversation";
 import TicketAttachments from "@/components/TicketAttachments";
 import TicketRequestEditor from "@/components/TicketRequestEditor";
 import TicketRowActions from "@/components/TicketRowActions";
 import Pagination from "@/components/ui/Pagination";
 
-const STATUS_META = {
-    open:        { label: "Open",        cls: "bg-blue-50 text-blue-700 border-blue-100" },
-    in_review:   { label: "In review",   cls: "bg-indigo-50 text-indigo-700 border-indigo-100" },
-    planned:     { label: "Planned",     cls: "bg-purple-50 text-purple-700 border-purple-100" },
-    in_progress: { label: "In progress", cls: "bg-amber-50 text-amber-700 border-amber-100" },
-    done:        { label: "Done",        cls: "bg-emerald-50 text-emerald-700 border-emerald-100" },
-    declined:    { label: "Declined",    cls: "bg-gray-100 text-gray-500 border-gray-200" },
+const STATUS_LABEL = {
+    open: "Open", in_review: "In review", planned: "Planned",
+    in_progress: "In progress", done: "Done", declined: "Declined",
 };
-const PRIORITY_CLS = { low: "text-gray-400", normal: "text-gray-600", high: "text-amber-600", urgent: "text-rose-600" };
 const CAT_LABEL = { change: "Change", feature: "Feature", bug: "Bug", other: "Other" };
 const fmt = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 const titleCase = (s) => (s || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -48,42 +43,52 @@ export default function SystemTickets({ tickets = { data: [], links: [] }, filte
     const openTicket = (ticket, nextIntent = null) => { setIntent(nextIntent); setActive(ticket); };
 
     return (
-        <div className="ticket-workspace ticket-board space-y-6 max-w-6xl mx-auto">
+        <div className="ticket-workspace ticket-board">
             <Head title="System Tickets" />
 
-            <header className="tw-heading flex items-end justify-between gap-4 flex-wrap">
+            <header className="tw-heading">
                 <div>
-                    <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-                        System Tickets
-                        {(counts.open ?? 0) > 0 && <span className="text-xs font-bold bg-blue-600 text-white rounded-full px-2 py-0.5">{counts.open} open</span>}
-                    </h1>
-                    <p className="text-sm text-gray-500 mt-1">One place to track support, changes and feature requests.</p>
+                    <h1>System Tickets</h1>
+                    <p>Support requests, changes and features across departments.</p>
                 </div>
+                <TicketTypeTabs />
             </header>
 
-            <TicketTypeTabs />
-            <nav className="tw-nav" aria-label="Ticket views">
-                <button onClick={() => setFilter({ tab: "active", status: "open" })} aria-current={(filters.tab ?? "active") === "active" ? "page" : undefined}>Tickets</button>
-                <button onClick={() => setFilter({ tab: "archived", status: "all" })} aria-current={filters.tab === "archived" ? "page" : undefined}>Archive</button>
-                <a href="/admin/system-tickets/analytics" className="text-blue-700">Analytics</a>
-                <a href="/admin/system-tickets/documentation" className="text-blue-700">Documentation</a>
-            </nav>
-            <div className="flex flex-wrap items-center gap-3">
-                <div className="flex gap-1.5 flex-wrap" role="group" aria-label="Ticket status">
-                    {!archived && statusTabs.map((s) => (
-                        <button key={s} aria-pressed={(filters.status || "open") === s} onClick={() => setFilter({ status: s })}
-                            className={`px-3 py-1.5 rounded-lg text-sm font-medium ${(filters.status || "open") === s ? "bg-gray-900 text-white" : "text-gray-600 hover:bg-gray-100"}`}>
-                            {s === "all" ? "All" : STATUS_META[s]?.label ?? titleCase(s)}
+            <section className="tw-card tw-controls">
+                <div className="tw-tools">
+                    <nav className="tw-nav" aria-label="Ticket views">
+                        <button onClick={() => setFilter({ tab: "active", status: "open" })} aria-current={!archived ? "page" : undefined}>
+                            <Inbox size={16} aria-hidden="true" />Tickets
+                        </button>
+                        <button onClick={() => setFilter({ tab: "archived", status: "all" })} aria-current={archived ? "page" : undefined}>
+                            <Archive size={16} aria-hidden="true" />Archive
+                        </button>
+                        <a href="/admin/system-tickets/analytics"><BarChart3 size={16} aria-hidden="true" />Analytics</a>
+                        <a href="/admin/system-tickets/documentation"><BookOpen size={16} aria-hidden="true" />Documentation</a>
+                    </nav>
+                    <form onSubmit={(e) => { e.preventDefault(); setFilter({ search }); }} className="tw-search" role="search">
+                        <Search size={16} aria-hidden="true" />
+                        <input value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search tickets" placeholder="Search tickets..." maxLength={500} />
+                        <button type="submit" aria-label="Submit ticket search"><ArrowRight size={16} /></button>
+                    </form>
+                </div>
+                {!archived && <div className="tw-statuses" role="group" aria-label="Ticket status">
+                    {statusTabs.map((s) => (
+                        <button key={s} aria-pressed={(filters.status || "open") === s} onClick={() => setFilter({ status: s })}>
+                            <i aria-hidden="true" data-stage={s} />
+                            {s === "all" ? "All" : STATUS_LABEL[s] ?? titleCase(s)}
                         </button>
                     ))}
-                </div>
-                <form onSubmit={(e) => { e.preventDefault(); setFilter({ search }); }} className="relative flex-1 min-w-[200px] max-w-xs ml-auto">
-                    <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search tickets" placeholder="Search tickets…" maxLength={500} className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 text-sm outline-none focus:ring-2 focus:ring-gray-300" />
-                </form>
-            </div>
+                </div>}
+            </section>
 
-            <p className="text-xs text-gray-500">{archived ? "Archived tickets appear only here and are read-only. Files and conversation history are kept." : filters.status === "done" ? "Done tickets appear only in this tab until archived. They are automatically archived two months after completion." : "Each status tab shows matching tickets. All excludes Done and archived tickets."}</p>
+            <div className="tw-list-heading">
+                <h2>{archived ? "Archive" : "Ticket queue"}
+                    {tickets.total != null && <span>{tickets.total.toLocaleString()}</span>}
+                </h2>
+                <p>{archived ? "Read-only, with files and conversations preserved." : filters.status === "done" ? "Completed tickets move to Archive after two months." : "All excludes done and archived tickets."}</p>
+                {(counts.open ?? 0) > 0 && <span className="tw-open-count">{counts.open} open</span>}
+            </div>
 
             <div className="tw-card tw-queue overflow-hidden">
                 <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Ticket queue">
@@ -92,7 +97,7 @@ export default function SystemTickets({ tickets = { data: [], links: [] }, filte
                             <tr className="bg-gray-50/50 border-y border-gray-100 text-xs font-semibold text-gray-500 uppercase tracking-wider">
                                 <th className="px-6 py-3">Request</th>
                                 <th className="px-6 py-3">Department</th>
-                                <th className="px-6 py-3">Type</th>
+                                <th className="px-6 py-3">Type &amp; priority</th>
                                 <th className="px-6 py-3">Status</th>
                                 <th className="px-6 py-3">Submitted</th>
                                 {can_manage && <th className="px-3 py-3"><span className="sr-only">Actions</span></th>}
@@ -103,21 +108,24 @@ export default function SystemTickets({ tickets = { data: [], links: [] }, filte
                                 <tr><td colSpan={can_manage ? 6 : 5} className="px-6 py-16 text-center text-sm text-gray-400">No tickets in this view match your filters.</td></tr>
                             ) : rows.map((t) => (
                                 <tr key={t.id} onClick={() => openTicket(t)} className="hover:bg-gray-50/40 cursor-pointer">
-                                    <td className="px-6 py-3">
-                                        <button onClick={() => openTicket(t)} className="font-semibold text-gray-900 text-sm text-left hover:underline">{t.title}</button>
-                                        <p className="text-xs text-gray-500">Owner: {t.assignee || "Unassigned"}</p>
-                                        <div className="text-xs text-gray-400">{t.ticket_ref}{t.submitter ? ` · ${t.submitter}` : ""}</div>
+                                    <td className="tw-request">
+                                        <button onClick={(event) => { event.stopPropagation(); openTicket(t); }}>{t.title}</button>
+                                        <div className="tw-meta">
+                                            <span>{t.ticket_ref}</span>
+                                            {t.submitter && <span>{t.submitter}</span>}
+                                            <span><UserRound size={12} aria-hidden="true" />Owner: {t.assignee || "Unassigned"}</span>
+                                        </div>
                                     </td>
-                                    <td className="px-6 py-3 text-sm text-gray-600 capitalize">{t.department || "—"}</td>
-                                    <td className="px-6 py-3 text-sm">
-                                        <span className="text-gray-600">{CAT_LABEL[t.category] ?? t.category}</span>
-                                        <span className={`ml-2 text-[11px] font-semibold ${PRIORITY_CLS[t.priority] ?? ""}`}>{titleCase(t.priority)}</span>
+                                    <td className="tw-department">{titleCase(t.department) || "—"}</td>
+                                    <td className="tw-type">
+                                        <span>{CAT_LABEL[t.category] ?? t.category}</span>
+                                        <span data-priority={t.priority}>{titleCase(t.priority)}</span>
                                     </td>
-                                    <td className="px-6 py-3">
-                                        <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${STATUS_META[t.status]?.cls ?? "bg-gray-100 text-gray-500"}`}>{STATUS_META[t.status]?.label ?? titleCase(t.status)}</span>
+                                    <td className="tw-state">
+                                        <span data-stage={t.status}>{STATUS_LABEL[t.status] ?? titleCase(t.status)}</span>
                                     </td>
-                                    <td className="px-6 py-3 text-sm text-gray-500">{fmt(t.created_at)}</td>
-                                    {can_manage && <td className="px-3 py-3" onClick={(event) => event.stopPropagation()}>{!t.archived_at && <TicketRowActions key={`${filters.tab}-${filters.status}-${t.id}`} ticket={t} onNeedsReport={(ticket) => openTicket(ticket, "done")} onSaved={() => { setActive(null); setIntent(null); }} />}</td>}
+                                    <td className="tw-submitted">{fmt(t.created_at)}</td>
+                                    {can_manage && <td className="tw-actions" onClick={(event) => event.stopPropagation()}>{!t.archived_at && <TicketRowActions key={`${filters.tab}-${filters.status}-${t.id}`} ticket={t} onNeedsReport={(ticket) => openTicket(ticket, "done")} onSaved={() => { setActive(null); setIntent(null); }} />}</td>}
                                 </tr>
                             ))}
                         </tbody>
@@ -164,8 +172,8 @@ function TicketDrawer({ ticket, statuses, assignees, onClose, intent }) {
         setSaving(true); setErrors({}); setNotice("");
         router.post(url, data, { preserveScroll: true, onError: setErrors, onFinish: () => setSaving(false), onSuccess: () => { setNotice(message); if (close) onClose(); } });
     };
-    return <div className="fixed inset-0 bg-black/40 z-50 flex justify-end" onMouseDown={onClose}>
-        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={ticket.title} className="w-full max-w-2xl bg-white h-full shadow-xl overflow-y-auto" onMouseDown={(e) => e.stopPropagation()} onKeyDown={trapFocus}>
+    return <div className="tw-overlay fixed inset-0 bg-black/40 z-50 flex justify-end" onMouseDown={onClose}>
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={ticket.title} className="tw-detail w-full max-w-2xl bg-white h-full shadow-xl overflow-y-auto" onMouseDown={(e) => e.stopPropagation()} onKeyDown={trapFocus}>
             <header className="flex items-start justify-between gap-3 px-6 py-4 border-b border-gray-100">
                 <div><h2 className="text-lg font-bold text-gray-900">{ticket.title}</h2><p className="text-xs text-gray-500">{ticket.ticket_ref} · {ticket.department} · {ticket.submitter}</p></div>
                 <button autoFocus onClick={onClose} aria-label="Close ticket" className="p-2"><X size={20} /></button>
