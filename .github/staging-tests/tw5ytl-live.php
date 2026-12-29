@@ -26,8 +26,17 @@ $alerts = fn (array $ids) => DB::table('notifications')->where('type', Accommoda
     ->whereIn('data->link', array_map(fn ($id) => "/portal/accommodation/communications/enquiry/{$id}", $ids));
 
 try {
-    if ($mode === 'diagnose') {
+    if (in_array($mode, ['diagnose', 'readiness'], true)) {
         $config = config('services.imap');
+        if ($mode === 'readiness') {
+            $replyTo = strcasecmp(AccommodationMailIdentity::replyAddress()->address, $address) === 0;
+            $inbox = strcasecmp((string) $config['username'], $address) === 0;
+            echo 'Reply-To uses Support: '.($replyTo ? 'yes' : 'no').PHP_EOL;
+            echo 'IMAP username uses Support: '.($inbox ? 'yes' : 'no').PHP_EOL;
+            if (! $replyTo || ! $inbox || empty($config['password'])) {
+                throw new RuntimeException('Production is not yet configured to receive Accommodation replies through Support.');
+            }
+        }
         echo 'Monitored mailbox matches the configured Reply-To: '.(
             strcasecmp((string) $config['username'], AccommodationMailIdentity::replyAddress()->address) === 0 ? 'yes' : 'no'
         ).PHP_EOL;
@@ -53,6 +62,7 @@ try {
             throw new RuntimeException("The monitored mailbox could not be opened: {$reason}.");
         }
         echo "Monitored mailbox authenticated.\n";
+        if ($mode === 'readiness') exit;
         $messages = $client->getFolder($config['folder'] ?? 'INBOX')->query()->subject($subject)
             ->setFetchBody(false)->setFetchFlags(false)->leaveUnread()->limit(5)->get();
         $replies = $messages->filter(fn ($email) => (string) $email->getSubject() === "Re: {$subject}");
