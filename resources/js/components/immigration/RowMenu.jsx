@@ -5,7 +5,7 @@ import { MoreHorizontal } from "lucide-react";
 
 /**
  * Three-dot row action menu. Items are `{ key, label, icon, onClick?,
- * href? }`. Renders the popover in a React portal at body level so it
+ * href?, native?, newTab? }`. Renders the popover in a React portal at body level so it
  * escapes any ancestor `overflow-hidden` on the table.
  */
 export default function RowMenu({ items = [], label = "More actions" }) {
@@ -116,7 +116,8 @@ export default function RowMenu({ items = [], label = "More actions" }) {
                             <React.Fragment key={it.key}>
                                 {showDivider && <div className="my-1 border-t border-gray-100" />}
                                 {it.href && it.native ? (
-                                    <a href={it.href} onClick={() => setOpen(false)} className="block">{inner}</a>
+                                    <a href={it.href} target={it.newTab ? "_blank" : undefined} rel={it.newTab ? "noopener noreferrer" : undefined}
+                                        onClick={() => setOpen(false)} className="block">{inner}</a>
                                 ) : it.href ? (
                                     <Link href={it.href} onClick={() => setOpen(false)} className="block">
                                         {inner}

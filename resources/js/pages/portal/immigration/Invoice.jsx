@@ -1,6 +1,6 @@
 import CaseRefundModal from '@/components/payments/CaseRefundModal';
 import ProofReviewModal from '@/components/payments/ProofReviewModal';
-import RowMenu from '@/components/immigration/RowMenu';
+import RowMenu from '../../../components/immigration/RowMenu';
 import { confirmDialog } from '@/components/ui/ConfirmDialog';
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import axios from "axios";
@@ -12,10 +12,6 @@ import {
     FileSignature, ArrowRight, CheckCircle2,
 } from "lucide-react";
 
-// Shared shape for the icon-only row actions — no text labels, the
-// intent lives in the tooltip.
-const iconBtnCls =
-    "w-7 h-7 rounded-lg border border-gray-200 flex items-center justify-center text-gray-500 hover:border-gray-900 hover:text-gray-900 transition-colors";
 import { AvatarPhoto } from "@/components/ui/Avatar";
 
 const rowInitials = (name = "") =>
@@ -233,9 +229,9 @@ export default function Invoice({
                                             {! c.email && ! c.phone && <span className="text-[11px] text-gray-300">—</span>}
                                         </td>
                                         <td className="px-3 py-3">
-                                            <div className="flex flex-col gap-2">
+                                            <div className="flex flex-col gap-1">
                                                 {c.invoices.map((iv) => (
-                                                    <div key={iv.id} className="flex items-center gap-2 h-5">
+                                                    <div key={iv.id} className="flex items-center gap-2 h-7">
                                                         <FileText size={13} className="text-gray-400 shrink-0" />
                                                         <span className="text-[12px] font-semibold text-gray-800 font-mono">{iv.number || "Invoice"}</span>
                                                         {iv.superseded && <span className="ml-2 text-xs text-gray-500">Superseded</span>}
@@ -268,23 +264,10 @@ export default function Invoice({
                                         </td>
                                         {/* Keep each action aligned with its invoice. */}
                                         <td className="px-3 py-3 pr-4 whitespace-nowrap">
-                                            <div className="flex flex-col gap-2 items-end">
+                                            <div className="flex flex-col gap-1 items-end">
                                                 {c.invoices.map((iv) => (
-                                                    <div key={iv.id} className="flex items-center justify-end gap-1 h-5">
-                                                        <a href={iv.view_url} target="_blank" rel="noopener noreferrer"
-                                                           title={`View ${iv.number || "invoice"}`}
-                                                           className="w-6 h-6 rounded-md flex items-center justify-center text-gray-400 hover:bg-gray-100 hover:text-gray-900 transition-colors">
-                                                            <Eye size={13} />
-                                                        </a>
-                                                        <a href={iv.download_url}
-                                                           title={`Download ${iv.number || "invoice"}`}
-                                                           className="w-6 h-6 rounded-md flex items-center justify-center text-gray-400 hover:bg-gray-100 hover:text-gray-900 transition-colors">
-                                                            <Download size={13} />
-                                                        </a>
-                                                        {!financeWorkspace && !iv.superseded && iv.number && (!iv.issued || canVoidCaseInvoices) && (
-                                                            <RemoveInvoiceButton caseId={c.case_id} invoice={iv} />
-                                                        )}
-                                                    </div>
+                                                    <GeneratedInvoiceActions key={iv.id} caseId={c.case_id} caseName={c.case_name} invoice={iv}
+                                                        canRemove={!financeWorkspace && !iv.superseded && Boolean(iv.number) && (!iv.issued || canVoidCaseInvoices)} />
                                                 ))}
                                             </div>
                                         </td>
@@ -528,13 +511,13 @@ function DeleteInvoiceDraftButton({ draft }) {
     );
 }
 
-function RemoveInvoiceButton({ caseId, invoice }) {
+function GeneratedInvoiceActions({ caseId, caseName, invoice, canRemove }) {
     const [busy, setBusy] = useState(false);
     const remove = () => {
         const message = invoice.issued
             ? "Remove " + invoice.number + " from the active list and void its linked Finance receivable? The invoice PDF stays in the case history."
             : "Permanently delete draft " + invoice.number + "?";
-        if (! confirm(message)) return;
+        if (busy || !window.confirm(message)) return;
         setBusy(true);
         router.delete("/admin/leads/" + caseId + "/invoice/documents/" + invoice.id, {
             data: { invoice_number: invoice.number },
@@ -543,16 +526,15 @@ function RemoveInvoiceButton({ caseId, invoice }) {
             onFinish: () => setBusy(false),
         });
     };
-    return (
-        <button
-            type="button" onClick={remove} disabled={busy}
-            title={(invoice.issued ? "Remove " : "Delete draft ") + invoice.number}
-            aria-label={(invoice.issued ? "Remove " : "Delete draft ") + invoice.number}
-            className="w-7 h-7 rounded-lg border border-gray-200 flex items-center justify-center text-rose-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 transition-colors disabled:opacity-40"
-        >
-            {busy ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
-        </button>
-    );
+    const items = [
+        { key: "view", label: "View invoice", icon: Eye, href: invoice.view_url, native: true, newTab: true },
+        { key: "download", label: "Download invoice", icon: Download, href: invoice.download_url, native: true },
+    ];
+    if (canRemove) {
+        items.push({ key: "remove", label: "Remove invoice", icon: Trash2, danger: true, disabled: busy, onClick: remove });
+    }
+
+    return <RowMenu label={`Actions for ${invoice.number || `invoice for ${caseName}`}`} items={items} />;
 }
 
 function NewInvoiceModal({ cases, nextNumber, preselectId = null, initialDraft = null, onClose }) {
