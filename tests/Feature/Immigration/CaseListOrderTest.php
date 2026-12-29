@@ -2,9 +2,13 @@
 
 namespace Tests\Feature\Immigration;
 
+use App\Models\CaseDependent;
 use App\Models\Lead;
+use App\Models\LeadDocument;
 use App\Models\User;
+use App\Models\VisaType;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -41,5 +45,56 @@ class CaseListOrderTest extends TestCase
                     'Agreement Sent', 'Agreement Signed', 'Invoice Paid',
                 ])
             );
+    }
+
+    public function test_list_batches_linked_names_and_keeps_document_counts_separate_from_progress(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'immigration_manager']));
+        VisaType::create([
+            'name' => 'Test Visa', 'code' => 'LISTTEST', 'category' => 'work',
+            'checklist_items' => [['key' => 'id'], ['key' => 'id'], ['key' => 'address'], ['key' => 'proof']],
+        ]);
+        $lead = Lead::create([
+            'first_name' => 'Test', 'last_name' => 'Principal', 'is_immigration_case' => true,
+            'inz_visa_type' => 'Test Visa', 'passport_number' => 'TEST-42',
+        ]);
+        foreach ([['Approved', 'id'], ['Submitted', 'id'], ['UnderReview', 'address'], ['Rejected', 'proof'], ['Approved', null]] as [$status, $key]) {
+            LeadDocument::create([
+                'lead_id' => $lead->id, 'original_name' => 'Test.pdf', 'file_path' => 'test/file.pdf',
+                'size' => 10, 'mime' => 'application/pdf', 'status' => $status, 'checklist_key' => $key,
+            ]);
+        }
+        $load = function () {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $cases = $this->get('/portal/immigration/cases')->assertOk()->viewData('page')['props']['cases'];
+            DB::disableQueryLog();
+            $queries = collect(DB::getQueryLog())->filter(fn ($q) => str_contains($q['query'], 'leads'));
+
+            return [collect($cases)->keyBy('id'), $queries->count()];
+        };
+        foreach (range(1, 6) as $i) {
+            $child = Lead::create(['first_name' => 'Linked', 'last_name' => 'Child'.$i, 'is_immigration_case' => true]);
+            CaseDependent::create([
+                'lead_id' => $lead->id, 'linked_lead_id' => $child->id, 'relationship' => 'child',
+                'first_name' => '', 'family_name' => '',
+            ]);
+            if ($i === 1) {
+                [, $baseline] = $load();
+            }
+        }
+        [$cases, $queries] = $load();
+        $this->assertLessThanOrEqual($baseline, $queries);
+        $row = $cases[$lead->id];
+        $this->assertSame('TEST-42', $row['passport_number']);
+        $this->assertCount(6, $row['dependents']);
+        $this->assertContains('Linked Child6', array_column($row['dependents'], 'full_name'));
+        $this->assertSame($lead->id, $cases[$child->id]['tied_to']['id']);
+        $this->assertSame(5, $row['docs_total']);
+        $this->assertSame(2, $row['docs_approved']);
+        $this->assertSame(2, $row['docs_pending']);
+        $this->assertSame(1, $row['docs_rejected']);
+        $this->assertSame(3, $row['checklist_total']);
+        $this->assertSame(2, $row['checklist_submitted']);
     }
 }

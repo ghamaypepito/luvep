@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect, useMemo } from "react";
-import { createPortal } from "react-dom";
-import { Head, Link, router, useForm } from "@inertiajs/react";
+import { createPortal, flushSync } from "react-dom";
+import { Head, Link, router, useForm, useRemember } from "@inertiajs/react";
 import { toast } from "sonner";
 import {
     Globe, ChevronRight, ChevronDown, AlertTriangle, Search,
@@ -188,6 +188,41 @@ function sortCaseRows(cases, stages, sort, tab) {
     }).map(({ row }) => row);
 }
 
+// Search, counts and sorting always cover the full result. Only mount the
+// expensive inline controls as the user approaches the next rows.
+const ROW_BATCH = 40;
+function useCaseRows(sorted) {
+    const [limit, setLimit] = useRemember(ROW_BATCH, 'ImmigrationCases:rows');
+    const more = useRef(null);
+    const hasMore = limit < sorted.length;
+
+    useEffect(() => {
+        if (!hasMore || !window.IntersectionObserver) return;
+        const observer = new window.IntersectionObserver(([entry]) => {
+            if (entry.isIntersecting) setLimit(limit + ROW_BATCH);
+        }, { rootMargin: '800px 0px' });
+        observer.observe(more.current);
+        return () => observer.disconnect();
+    }, [hasMore, limit, setLimit]);
+
+    // Native print and find need the entire filtered table in the document.
+    useEffect(() => {
+        if (!hasMore) return;
+        const reveal = () => flushSync(() => setLimit(sorted.length));
+        const find = (event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'f') reveal();
+        };
+        window.addEventListener('beforeprint', reveal);
+        window.addEventListener('keydown', find);
+        return () => {
+            window.removeEventListener('beforeprint', reveal);
+            window.removeEventListener('keydown', find);
+        };
+    }, [hasMore, sorted.length, setLimit]);
+
+    return { rows: sorted.slice(0, limit), more, hasMore, showAll: () => setLimit(sorted.length) };
+}
+
 export default function ImmigrationCases({ cases = [], distribution = [], priorities = {}, stages = [], visaTypes = [], agents = [], me_id = null, staff = [], total: totalCount = null, loaded = null, readOnly = false, canManageCaseArchive = false, archivedCaseCount = null, canCorrectCaseNames = false }) {
     // True queue size vs. how many the server actually loaded. When these
     // differ, the safety ceiling truncated the list — warn loudly rather than
@@ -256,6 +291,8 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
     }, [search, cases]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const sorted = useMemo(() => sortCaseRows(filtered, stages, sort, tab), [filtered, stages, sort, tab]);
+
+    const { rows, more, hasMore, showAll } = useCaseRows(sorted);
 
     const toggleSort = (key) => setSort((current) => ({
         key,
@@ -431,7 +468,7 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
                                         </div>
                                     </td>
                                 </tr>
-                            ) : sorted.map((c) => (
+                            ) : rows.map((c) => (
                                 <CaseRow
                                     key={c.id}
                                     c={c}
@@ -441,18 +478,23 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
                                     readOnly={readOnly}
                                     canManageCaseArchive={canManageCaseArchive}
                                     isExpanded={expandedId === c.id}
-                                    onExpand={() => setExpandedId(expandedId === c.id ? null : c.id)}
+                                    setExpandedId={setExpandedId}
                                     stageMenuOpen={openStageMenuId === c.id}
-                                    onStageMenuToggle={() => setOpenStageMenuId(openStageMenuId === c.id ? null : c.id)}
-                                    onStageMenuClose={() => setOpenStageMenuId(null)}
-                                    onEdit={() => setEditingCase(c)}
-                                    onViewFiles={() => setFilesCase(c)}
-                                    onHandoff={() => setHandoffCase(c)}
+                                    setOpenStageMenuId={setOpenStageMenuId}
+                                    onEdit={setEditingCase}
+                                    onViewFiles={setFilesCase}
+                                    onHandoff={setHandoffCase}
                                 />
                             ))}
                         </tbody>
                     </table>
                 </div>
+                {hasMore && (
+                    <button ref={more} type="button" onClick={showAll}
+                        className="w-full border-t border-gray-100 py-3 text-xs font-semibold text-teal-800 hover:bg-teal-50">
+                        Show all {sorted.length} matching cases
+                    </button>
+                )}
             </div>
 
             {(creating || editingCase) && (
@@ -1033,7 +1075,7 @@ function DistributionGraph({ distribution = [], total = 0, activeStage = null, o
 
 // ─── Table row ──────────────────────────────────────────────────────────
 
-function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, canManageCaseArchive = false, isExpanded, onExpand, stageMenuOpen, onStageMenuToggle, onStageMenuClose, onEdit, onViewFiles, onHandoff }) {
+const CaseRow = React.memo(function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, canManageCaseArchive = false, isExpanded, setExpandedId, stageMenuOpen, setOpenStageMenuId, onEdit, onViewFiles, onHandoff }) {
     // Recruiting agents get this exact board read-only (list of their referrals'
     // cases). When readOnly, the name isn't a link (no case profile for agents),
     // the inline editors render as static chips, and the Actions menu is hidden.
@@ -1057,7 +1099,7 @@ function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, can
                 <td data-field="Details" className="pl-4 pr-2 py-2.5">
                     <button
                         type="button"
-                        onClick={onExpand}
+                        onClick={() => setExpandedId(isExpanded ? null : c.id)}
                         className="inline-flex items-center justify-center w-5 h-5 rounded text-gray-400 hover:text-gray-900 hover:bg-gray-100 transition-colors"
                         title={isExpanded ? 'Collapse' : 'Expand'}
                     >
@@ -1129,8 +1171,8 @@ function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, can
                         fallback={c.inz_status}
                         readOnly={readOnly}
                         open={stageMenuOpen}
-                        onToggle={onStageMenuToggle}
-                        onClose={onStageMenuClose}
+                        onToggle={() => setOpenStageMenuId(stageMenuOpen ? null : c.id)}
+                        onClose={() => setOpenStageMenuId(null)}
                     />
                     {/* INZ visa sub-status badge — the case's current activity. */}
                     {c.visa_progress?.current && (
@@ -1228,7 +1270,7 @@ function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, can
                                 key: 'files',
                                 label: `File history (${c.docs_total || 0})`,
                                 icon: Paperclip,
-                                onClick: () => onViewFiles?.(),
+                                onClick: () => onViewFiles(c),
                             },
                             {
                                 key: 'open',
@@ -1240,14 +1282,14 @@ function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, can
                                 key: 'handoff',
                                 label: c.owner ? 'Hand off case' : 'Claim / assign',
                                 icon: ArrowLeftRight,
-                                onClick: () => onHandoff?.(),
+                                onClick: () => onHandoff(c),
                             },
                             portalRequestItem(c, requestCasePortal),
                             {
                                 key: 'edit',
                                 label: 'Edit case',
                                 icon: Pencil,
-                                onClick: () => onEdit?.(),
+                                onClick: () => onEdit(c),
                             },
                             canManageCaseArchive && {
                                 key: 'archive',
@@ -1270,7 +1312,7 @@ function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, can
             )}
         </React.Fragment>
     );
-}
+});
 
 // Compact "owned for" duration — plain text, no colour. "12d", "3h", "just now".
 function ownedForShort(iso) {
