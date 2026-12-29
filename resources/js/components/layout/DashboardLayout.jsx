@@ -60,6 +60,7 @@ export default function DashboardLayout({
     settingsHref = null,
     settingsNav = [],
     footerNav = [],
+    educationView = null,
 }) {
     const { hr } = usePage().props;
     const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -73,6 +74,8 @@ export default function DashboardLayout({
 
     const accommodation = !isMediaDrive && path.startsWith("/portal/accommodation/");
     const adminTheme = adminWorkspace || accommodation;
+    const workspace = adminTheme || educationView?.modern;
+    const educationClass = educationView ? (educationView.modern ? "edu-portal" : "edu-classic") : "";
 
     // Department portals this user can switch between (their role + any granted
     // in Module Management). Empty unless there's more than one.
@@ -365,7 +368,7 @@ export default function DashboardLayout({
             )}
 
             </>}
-            <div className={`flex-1 overflow-y-auto px-3 py-1.5 flex flex-col gap-0.5 scrollbar-hide ${adminTheme ? 'lv-nav' : ''}`}>
+            <div className={`flex-1 overflow-y-auto px-3 py-1.5 flex flex-col gap-0.5 scrollbar-hide ${workspace ? 'lv-nav' : ''}`}>
                 {adminWorkspace && <p className="px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-gray-500">Overview</p>}
                 {navWithPortals.map((item) => {
                     if (item.children) return renderNavGroup(item);
@@ -390,6 +393,7 @@ export default function DashboardLayout({
                             key={item.name}
                             href={item.href}
                             aria-current={isActive ? "page" : undefined}
+                            onClick={educationView ? () => setSidebarOpen(false) : undefined}
                             className={`flex items-center gap-3 px-3 py-2 rounded-lg text-[13px] font-medium transition-all duration-200 group ${
                                 isActive
                                     ? `${accent} text-white shadow-md`
@@ -462,7 +466,7 @@ export default function DashboardLayout({
     );
 
     return (
-        <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${adminTheme ? (folded ? 'lv-admin lv-folded' : 'lv-admin') : ''} ${isMediaDrive && !adminWorkspace ? "media-drive-workspace" : ""} ${accommodation ? "accommodation-frame" : ""}`}>
+        <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${educationClass} ${workspace ? (folded ? 'lv-admin lv-folded' : 'lv-admin') : ''} ${isMediaDrive && !workspace ? "media-drive-workspace" : ""} ${accommodation ? "accommodation-frame" : ""}`}>
             {showUnifiedCrm && <UnifiedCrmIntro onClose={() => setShowUnifiedCrm(false)}/>}
             {/* Mobile Sidebar Overlay */}
             {sidebarOpen && (
@@ -474,6 +478,7 @@ export default function DashboardLayout({
 
             {/* Mobile Sidebar */}
             <aside
+                inert={educationView && !sidebarOpen}
                 className={`md-workspace-drawer fixed inset-y-0 left-0 z-30 w-72 bg-white border-r border-gray-100 flex flex-col transition-transform duration-300 ease-in-out lg:hidden shadow-2xl ${
                     sidebarOpen ? "translate-x-0" : "-translate-x-full"
                 }`}
@@ -496,13 +501,14 @@ export default function DashboardLayout({
                         <button aria-label="Open navigation" aria-expanded={sidebarOpen} className="lg:hidden p-2 -ml-2 text-gray-600 hover:bg-gray-200 rounded-xl" onClick={() => setSidebarOpen(true)}>
                             <Menu className="w-5 h-5" />
                         </button>
-                        {adminTheme ? <>
+                        {workspace ? <>
                             <button type="button" className="lv-toggle" aria-label="Toggle navigation" aria-expanded={!folded} onClick={() => setFolded(value => !value)}><PanelLeft size={19} /></button>
                             <span className="lv-crumb">{subtitle} <ChevronRight size={14} /> <b>{getPageTitle()}</b></span>
                         </> : isMediaDrive ? <p className="md-workspace-context hidden lg:block">Workspace <span>/ Media Drive</span></p> : <h1 className="text-2xl font-bold text-gray-900 hidden lg:block tracking-tight">{getPageTitle()}</h1>}
+                        {educationView?.toggle}
                     </div>
 
-                    <div className={adminTheme ? "lv-tools flex items-center" : "flex items-center gap-4 lg:gap-5 mt-2"}>
+                    <div className={workspace ? "lv-tools flex items-center" : "flex items-center gap-4 lg:gap-5 mt-2"}>
                         {portals.length > 1 && (
                             <div className="relative hidden sm:block" title="Switch portal">
                                 <select
@@ -549,7 +555,7 @@ export default function DashboardLayout({
                 <main className="md-workspace-main flex-1 overflow-y-auto px-4 md:px-8 pb-8 pt-2">
                     {/* Cross-portal admin banner — shown when an admin user is viewing a department portal. */}
                     {(user?.role === "admin" || user?.role === "super_admin") && url.startsWith("/portal/") && (
-                        <div className="mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-gray-900 text-white text-sm shadow-sm">
+                        <div className="portal-admin-banner mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-gray-900 text-white text-sm shadow-sm">
                             <div className="flex items-center gap-2">
                                 <Eye size={15} className="text-gray-300" />
                                 <span className="text-gray-300">Viewing as <span className="text-white font-semibold capitalize">{subtitle || "portal"}</span> — admin access</span>

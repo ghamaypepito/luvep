@@ -1,0 +1,56 @@
+@font-face {
+    font-family: LuvepDM;
+    src: url("/fonts/dm-sans/dm.woff2") format("woff2");
+    font-weight: 100 1000;
+    font-display: swap;
+}
+.edu-manager .manager-head { flex-wrap: wrap; gap: 12px; }
+.edu-manager .manager-head .manager-view-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 36px;
+    color: var(--edu-ink);
+    background: transparent;
+    font-size: 13px;
+    font-weight: 600;
+    border: 0;
+    padding: 0;
+}
+.manager-view-toggle span {
+    display: flex;
+    padding: 3px;
+    box-sizing: border-box;
+    width: 31px;
+    border-radius: 20px;
+    background: #6a7b72;
+}
+.manager-view-toggle span::after {
+    content: "";
+    width: 13px;
+    height: 13px;
+    background: white;
+    border-radius: 50%;
+}
+.manager-view-toggle[aria-checked=true] span { background: #114d3c; justify-content: end; }
+.edu-modern .edu-manager {
+    font-family: LuvepDM, Arial, sans-serif;
+    --edu-canvas: light-dark(#f4f6f2, #171819);
+    --edu-ground: light-dark(#f4f6f2, #1e1f21);
+    --edu-ink: light-dark(#162e27, #f1f2f3);
+    --edu-muted: light-dark(#53655d, #b8bdc1);
+    --edu-line: light-dark(#e1e6df, #414448);
+    --edu-green: light-dark(#114d3c, #99d2ad);
+    --edu-selected: light-dark(#dbefa9, #31483b);
+    --edu-selected-ink: light-dark(#173a24, #dcefe1);
+    --edu-shadow: 0 2px 4px #19392908;
+}
+.edu-modern .edu-manager :is(.workspace-overview, .manager-section) {
+    border: 1px solid var(--edu-line);
+    border-radius: 19px;
+    box-shadow: var(--edu-shadow);
+}
+.edu-modern .edu-manager :is(.button, button:not(.manager-view-toggle, [data-education-theme-switch]), input:not([type=checkbox]), select, textarea, .section-nav a) { border-radius: 9px; }
+.edu-modern .edu-manager :is(h1, h2) { letter-spacing: -.035em; font-weight: 680; }
+.edu-modern .edu-manager .section-nav a[aria-current] { font-weight: 700; }
+@media print { .edu-manager .manager-head .manager-view-toggle { display: none; } }
