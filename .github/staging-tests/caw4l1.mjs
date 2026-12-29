@@ -21,7 +21,7 @@ try {
         assert.ok(!state.props.loadError, 'Engagement listing failed');
         const match = state.props.generated?.find(entry => entry.case_id === fixture.caseId);
         assert.ok(match?.has_invoice, 'Legacy invoice missing from Engagement list');
-        await expect(page.getByRole('row').filter({ hasText: fixture.caseReference })).toBeVisible();
+        await expect(page.getByRole('row').filter({ hasText: match.case_name })).toBeVisible();
         console.log(query ? 'Legacy invoice appears in search.' : 'Legacy invoice appears in the full list.');
     }
 } finally {
