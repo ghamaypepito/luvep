@@ -10,32 +10,43 @@ use App\Models\Lead;
 use App\Models\LeadStudyPlan;
 use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
 class EnglishController extends Controller
 {
-    /**
-     * English overview. No dedicated English-language tables yet, so we
-     * surface IELTS/PTE-flagged study plans as the proxy "learners" cohort.
-     */
     public function dashboard()
     {
         try {
-            $now = now();
-            $monthStart = $now->copy()->startOfMonth();
+            $plans = LeadStudyPlan::whereHas('lead');
 
-            $learnerStats = [
-                'total' => LeadStudyPlan::where('english_test_taken', true)->count(),
-                'this_month' => LeadStudyPlan::where('english_test_taken', true)
-                    ->where('created_at', '>=', $monthStart)->count(),
-                'ielts' => LeadStudyPlan::where('english_test_type', 'IELTS')->count(),
-                'pte' => LeadStudyPlan::where('english_test_type', 'PTE')->count(),
-            ];
+            // Intake uses Academic labels, while Education also saves the short names.
+            $classified = (clone $plans)->select('lead_id', 'created_at', 'english_test_taken')
+                ->selectRaw("CASE
+                    WHEN UPPER(TRIM(english_test_type)) IN ('IELTS', 'IELTS ACADEMIC') THEN 'ielts'
+                    WHEN UPPER(TRIM(english_test_type)) IN ('PTE', 'PTE ACADEMIC') THEN 'pte'
+                    WHEN NULLIF(TRIM(english_test_type), '') IS NULL THEN 'unspecified'
+                    ELSE 'other'
+                END AS family");
 
-            $recentLearners = LeadStudyPlan::with('lead')
+            // A learner can have several study plans. Count them once per figure.
+            $learnerStats = DB::query()->fromSub($classified, 'plans')
+                ->selectRaw("COUNT(DISTINCT CASE WHEN english_test_taken = 1 THEN lead_id END) AS total,
+                    COUNT(DISTINCT CASE WHEN english_test_taken = 1 AND created_at BETWEEN ? AND ? THEN lead_id END) AS this_month,
+                    COUNT(DISTINCT CASE WHEN english_test_taken = 1 AND family = 'ielts' THEN lead_id END) AS ielts,
+                    COUNT(DISTINCT CASE WHEN english_test_taken = 1 AND family = 'pte' THEN lead_id END) AS pte,
+                    COUNT(DISTINCT CASE WHEN english_test_taken = 1 AND family = 'other' THEN lead_id END) AS other,
+                    COUNT(DISTINCT CASE WHEN english_test_taken = 1 AND family = 'unspecified' THEN lead_id END) AS unspecified,
+                    COUNT(DISTINCT CASE WHEN english_test_taken = 0 AND family = 'ielts' THEN lead_id END) AS ielts_pending,
+                    COUNT(DISTINCT CASE WHEN english_test_taken = 0 AND family = 'pte' THEN lead_id END) AS pte_pending",
+                    [now()->startOfMonth(), now()])
+                ->first();
+
+            $recentLearners = $plans->with('lead')
                 ->where('english_test_taken', true)
                 ->latest()
+                ->orderByDesc('id')
                 ->limit(8)
                 ->get()
                 ->map(function ($sp) {
@@ -61,7 +72,7 @@ class EnglishController extends Controller
             Log::error('English dashboard failed', ['error' => $e->getMessage()]);
 
             return inertia('portal/english/Dashboard', [
-                'learnerStats' => array_fill_keys(['total', 'this_month', 'ielts', 'pte'], 0),
+                'learnerStats' => null,
                 'recentLearners' => collect(),
             ]);
         }

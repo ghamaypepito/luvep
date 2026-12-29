@@ -108,9 +108,14 @@ test("department dashboards use their own server figures and finance links", asy
     assert.deepEqual(figures(), ["91", "8", "16", "2"]);
     assert.match(find(".metric .note").textContent, /-3/);
     await act(async () => root.render(React.createElement(English, {
-        learnerStats: { total: 38, this_month: 3, ielts: 27, pte: 11 },
+        learnerStats: { total: 38, this_month: 3, ielts: 24, pte: 11, ielts_pending: 5, pte_pending: 49, other: 2, unspecified: 1 },
     })));
-    assert.deepEqual(figures(), ["38", "3", "27", "11"]);
+    assert.deepEqual(figures(), ["38", "3", "24", "11"]);
+    assert.match(find(".metrics").textContent, /IELTS taken24.*5 pending.*PTE taken11.*49 pending/);
+    assert.match(document.body.textContent, /Other test types \(2\) · Unspecified \(1\)/);
+    await act(async () => root.render(React.createElement(English, { learnerStats: null })));
+    assert.deepEqual(figures(), []);
+    assert.match(find('[role="alert"]').textContent, /unavailable/);
     await act(async () => root.render(React.createElement(Finance, {
         currency: "USD",
         metrics: { revenue_collected: 1923.45, ar_outstanding: 670, ar_overdue: 15.32, in_progress: 5, ap_outstanding: 0 },
