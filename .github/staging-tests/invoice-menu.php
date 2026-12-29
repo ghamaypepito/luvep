@@ -1,7 +1,6 @@
 <?php
 
-use App\Mail\ReviewedEngagementMail;
-use App\Models\{FinanceReceivable, Lead, MessageLog, User, VisaType};
+use App\Models\{ActivityLog, FinanceReceivable, Lead, MessageLog, User, VisaType};
 use App\Services\Immigration\EngagementPackWorkflow;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\{Auth, DB, Mail, Storage};
@@ -9,21 +8,20 @@ use Illuminate\Support\Str;
 
 $run = getenv('QA_RUN');
 $mode = getenv('QA_MODE');
-$origin = 'https://staging.epathways.co.nz';
-if (realpath(getcwd()) !== '/var/www/epathways-staging' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) {
+$origin = 'https://luvep.com';
+if (realpath(getcwd()) !== '/var/www/epathways-production' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) {
     exit(1);
 }
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_staging') {
+if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_production') {
     exit(1);
 }
 
 $code = "INVOICE-MENU-{$run}";
 $staffEmail = "qa-invoice-menu-staff-{$run}@example.test";
 $adviserEmail = "qa-invoice-menu-adviser-{$run}@example.test";
-$clientEmail = "qa-invoice-menu-client-{$run}@example.test";
 $removeEmail = "qa-invoice-menu-remove-{$run}@example.test";
 $require = function ($condition, string $message) {
     if (! $condition) {
@@ -33,7 +31,7 @@ $require = function ($condition, string $message) {
 
 try {
     if ($mode === 'cleanup') {
-        foreach (Lead::withTrashed()->whereIn('email', [$clientEmail, $removeEmail])->get() as $case) {
+        foreach (Lead::withTrashed()->where('email', $removeEmail)->get() as $case) {
             foreach (FinanceReceivable::where('lead_id', $case->id)->get() as $row) {
                 $row->invoiceReplacements()->delete();
                 $row->payments()->delete();
@@ -50,11 +48,26 @@ try {
         VisaType::where('code', $code)->first()?->forceDeleteQuietly();
         User::whereIn('email', [$staffEmail, $adviserEmail])->get()->each(function (User $user) {
             DB::table('sessions')->where('user_id', $user->id)->delete();
+            ActivityLog::where('user_id', $user->id)->delete();
             $user->forceDeleteQuietly();
         });
+        echo "Disposable invoices, case and login removed.\n";
         exit;
     }
-    $require(hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'resources/js/pages/portal/immigration/Invoice.jsx')), 'Wrong staging revision.');
+    $require(hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'resources/js/pages/portal/immigration/Invoice.jsx')), 'Wrong production invoice revision.');
+    $require(hash_equals((string) getenv('QA_MENU_HASH'), hash_file('sha256', 'resources/js/components/immigration/RowMenu.jsx')), 'Wrong production menu revision.');
+    if ($mode === 'verify-void') {
+        $case = Lead::where('email', $removeEmail)->sole();
+        $voided = $case->documents()->whereNotNull('notes->invoice_voided_from_immigration_at')->sole();
+        $receipt = $voided->receivable()->sole();
+        $require($receipt->status === 'void' && Storage::disk('local')->exists($voided->file_path), 'The void invoice must keep its Finance history and source PDF.');
+        $sibling = $case->documents()->where('source_variant', 'invoice')->whereKeyNot($voided->id)->sole();
+        $siblingReceipt = $sibling->receivable()->sole();
+        $require($siblingReceipt->status !== 'void' && (float) $siblingReceipt->payments()->sum('amount') === 50.0, 'Removal changed the other test invoice or its payment.');
+        $require($case->documents()->where('source_variant', 'engagement:written_agreement')->count() === 2, 'A test agreement was removed.');
+        echo "Invoice {$voided->invoice_number} is void in Finance and retained in case history; {$sibling->invoice_number} and its payment are intact.\n";
+        exit;
+    }
     if ($mode === 'setup') {
         $password = Str::random(64);
         $staff = User::withoutEvents(fn () => User::create([
@@ -95,8 +108,8 @@ try {
         }
         $disk = Storage::disk('local');
         foreach ($removeCase->documents as $document) {
-            $require(chmod(dirname($disk->path($document->file_path)), 02770), 'Cannot grant the staging web group access to test documents.');
-            $require(chmod($disk->path($document->file_path), 0660), 'Cannot grant the staging web group access to the test PDF.');
+            $require(chmod(dirname($disk->path($document->file_path)), 02770), 'Cannot grant the production web group access to test documents.');
+            $require(chmod($disk->path($document->file_path), 0660), 'Cannot grant the production web group access to the test PDF.');
         }
         echo json_encode(compact('origin', 'staffEmail', 'password') + [
             'caseId' => $removeCase->id,

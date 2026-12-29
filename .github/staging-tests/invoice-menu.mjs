@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { chromium, expect } from '@playwright/test';
 
 const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-assert.equal(fixture.origin, 'https://staging.epathways.co.nz');
+assert.equal(fixture.origin, 'https://luvep.com');
 assert.ok(Number.isInteger(fixture.caseId));
 const browser = await chromium.launch({ channel: 'chromium' });
 try {
