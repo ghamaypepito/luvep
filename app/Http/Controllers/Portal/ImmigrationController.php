@@ -846,14 +846,6 @@ class ImmigrationController extends Controller
                     'inz_application_fee_offshore' => $v->inz_application_fee_offshore !== null ? (float) $v->inz_application_fee_offshore : null,
                 ]]);
 
-            // Cases that already have a generated engagement (draft or sent) are
-            // managed from the Generated Documents table, not created again — so
-            // keep them out of the "new engagement" case picker.
-            $engagedLeadIds = LeadDocument::where('source_variant', 'like', 'engagement:%')
-                ->distinct()
-                ->pluck('lead_id')
-                ->all();
-
             $cases = Lead::immigrationCase()
                 ->orderByDesc('updated_at')
                 ->limit(300)
@@ -880,13 +872,9 @@ class ImmigrationController extends Controller
                 })
                 ->values();
 
-            // Which cases already have a generated invoice — so the draft modal
-            // reopens with the Invoice document ticked when one exists.
-            $invoicedIds = LeadDocument::where('source_variant', 'invoice')->distinct()->pluck('lead_id');
-
-            $generated = \App\Services\Immigration\EngagementArchive::activeDocuments(LeadDocument::query())->with([
+            $engagementDocuments = \App\Services\Immigration\EngagementArchive::activeDocuments(LeadDocument::query())->with([
                 'lead:id,first_name,last_name,lead_id,tracking_code,email,phone,residence_country,engagement_signing_token,engagement_sent_at,engagement_fee_total,engagement_total_amount,engagement_fee_location,engagement_fee_tier,engagement_include_gst,engagement_assist_signer_id',
-                'lead.faceImage',
+                'lead.faceImage:id,lead_id,file_path',
                 'uploader:id,name,email',
             ])
                 ->where('source_variant', 'like', 'engagement:%')
@@ -903,26 +891,41 @@ class ImmigrationController extends Controller
                 ->orderByDesc('created_at')
                 ->orderByDesc('id')
                 ->limit(300)
-                ->get()
-                // One row per CASE — the case's generated documents are
-                // nested so the table renders a single line per applicant
-                // instead of one line per file.
-                ->groupBy(fn ($doc) => $doc->lead_id.':'.($doc->notes['engagement_pack_id'] ?? 'legacy'))
-                ->map(function ($docs) {
+                ->get(['id', 'lead_id', 'source_variant', 'notes', 'uploaded_by', 'created_at', 'size',
+                    'original_name', 'client_signed_at', 'client_signer_name', 'engagement_signer_id']);
+
+            // Batch the invoice histories for the cases on this page. Pack IDs
+            // (especially legacy packs) are only unique within a case.
+            $packKey = static fn (LeadDocument $doc) => $doc->lead_id.':'.($doc->notes['engagement_pack_id'] ?? 'legacy');
+            $invoicesByPack = LeadDocument::where('source_variant', 'invoice')
+                ->whereIn('lead_id', $engagementDocuments->pluck('lead_id')->unique())
+                ->with('uploader:id,name')
+                ->latest('id')
+                ->get(['id', 'lead_id', 'source_variant', 'notes', 'uploaded_by', 'created_at', 'size',
+                    'client_signed_at', 'invoice_number', 'invoice_total'])
+                // Legacy links select a missing/null ID, never a literal "legacy" invoice.
+                ->reject(fn ($invoice) => ($invoice->notes['engagement_pack_id'] ?? null) === 'legacy')
+                ->groupBy($packKey);
+
+            $generated = $engagementDocuments->groupBy($packKey)
+                ->map(function ($docs, $key) use ($invoicesByPack) {
                     $first = $docs->first(); // newest first (ordered desc)
                     $lead = $first->lead;
-                    $packId = $first->notes['engagement_pack_id'] ?? 'legacy';
-                    $settings = $first->notes['engagement_settings'] ?? [];
-                    $invoiceQuery = LeadDocument::where('lead_id', $first->lead_id)->where('source_variant', 'invoice');
-                    $packId === 'legacy' ? $invoiceQuery->whereNull('notes->engagement_pack_id') : $invoiceQuery->where('notes->engagement_pack_id', $packId);
-                    $invoiceHistory = $invoiceQuery->latest('id')->get();
-                    $packInvoice = $invoiceHistory->first(fn ($invoice) =>
-                        empty($invoice->notes['invoice_replaced_by']) && empty($invoice->notes['invoice_voided_from_immigration_at']));
+                    $notes = $first->notes;
+                    $packId = $notes['engagement_pack_id'] ?? 'legacy';
+                    $settings = $notes['engagement_settings'] ?? [];
+                    $invoiceHistory = $invoicesByPack->get($key, collect());
+                    $packInvoice = $invoiceHistory->first(function ($invoice) {
+                        $notes = $invoice->notes;
+
+                        return empty($notes['invoice_replaced_by']) && empty($notes['invoice_voided_from_immigration_at']);
+                    });
+                    $invoiceNotes = $packInvoice?->notes;
 
                     // The scoped client link for this engagement pack. Ensure the
                     // token exists so staff can copy/open the link even before the
                     // notification email was sent.
-                    $token = $first->notes['engagement_signing_token'] ?? $lead?->engagement_signing_token;
+                    $token = $notes['engagement_signing_token'] ?? $lead?->engagement_signing_token;
                     if ($lead && ! $token) {
                         $token = $lead->ensureEngagementSigningToken();
                     }
@@ -933,17 +936,18 @@ class ImmigrationController extends Controller
                     $waCandidates = $docs->filter(fn ($d) => \App\Services\Immigration\EngagementDocumentGenerator::signable(str_replace('engagement:', '', $d->source_variant)));
                     $waDoc = $waCandidates->first(fn ($d) => $d->client_signed_at) ?: $waCandidates->first();
                     $signedAt = optional($waDoc)->client_signed_at;
+                    $signatureUploader = $waDoc?->notes['staff_signature_upload']['uploaded_by_name'] ?? null;
                     // Draft until the pack's signing link has been emailed.
-                    $sentAt = $packId === 'legacy' ? $lead?->engagement_sent_at : ($first->notes['engagement_sent_at'] ?? null);
+                    $sentAt = $packId === 'legacy' ? $lead?->engagement_sent_at : ($notes['engagement_sent_at'] ?? null);
                     $isDraft = ! $sentAt;
 
                     return [
                         'case_id' => $first->lead_id,
                         'pack_id' => $packId,
-                        'engagement_type' => $first->notes['engagement_type'] ?? 'immigration_advice',
+                        'engagement_type' => $notes['engagement_type'] ?? 'immigration_advice',
                         'engagement_settings' => $settings,
-                        'currency' => $first->notes['engagement_currency'] ?? 'NZD',
-                        'engagement_type_label' => match ($first->notes['engagement_type'] ?? 'immigration_advice') {
+                        'currency' => $notes['engagement_currency'] ?? 'NZD',
+                        'engagement_type_label' => match ($notes['engagement_type'] ?? 'immigration_advice') {
                             'initial_consultation' => 'Initial Consultation', 'oia' => 'OIA Engagement', default => 'Immigration Advice Services',
                         },
                         'case_name' => $lead ? trim("{$lead->first_name} {$lead->last_name}") : '—',
@@ -962,8 +966,8 @@ class ImmigrationController extends Controller
                         // Whether this case already has a generated invoice, so the
                         // draft modal reopens with the Invoice document ticked.
                         'has_invoice' => (bool) $packInvoice,
-                        'revisable_invoice_id' => ! $isDraft && ! empty($packInvoice?->notes['engagement_sent_at'])
-                            && ! empty($packInvoice?->notes['engagement_pack_id']) ? $packInvoice->id : null,
+                        'revisable_invoice_id' => ! $isDraft && ! empty($invoiceNotes['engagement_sent_at'])
+                            && ! empty($invoiceNotes['engagement_pack_id']) ? $packInvoice->id : null,
                         'invoice_history' => $invoiceHistory->map(fn ($invoice) => [
                             'id' => $invoice->id,
                             'number' => $invoice->invoice_number,
@@ -972,12 +976,12 @@ class ImmigrationController extends Controller
                             'url' => route('admin.documents.download', $invoice->id).'?inline=1',
                         ])->values(),
                         // The (ex-GST) professional fee the pack was generated at.
-                        'fee_total' => $first->notes['engagement_fee_excl'] ?? ($lead?->engagement_fee_total !== null ? (float) $lead->engagement_fee_total : null),
+                        'fee_total' => $notes['engagement_fee_excl'] ?? ($lead?->engagement_fee_total !== null ? (float) $lead->engagement_fee_total : null),
                         // The grand total — our fees (incl GST if quoted so) + INZ
                         // disbursements across the family. Drives the "Total amount"
                         // column; falls back to the ex-GST fee for older rows.
-                        'total_amount' => ! empty($packInvoice?->notes['invoice_revision_of']) ? (float) $packInvoice->invoice_total
-                            : ($first->notes['engagement_total'] ?? ($lead?->engagement_total_amount !== null ? (float) $lead->engagement_total_amount : null)),
+                        'total_amount' => ! empty($invoiceNotes['invoice_revision_of']) ? (float) $packInvoice->invoice_total
+                            : ($notes['engagement_total'] ?? ($lead?->engagement_total_amount !== null ? (float) $lead->engagement_total_amount : null)),
                         // Consolidated summary the table shows instead of every
                         // file — include the bundled invoice so it matches the
                         // client link's document count.
@@ -996,7 +1000,7 @@ class ImmigrationController extends Controller
                         'signed' => (bool) $signedAt,
                         'signed_at' => optional($signedAt)?->toIso8601String(),
                         'signer_name' => optional($waDoc)->client_signer_name,
-                        'signature_uploaded_by' => $waDoc?->notes['staff_signature_upload']['uploaded_by_name'] ?? null,
+                        'signature_uploaded_by' => $signatureUploader,
                         // Audit trail for the Written Agreement — who sent it, who
                         // signed, and when (drives the Audit trail modal).
                         'audit' => [
@@ -1010,7 +1014,7 @@ class ImmigrationController extends Controller
                             'client_email' => $lead?->email,
                             'signer_name' => optional($waDoc)->client_signer_name,
                             'signed_at' => optional($signedAt)?->toIso8601String(),
-                            'signature_uploaded_by' => $waDoc?->notes['staff_signature_upload']['uploaded_by_name'] ?? null,
+                            'signature_uploaded_by' => $signatureUploader,
                         ],
                         'documents' => $docs->concat($packInvoice ? [$packInvoice] : [])->map(fn ($d) => [
                             'id' => $d->id,
@@ -1034,7 +1038,7 @@ class ImmigrationController extends Controller
                 ->where('action', 'like', 'engagement.%')
                 ->latest()
                 ->limit(100)
-                ->get()
+                ->get(['id', 'action', 'description', 'actor_name', 'created_at'])
                 ->map(fn ($log) => [
                     'id' => $log->id,
                     'action' => $log->action,
