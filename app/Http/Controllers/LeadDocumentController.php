@@ -1519,6 +1519,14 @@ class LeadDocumentController extends Controller
         });
     }
 
+    public function removeInvoice(Request $request, \App\Services\Immigration\RemoveCaseInvoice $invoices, int $id, int $invoice)
+    {
+        $data = $request->validate(['invoice_number' => 'required|string|max:60']);
+        $message = $invoices->remove($request->user(), $id, $invoice, $data['invoice_number']);
+
+        return $request->wantsJson() ? response()->json(compact('message')) : back()->with('success', $message);
+    }
+
     /**
      * Legacy pack deletion for other portals. Immigration uses Engagement
      * Archive; permanent whole-case deletion belongs to Archived Cases.

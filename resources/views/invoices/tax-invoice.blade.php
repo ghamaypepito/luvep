@@ -92,6 +92,9 @@
         <td style="width: 46%;">
             <h1 class="doc-title">TAX INVOICE</h1>
             <div class="bill-to">{{ $client['name'] }}</div>
+            @isset($revised_invoice_number)
+                <div class="bill-to">Replaces invoice {{ $revised_invoice_number }}</div>
+            @endisset
         </td>
         <td style="width: 27%;" class="meta">
             <div class="label">Invoice Date</div>

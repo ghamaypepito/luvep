@@ -915,7 +915,9 @@ class ImmigrationController extends Controller
                     $settings = $first->notes['engagement_settings'] ?? [];
                     $invoiceQuery = LeadDocument::where('lead_id', $first->lead_id)->where('source_variant', 'invoice');
                     $packId === 'legacy' ? $invoiceQuery->whereNull('notes->engagement_pack_id') : $invoiceQuery->where('notes->engagement_pack_id', $packId);
-                    $packInvoice = $invoiceQuery->latest('id')->first();
+                    $invoiceHistory = $invoiceQuery->latest('id')->get();
+                    $packInvoice = $invoiceHistory->first(fn ($invoice) =>
+                        empty($invoice->notes['invoice_replaced_by']) && empty($invoice->notes['invoice_voided_from_immigration_at']));
 
                     // The scoped client link for this engagement pack. Ensure the
                     // token exists so staff can copy/open the link even before the
@@ -960,12 +962,22 @@ class ImmigrationController extends Controller
                         // Whether this case already has a generated invoice, so the
                         // draft modal reopens with the Invoice document ticked.
                         'has_invoice' => (bool) $packInvoice,
+                        'revisable_invoice_id' => ! $isDraft && ! empty($packInvoice?->notes['engagement_sent_at'])
+                            && ! empty($packInvoice?->notes['engagement_pack_id']) ? $packInvoice->id : null,
+                        'invoice_history' => $invoiceHistory->map(fn ($invoice) => [
+                            'id' => $invoice->id,
+                            'number' => $invoice->invoice_number,
+                            'superseded' => ! empty($invoice->notes['invoice_replaced_by']),
+                            'voided' => ! empty($invoice->notes['invoice_voided_from_immigration_at']),
+                            'url' => route('admin.documents.download', $invoice->id).'?inline=1',
+                        ])->values(),
                         // The (ex-GST) professional fee the pack was generated at.
                         'fee_total' => $first->notes['engagement_fee_excl'] ?? ($lead?->engagement_fee_total !== null ? (float) $lead->engagement_fee_total : null),
                         // The grand total — our fees (incl GST if quoted so) + INZ
                         // disbursements across the family. Drives the "Total amount"
                         // column; falls back to the ex-GST fee for older rows.
-                        'total_amount' => $first->notes['engagement_total'] ?? ($lead?->engagement_total_amount !== null ? (float) $lead->engagement_total_amount : null),
+                        'total_amount' => $packInvoice?->notes['invoice_revision_of'] ? (float) $packInvoice->invoice_total
+                            : ($first->notes['engagement_total'] ?? ($lead?->engagement_total_amount !== null ? (float) $lead->engagement_total_amount : null)),
                         // Consolidated summary the table shows instead of every
                         // file — include the bundled invoice so it matches the
                         // client link's document count.
@@ -1176,6 +1188,8 @@ class ImmigrationController extends Controller
                 'uploader:id,name',
             ])
                 ->where('source_variant', 'invoice')
+                ->whereNull('notes->invoice_voided_from_immigration_at')
+                ->where(fn ($query) => $query->whereNull('notes->invoice_revision_of')->orWhereNotNull('notes->engagement_sent_at'))
                 ->orderByDesc('created_at')->orderByDesc('id')
                 ->limit(300)
                 ->get()
@@ -1206,11 +1220,13 @@ class ImmigrationController extends Controller
                         // Total invoiced for this case (sum of its invoice totals);
                         // null when none were stored (pre-column invoices).
                         'total_amount' => $docs->whereNotNull('invoice_total')->isNotEmpty()
-                            ? (float) $docs->sum(fn ($d) => (float) ($d->invoice_total ?? 0))
+                            ? (float) $docs->sum(fn ($d) => empty($d->notes['invoice_replaced_by']) ? (float) ($d->invoice_total ?? 0) : 0)
                             : null,
                         'invoices' => $docs->map(fn ($d) => [
                             'id' => $d->id,
                             'number' => $d->invoice_number,
+                            'superseded' => ! empty($d->notes['invoice_replaced_by']),
+                            'issued' => ! app(\App\Services\Finance\PortalInvoiceReceivables::class)->isDraft($d),
                             'currency' => $d->notes['engagement_currency'] ?? 'NZD',
                             'total' => $d->invoice_total !== null ? (float) $d->invoice_total : null,
                             'size' => $d->size,
@@ -1227,6 +1243,7 @@ class ImmigrationController extends Controller
             // suggestions so staff don't have to hunt the case in the picker.
             // Signing an engagement is the trigger to bill; this closes the gap.
             $invoicedLeadIds = LeadDocument::where('source_variant', 'invoice')
+                ->currentInvoice()
                 ->distinct()
                 ->pluck('lead_id');
 
@@ -1292,6 +1309,7 @@ class ImmigrationController extends Controller
                 'suggestions' => $suggestions,
                 'proofs' => $proofs,
                 'canManageRefunds' => app(\App\Services\CaseRefundService::class)->canManage($staff),
+                'canVoidCaseInvoices' => app(\App\Services\PaymentProofService::class)->canReview($staff),
                 'paymentSummary' => Inertia::optional(fn () => $proofService->casePaymentSummary()),
                 'drafts' => $drafts,
                 'financeWorkspace' => $page === 'portal/finance/Invoice',
@@ -4961,6 +4979,7 @@ class ImmigrationController extends Controller
         $quotations = $stageRows('For Agreement & Invoice');
         $quotedInvoices = LeadDocument::with('lead')->whereHas('lead', fn ($query) => $query->immigrationCase())
             ->where('source', LeadDocument::SOURCE_GENERATED)->where('source_variant', 'invoice')
+            ->currentInvoice()
             ->where('status', '!=', LeadDocument::STATUS_REJECTED)
             ->where(fn ($query) => $query->whereNotNull('notes->engagement_sent_at')
                 ->orWhere('status', LeadDocument::STATUS_STAFF_SHARED)->orWhere('notes->invoice_finance->draft', false));

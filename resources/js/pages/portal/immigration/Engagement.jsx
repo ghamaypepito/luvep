@@ -12,6 +12,7 @@ import { confirmDialog } from "@/components/ui/ConfirmDialog";
 import GenerationProgress from "@/components/ui/GenerationProgress";
 import EngagementEmailReview from "@/components/immigration/EngagementEmailReview";
 import useEngagementWorkflow from "@/components/immigration/useEngagementWorkflow";
+import EngagementInvoiceRevision from "@/components/immigration/EngagementInvoiceRevision";
 import PdfDocumentPreview from "@/components/immigration/PdfDocumentPreview";
 
 // Initials fallback for the profile avatar when there's no face image.
@@ -217,6 +218,7 @@ export default function Engagement({ cases = [], documents = [], generated = [],
     const [signatureFor, setSignatureFor] = useState(null);
     const [auditFor, setAuditFor] = useState(null);   // { case_name, audit } for the audit-trail modal
     const [manageFor, setManageFor] = useState(null); // the draft row being managed
+    const [revisionFor, setRevisionFor] = useState(null);
     const [preselectedCase, setPreselectedCase] = useState(null);
     const [view, setView] = useState("documents");    // "documents" | "log"
 
@@ -377,6 +379,11 @@ export default function Engagement({ cases = [], documents = [], generated = [],
                                                 ) : (
                                                     <div className="text-[11px] text-gray-300">No client link</div>
                                                 )}
+                                                {(c.invoice_history?.length > 1 || c.invoice_history?.some((invoice) => invoice.voided)) && <details className="text-[11px]">
+                                                    <summary className="cursor-pointer font-semibold text-teal-800">Invoice history</summary>
+                                                    {c.invoice_history.map((invoice) => <a key={invoice.id} href={invoice.url} target="_blank" rel="noreferrer"
+                                                        className="block py-1 text-teal-800 underline">{invoice.number}{invoice.voided ? " · Void" : invoice.superseded ? " · Superseded" : " · Current"}</a>)}
+                                                </details>}
                                             </div>
                                         </td>
                                         {/* Consulting fee — our professional fee (ex GST). */}
@@ -448,6 +455,8 @@ export default function Engagement({ cases = [], documents = [], generated = [],
                                         {/* Actions — inspect or archive only this workspace entry. */}
                                         <td className="px-3 py-3 pr-4 whitespace-nowrap">
                                             <div className="flex items-center justify-end gap-1">
+                                                {c.revisable_invoice_id && <button type="button" onClick={() => setRevisionFor(c)}
+                                                    className="rounded-lg border px-2 py-1 text-[11px] font-semibold text-teal-800">Revise invoice</button>}
                                                 <button
                                                     type="button"
                                                     onClick={() => setAuditFor({ caseName: c.case_name, audit: c.audit })}
@@ -501,6 +510,7 @@ export default function Engagement({ cases = [], documents = [], generated = [],
             )}
 
             {signatureFor && <StaffSignatureUpload record={signatureFor} internalReady={internalSignatureNotificationsReady} onClose={() => setSignatureFor(null)} onSaved={() => router.reload({ preserveScroll: true })} />}
+            {revisionFor && <EngagementInvoiceRevision engagement={revisionFor} onClose={() => setRevisionFor(null)} />}
 
             {modalOpen && (
                 <NewEngagementModal
