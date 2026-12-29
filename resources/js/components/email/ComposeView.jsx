@@ -215,7 +215,7 @@ export default function ComposeView({ basePath = "/admin/email/compose", sent = 
     const bodyDoc = (html) => isFullHtml(html) ? html : `<!doctype html><html><head><meta charset="utf-8"><style>body{margin:0;background:#f3f4f6;font-family:'Segoe UI',Arial,sans-serif;color:#333;} .em{max-width:600px;margin:16px auto;background:#fff;padding:24px 28px;font-size:14px;line-height:1.6;} img{max-width:100%;}</style></head><body><div class="em">${html || ""}</div></body></html>`;
 
     return (
-        <div className={`gap-4 max-w-[1400px] mx-auto ${accommodation ? "grid lg:h-[calc(100vh-120px)] lg:grid-cols-[18rem_minmax(0,1fr)]" : "flex h-[calc(100vh-120px)]"}`}>
+        <div className={`mail-composer gap-4 max-w-[1400px] mx-auto ${accommodation ? "grid lg:h-[calc(100vh-120px)] lg:grid-cols-[18rem_minmax(0,1fr)]" : "flex h-[calc(100vh-120px)]"}`}>
             <Head title="Compose email" />
 
             {/* Left — sent history */}

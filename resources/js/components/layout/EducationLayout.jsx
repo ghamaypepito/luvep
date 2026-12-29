@@ -1,3 +1,8 @@
+import { useState } from "react";
+import { ModernEducationView } from "./educationView";
+import "../../../css/admin-dashboard.css";
+import "../../../css/admin-workspace.css";
+import "../../../css/education-portal.css";
 import DashboardLayout from "./DashboardLayout";
 import { usePage } from "@inertiajs/react";
 import {
@@ -10,6 +15,22 @@ import {
 
 export default function EducationLayout({ children }) {
     const { props } = usePage();
+    const storageKey = `education-view:${props.auth?.user?.id}`;
+    const [modern, setModern] = useState(() => {
+        try { return localStorage.getItem(storageKey) !== "classic"; }
+        catch { return true; }
+    });
+    function switchView() {
+        setModern(!modern);
+        try { localStorage.setItem(storageKey, modern ? "classic" : "modern"); }
+        catch { /* Storage is optional. Keep the current page usable. */ }
+    }
+    const toggle = (
+        <button type="button" className="edu-view-toggle" role="switch" aria-label="Classic view"
+            aria-checked={!modern} onClick={switchView}>
+            <span aria-hidden="true" />Classic<span className="sr-only"> view</span>
+        </button>
+    );
     const badges = props?.sidebarBadges?.education || {};
     const modules = props?.auth?.modules || [];
 
@@ -79,8 +100,11 @@ export default function EducationLayout({ children }) {
     ];
 
     return (
-        <DashboardLayout brand="EP." subtitle="Education Portal" accent="bg-[#14532d]" nav={EDUCATION_NAV}>
-            {children}
-        </DashboardLayout>
+        <ModernEducationView.Provider value={modern}>
+            <DashboardLayout brand="EP." subtitle="Education Portal" accent="bg-[#14532d]"
+                nav={EDUCATION_NAV} educationView={{ modern, toggle }}>
+                {children}
+            </DashboardLayout>
+        </ModernEducationView.Provider>
     );
 }
