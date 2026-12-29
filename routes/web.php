@@ -1399,6 +1399,8 @@ Route::middleware(['auth'])->group(function () {
         Route::post('/admin/leads/{id}/engagement/generate', [LeadDocumentController::class, 'generateEngagement'])
             ->name('admin.leads.engagement.generate');
         Route::post('/admin/leads/{id}/engagement/prepare', [\App\Http\Controllers\EngagementWorkflowController::class, 'prepare']);
+        Route::get('/admin/leads/{id}/engagement/invoices/{invoice}/revision', [\App\Http\Controllers\EngagementWorkflowController::class, 'invoiceRevision'])->whereNumber('invoice');
+        Route::post('/admin/leads/{id}/engagement/invoices/{invoice}/revision', [\App\Http\Controllers\EngagementWorkflowController::class, 'prepareInvoiceRevision'])->whereNumber('invoice');
         Route::get('/admin/leads/{id}/engagement/defaults', [\App\Http\Controllers\EngagementWorkflowController::class, 'defaults']);
         Route::post('/admin/leads/{id}/engagement/save', [\App\Http\Controllers\EngagementWorkflowController::class, 'save']);
         Route::post('/admin/leads/{id}/engagement/review', [\App\Http\Controllers\EngagementWorkflowController::class, 'review']);

@@ -46,7 +46,7 @@ class PaymentProofService
 
     public static function invoiceQuery(Lead $lead)
     {
-        return $lead->documents()->where('status', '!=', 'Rejected')->where(fn ($query) => $query->where('source_variant', 'invoice')->orWhere('source_variant', 'like', 'invoice:%'));
+        return $lead->documents()->currentInvoice()->where('status', '!=', 'Rejected')->where(fn ($query) => $query->where('source_variant', 'invoice')->orWhere('source_variant', 'like', 'invoice:%'));
     }
 
     public function currency(LeadDocument $invoice): string
@@ -310,7 +310,7 @@ class PaymentProofService
 
     public static function assertEvidenceCanBeDeleted(LeadDocument $document): void
     {
-        if (self::isInvoice($document) && $document->receivable()->exists()) {
+        if (self::isInvoice($document) && ($document->receivable()->exists() || ! empty($document->notes['invoice_replaced_by']))) {
             throw ValidationException::withMessages(['document' => 'This issued invoice is linked to Finance. Ask Finance to void it if it was issued in error.']);
         }
         if ($document->source_variant === 'proof_of_payment'
@@ -357,6 +357,7 @@ class PaymentProofService
     public function casePaymentSummary(): Collection
     {
         $invoices = LeadDocument::query()
+            ->currentInvoice()
             ->where(fn ($query) => $query->where('source_variant', 'invoice')->orWhere('source_variant', 'like', 'invoice:%'))
             ->whereIn('status', [LeadDocument::STATUS_STAFF_SHARED, LeadDocument::STATUS_APPROVED])
             ->whereHas('lead', fn ($query) => $query->immigrationCase())

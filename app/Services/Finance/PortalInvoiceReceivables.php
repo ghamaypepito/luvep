@@ -67,6 +67,7 @@ class PortalInvoiceReceivables
     public function post(LeadDocument $document): void
     {
         if ($document->source !== LeadDocument::SOURCE_GENERATED || $document->source_variant !== 'invoice'
+            || ! empty($document->notes['invoice_replaced_by'])
             || !$document->invoice_number || $document->invoice_total <= 0 || $this->isDraft($document)) {
             return;
         }
@@ -75,7 +76,7 @@ class PortalInvoiceReceivables
             DB::transaction(function () use ($document) {
                 $lead = Lead::whereKey($document->lead_id)->lockForUpdate()->firstOrFail();
                 $invoice = LeadDocument::whereKey($document->id)->lockForUpdate()->firstOrFail();
-                if ($this->isDraft($invoice) || $invoice->status === LeadDocument::STATUS_REJECTED
+                if ($this->isDraft($invoice) || ! empty($invoice->notes['invoice_replaced_by']) || $invoice->status === LeadDocument::STATUS_REJECTED
                     || ($invoice->status === LeadDocument::STATUS_APPROVED && !$invoice->invoicePayments()->exists())) {
                     return;
                 }
@@ -144,6 +145,7 @@ class PortalInvoiceReceivables
         $entries = FinanceReceivable::get(['invoice_no', 'lead_id', 'invoice_document_id', 'client_name', 'currency', 'amount'])
             ->groupBy(fn ($row) => self::reference($row->invoice_no));
         return LeadDocument::where('source', LeadDocument::SOURCE_GENERATED)
+            ->whereNull('notes->invoice_replaced_by')
             ->where('source_variant', 'invoice')->whereNotNull('invoice_number')
             ->where('status', '!=', LeadDocument::STATUS_REJECTED)
             ->whereDoesntHave('receivable')
