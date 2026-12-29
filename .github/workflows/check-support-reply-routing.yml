@@ -1,0 +1,38 @@
+name: Check production Support reply routing
+on:
+  push:
+    branches: [ops/check-support-reply-routing]
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Read routing flags without printing mailbox credentials
+        env:
+          SSH_USER: ${{ secrets.VPS_USER }}
+          SSH_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ConnectionAttempts=3 "$SSH_USER@$SSH_HOST" 'cd /var/www/epathways-production && php' <<'PHP'
+          <?php
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          if (realpath(getcwd()) !== '/var/www/epathways-production' || config('app.url') !== 'https://luvep.com') exit(1);
+          $isSupport = fn ($value) => strcasecmp(trim((string) $value), 'support@luvep.com') === 0;
+          $username = config('services.imap.username');
+          $replyTo = config('services.contact.reply_to');
+          echo json_encode([
+              'default_from_is_support' => $isSupport(config('mail.from.address')),
+              'central_reply_to_configured' => filled($replyTo),
+              'central_reply_to_is_support' => $isSupport($replyTo),
+              'imap_configured' => filled($username) && filled(config('services.imap.password')),
+              'imap_username_is_support' => $isSupport($username),
+              'imap_username_matches_central_reply_to' => filled($username) && filled($replyTo) && strcasecmp(trim($username), trim($replyTo)) === 0,
+              'inbound_replies_stored_in_last_7_days' => App\Models\EmailReply::where('direction', 'inbound')->where('created_at', '>=', now()->subDays(7))->exists(),
+          ], JSON_THROW_ON_ERROR), PHP_EOL;
+          PHP
