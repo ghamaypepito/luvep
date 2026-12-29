@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { ArrowUpRight, ArrowDownRight } from "lucide-react";
-import "../../css/admin-dashboard.css";
 export const format = (value) => Number(value ?? 0).toLocaleString("en-US");
 export const date = (d, opts = { weekday: "short", day: "numeric", month: "short", year: "numeric" }) =>
     d.toLocaleDateString("en-GB", opts);

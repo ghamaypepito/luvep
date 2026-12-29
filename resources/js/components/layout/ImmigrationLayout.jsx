@@ -86,7 +86,7 @@ export default function ImmigrationLayout({ children }) {
     ];
 
     return (
-        <DashboardLayout brand="EP." subtitle="Immigration Portal" accent="bg-[#009688]" nav={NAV}>
+        <DashboardLayout immigration brand="EP." subtitle="Immigration Portal" accent="bg-[#105c4d]" nav={NAV}>
             {children}
         </DashboardLayout>
     );

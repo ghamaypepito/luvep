@@ -3,6 +3,8 @@ import { UserViewButton } from '../admin/UserViewControls';
 import ProfileMenu from '../hr/ProfileMenu';
 import PreviewBanner from '../hr/PreviewBanner';
 import '../../../css/hr.css';
+import '../../../css/admin-dashboard.css';
+import '../../../css/immigration-portal.css';
 import { Link, usePage, router } from "@inertiajs/react";
 import { useState, useEffect } from "react";
 import { PanelLeft, ChevronRight, Menu, X, Mail, Settings, LogOut, ChevronDown, Eye, ArrowLeft, Sparkles, LayoutGrid, GraduationCap, Languages, Globe, Building2, Building, Wallet, UserRound, UserCheck, Users, KeyRound, FolderOpen, BookOpen } from "lucide-react";
@@ -60,6 +62,7 @@ export default function DashboardLayout({
     settingsHref = null,
     settingsNav = [],
     footerNav = [],
+    immigration = false,
 }) {
     const { hr } = usePage().props;
     const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -69,6 +72,8 @@ export default function DashboardLayout({
     const [folded, setFolded] = useState(false);
     const path = url.split(/[?#]/)[0].replace(/\/$/, "");
     const adminWorkspace = ["/admin/super-dashboard", "/admin/dashboard", "/admin/media-drive", "/admin/leads", "/admin/document-queue"].includes(path);
+    const workspace = adminWorkspace || immigration;
+    const shell = workspace ? `lv-shell ${immigration ? "im-portal" : "lv-admin"} ${folded ? "lv-folded" : ""}` : "";
     const isMediaDrive = path.endsWith('/media-drive') && user?.role !== 'lead';
 
     // Department portals this user can switch between (their role + any granted
@@ -315,12 +320,12 @@ export default function DashboardLayout({
                         <p className="mt-0.5 text-[10px] font-bold uppercase tracking-[0.2em] text-gray-400">{subtitle}</p>
                     )}
                 </div>
-                <button className="lg:hidden" onClick={() => setSidebarOpen(false)}>
+                <button aria-label="Close navigation" className="lg:hidden" onClick={() => setSidebarOpen(false)}>
                     <X className="w-5 h-5 text-gray-600 hover:text-gray-800" />
                 </button>
             </div>
 
-            {props.auth?.ep_agent?.enabled ? <div className="px-3 pt-2 pb-1">
+            {props.auth?.ep_agent?.enabled ? <div className="lv-agent-link px-3 pt-2 pb-1">
                 <Link href="/ep-agent" onClick={event => { event.preventDefault(); setSidebarOpen(false); window.dispatchEvent(new CustomEvent("ep-assistant-open")); }} title="Ep Agent" className="flex items-center gap-3 rounded-xl bg-[#edf2e9] px-3 py-2 text-[#254b3e]">
                     <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#254b3e] text-white"><Sparkles size={16} /></span>
                     <span className="flex min-w-0 flex-col leading-tight"><span className="text-[13px] font-bold">Ep Agent</span><span className="text-[11px] text-[#52665b]">Your private workspace</span></span>
@@ -362,7 +367,7 @@ export default function DashboardLayout({
             )}
 
             </>}
-            <div className={`flex-1 overflow-y-auto px-3 py-1.5 flex flex-col gap-0.5 scrollbar-hide ${adminWorkspace ? 'lv-nav' : ''}`}>
+            <div className={`flex-1 overflow-y-auto px-3 py-1.5 flex flex-col gap-0.5 scrollbar-hide ${workspace ? 'lv-nav' : ''}`}>
                 {adminWorkspace && <p className="px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-widest text-gray-500">Overview</p>}
                 {navWithPortals.map((item) => {
                     if (item.children) return renderNavGroup(item);
@@ -410,7 +415,7 @@ export default function DashboardLayout({
                 )}
             </div>
 
-            <div className="px-3 py-3 mt-auto border-t border-gray-50 flex flex-col gap-0.5">
+            <div className="lv-utilities px-3 py-3 mt-auto border-t border-gray-50 flex flex-col gap-0.5">
                 {footerNav.map((item) => {
                     const active = item.href && (url === item.href || url.startsWith(item.href + "/") || url.startsWith(item.href + "?"));
                     return (
@@ -459,7 +464,7 @@ export default function DashboardLayout({
     );
 
     return (
-        <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${adminWorkspace ? (folded ? 'lv-admin lv-folded' : 'lv-admin') : ''} ${isMediaDrive && !adminWorkspace ? "media-drive-workspace" : ""}`}>
+        <div className={`flex h-screen bg-[#F5F5F7] font-sans selection:bg-gray-800 selection:text-white overflow-hidden ${shell} ${isMediaDrive && !workspace ? "media-drive-workspace" : ""}`}>
             {showUnifiedCrm && <UnifiedCrmIntro onClose={() => setShowUnifiedCrm(false)}/>}
             {/* Mobile Sidebar Overlay */}
             {sidebarOpen && (
@@ -471,6 +476,7 @@ export default function DashboardLayout({
 
             {/* Mobile Sidebar */}
             <aside
+                inert={immigration && !sidebarOpen}
                 className={`fixed inset-y-0 left-0 z-30 w-72 bg-white border-r border-gray-100 flex flex-col transition-transform duration-300 ease-in-out lg:hidden shadow-2xl ${
                     sidebarOpen ? "translate-x-0" : "-translate-x-full"
                 }`}
@@ -493,13 +499,15 @@ export default function DashboardLayout({
                         <button aria-label="Open navigation" className="lg:hidden p-2 -ml-2 text-gray-600 hover:bg-gray-200 rounded-xl" onClick={() => setSidebarOpen(true)}>
                             <Menu className="w-5 h-5" />
                         </button>
-                        {adminWorkspace ? <>
+                        {workspace ? <>
                             <button type="button" className="lv-toggle" aria-label="Toggle navigation" aria-expanded={!folded} onClick={() => setFolded(value => !value)}><PanelLeft size={19} /></button>
-                            <span className="lv-crumb">{subtitle} <ChevronRight size={14} /> <b>{getPageTitle()}</b></span>
+                            {immigration ? <h1 className="im-title">{getPageTitle()}</h1> : (
+                                <span className="lv-crumb">{subtitle} <ChevronRight size={14} /> <b>{getPageTitle()}</b></span>
+                            )}
                         </> : isMediaDrive ? <p className="md-workspace-context hidden lg:block">Workspace <span>/ Media Drive</span></p> : <h1 className="text-2xl font-bold text-gray-900 hidden lg:block tracking-tight">{getPageTitle()}</h1>}
                     </div>
 
-                    <div className={adminWorkspace ? "lv-tools flex items-center" : "flex items-center gap-4 lg:gap-5 mt-2"}>
+                    <div className={workspace ? "lv-tools flex items-center" : "flex items-center gap-4 lg:gap-5 mt-2"}>
                         {portals.length > 1 && (
                             <div className="relative hidden sm:block" title="Switch portal">
                                 <select
@@ -515,18 +523,18 @@ export default function DashboardLayout({
                             </div>
                         )}
 
-                        {adminWorkspace ? <><GlobalSearchBar /><UserViewButton /></> : <><UserViewButton /><GlobalSearchBar /></>}
+                        {workspace ? <><GlobalSearchBar /><UserViewButton /></> : <><UserViewButton /><GlobalSearchBar /></>}
 
                         {user?.role !== "lead" && user?.role !== "agent" && <RequestTicketButton />}
 
-                        {adminWorkspace && (epAgent?.enabled || props.auth?.ai_enabled !== false) && <span className="lv-chat-slot" aria-hidden="true" />}
+                        {workspace && (epAgent?.enabled || props.auth?.ai_enabled !== false) && <span className="lv-chat-slot" aria-hidden="true" />}
                         {/* Agents have no notifications surface. */}
                         {user?.role !== "agent" && <NotificationBell />}
 
                         <div className="flex items-center gap-2.5">
                             <div className="text-right hidden sm:block leading-tight">
                                 <p className="text-sm font-semibold text-gray-900">{user?.name || "User"}</p>
-                                {user?.role && <p className="text-[11px] text-gray-500 capitalize">{user.role === 'agent' ? 'Affiliate partner' : user.role}</p>}
+                                {user?.role && <p className="text-[11px] text-gray-500 capitalize">{user.role === 'agent' ? 'Affiliate partner' : immigration ? user.role.replaceAll('_', ' ') : user.role}</p>}
                             </div>
                             {hr?.enabled && (hr?.employee || hr?.permissions?.preview) ? <ProfileMenu /> : (
                             <div
@@ -546,7 +554,7 @@ export default function DashboardLayout({
                 <main className="md-workspace-main flex-1 overflow-y-auto px-4 md:px-8 pb-8 pt-2">
                     {/* Cross-portal admin banner — shown when an admin user is viewing a department portal. */}
                     {(user?.role === "admin" || user?.role === "super_admin") && url.startsWith("/portal/") && (
-                        <div className="mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-gray-900 text-white text-sm shadow-sm">
+                        <div className="lv-access mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-gray-900 text-white text-sm shadow-sm">
                             <div className="flex items-center gap-2">
                                 <Eye size={15} className="text-gray-300" />
                                 <span className="text-gray-300">Viewing as <span className="text-white font-semibold capitalize">{subtitle || "portal"}</span> — admin access</span>
@@ -556,7 +564,7 @@ export default function DashboardLayout({
                             </Link>
                         </div>
                     )}
-                    {!adminWorkspace && !isMediaDrive && <h1 className="text-2xl font-bold text-gray-900 lg:hidden mb-6 tracking-tight">{getPageTitle()}</h1>}
+                    {!workspace && !isMediaDrive && <h1 className="text-2xl font-bold text-gray-900 lg:hidden mb-6 tracking-tight">{getPageTitle()}</h1>}
                     <ClockWidget />
                     {children}
                 </main>
