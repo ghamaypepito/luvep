@@ -1,13 +1,13 @@
-name: Deploy to Staging
+name: Deploy TKT-XEQCSP to staging
 
 on:
   push:
     branches:
-      - staging
+      - ops/staging-xeqcsp-case-vif
 
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04-arm
 
     steps:
       - name: Checkout code
