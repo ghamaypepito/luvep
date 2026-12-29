@@ -1,3 +1,5 @@
+import { useState } from "react";
+import { ClassicView } from "../immigration/ClassicView";
 import DashboardLayout from "./DashboardLayout";
 import { usePage } from "@inertiajs/react";
 import {
@@ -11,6 +13,28 @@ import {
 
 export default function ImmigrationLayout({ children }) {
     const { props } = usePage();
+    const userId = props.auth?.user?.id;
+    return <Portal key={userId} storageKey={userId && `luvep.immigration.classic.${userId}`}>{children}</Portal>;
+}
+
+function Portal({ storageKey, children }) {
+    const { props } = usePage();
+    const [classic, setClassic] = useState(() => {
+        try { return !!storageKey && window.localStorage.getItem(storageKey) === "true"; }
+        catch { return false; }
+    });
+    const toggleView = () => {
+        setClassic(!classic);
+        try { if (storageKey) window.localStorage.setItem(storageKey, String(!classic)); }
+        catch { /* Keep the choice in memory when storage is unavailable. */ }
+    };
+    const viewSwitch = (
+        <button type="button" role="switch" aria-label="Classic view" aria-checked={classic}
+            title={classic ? "Switch to the new view" : "Switch to the original view"}
+            className="im-view-switch" onClick={toggleView}>
+            <span aria-hidden="true" /> Classic view
+        </button>
+    );
     const badges = props?.sidebarBadges?.immigration || {};
 
     const NAV = [
@@ -86,8 +110,11 @@ export default function ImmigrationLayout({ children }) {
     ];
 
     return (
-        <DashboardLayout brand="EP." subtitle="Immigration Portal" accent="bg-[#009688]" nav={NAV}>
-            {children}
-        </DashboardLayout>
+        <ClassicView.Provider value={classic}>
+            <DashboardLayout immigration={!classic} viewSwitch={viewSwitch}
+                brand="EP." subtitle="Immigration Portal" accent="bg-[#105c4d]" nav={NAV}>
+                {children}
+            </DashboardLayout>
+        </ClassicView.Provider>
     );
 }

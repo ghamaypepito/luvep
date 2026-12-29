@@ -267,7 +267,7 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
     const total = distribution.reduce((sum, d) => sum + (d.count || 0), 0);
 
     return (
-        <div className="space-y-5 max-w-[1400px] mx-auto pb-12">
+        <div className="im-cases space-y-5 max-w-[1400px] mx-auto pb-12">
             <Head title="Cases — Immigration" />
 
             {/* Overview: stage graph fills the left, priority cards sit in a
@@ -289,7 +289,7 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
             {/* Search + Add-new share one row, outside the table. Search runs
                 across the active tab (use the "All Assessments" tab to search
                 every case by name). */}
-            <div className="flex items-center gap-3">
+            <div className="im-case-search flex items-center gap-3">
                 <div className="relative flex-1 max-w-md">
                     <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                     <input
@@ -312,7 +312,7 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
             </div>
 
             {/* Toolbar */}
-            <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
+            <div className="im-case-list bg-white rounded-2xl border border-gray-100 shadow-sm">
                 {/* Tabs — follow the case through the stage pipeline */}
                 <div className="flex px-4 sm:px-5 border-b border-gray-100 overflow-x-auto">
                     {RENDER_TABS.map((t) => {
@@ -347,7 +347,7 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
                     </Link>}
                 </div>
 
-                <div className="px-4 sm:px-5 py-2.5 flex items-center gap-3 border-b border-gray-100">
+                <div className="im-queue-filter px-4 sm:px-5 py-2.5 flex items-center gap-3 border-b border-gray-100">
                     {stageFilter && (
                         <button
                             type="button"
@@ -402,7 +402,7 @@ export default function ImmigrationCases({ cases = [], distribution = [], priori
 
                 {/* Table */}
                 <div className="overflow-x-auto overflow-y-visible">
-                    <table className="w-full text-left text-xs">
+                    <table className="im-records w-full text-left text-xs">
                         <thead>
                             <tr className="bg-gray-50/60 border-b border-gray-200 text-[11px] font-bold text-gray-500 uppercase tracking-wider">
                                 <th className="pl-4 pr-2 py-3 w-6" />
@@ -1054,7 +1054,7 @@ function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, can
     return (
         <React.Fragment>
             <tr className={`group transition-colors ${isExpanded ? 'bg-amber-50/30' : 'hover:bg-gray-50/50'}`}>
-                <td className="pl-4 pr-2 py-2.5">
+                <td data-field="Details" className="pl-4 pr-2 py-2.5">
                     <button
                         type="button"
                         onClick={onExpand}
@@ -1066,7 +1066,7 @@ function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, can
                 </td>
 
                 {/* Case (avatar + name) */}
-                <td className="px-3 py-2.5">
+                <td data-field="Case" className="px-3 py-2.5">
                     <CaseNameWrapper {...caseNameProps}>
                         <div
                             className={`w-8 h-8 rounded-full flex items-center justify-center text-white text-[11px] font-bold flex-shrink-0 overflow-hidden ${c.avatar_url ? `ring-2 ring-offset-1 ${priorityRing(c.immigration_priority)}` : priorityColor(c.immigration_priority)}`}
@@ -1121,7 +1121,7 @@ function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, can
                 </td>
 
                 {/* Stage picker + endorser subtitle */}
-                <td className="px-3 py-2.5">
+                <td data-field="Stage" className="px-3 py-2.5">
                     <StagePicker
                         caseId={c.id}
                         stages={stages}
@@ -1144,12 +1144,12 @@ function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, can
                 </td>
 
                 {/* Visa picker (inline inz_visa_type edit) */}
-                <td className="px-3 py-2.5">
+                <td data-field="Visa" className="px-3 py-2.5">
                     <VisaPicker caseId={c.id} visaTypes={visaTypes} value={c.inz_visa_type || ''} readOnly={readOnly} />
                 </td>
 
                 {/* Country */}
-                <td className="px-3 py-2.5">
+                <td data-field="Country" className="px-3 py-2.5">
                     {c.country
                         ? <span className="text-sm text-gray-700">{c.country}</span>
                         : <span className="text-gray-300">—</span>}
@@ -1158,7 +1158,7 @@ function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, can
                 {/* Docs — checklist progress only. File history lives in the
                     row menu / the case's Documents tab so the two aren't
                     conflated. */}
-                <td className="px-3 py-2.5">
+                <td data-field="Docs" className="px-3 py-2.5">
                     {hasDocs ? (
                         <div className="flex items-center gap-2 min-w-[100px]">
                             <div className="h-1.5 flex-1 rounded-full bg-gray-100 overflow-hidden">
@@ -1178,14 +1178,14 @@ function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, can
                     text). The colour is a separate staleness dot driven by days
                     since last activity, so "long" and "stuck" don't get
                     conflated. */}
-                <td className="px-3 py-2.5 whitespace-nowrap">
+                <td data-field="Refer" className="px-3 py-2.5 whitespace-nowrap">
                     <CustodyCell c={c} meId={meId} />
                 </td>
 
                 {/* Updated — the last staff activity on this case: when, who,
                     and what they changed. `updated_at` already carries the
                     last-activity stamp from the server. */}
-                <td className="px-3 py-2.5 whitespace-nowrap">
+                <td data-field="Updated" className="px-3 py-2.5 whitespace-nowrap">
                     {c.updated_at ? (
                         <div className="flex flex-col">
                             <span className="text-xs text-gray-700 tabular-nums">
@@ -1209,7 +1209,7 @@ function CaseRow({ c, meId = null, stages, visaTypes = [], readOnly = false, can
 
                 {/* Actions — collapsed into a three-dot menu. Mirrors
                     the row-menu pattern in portal/sales/Leads.jsx. */}
-                <td className="px-3 py-2.5 pr-4 text-right">
+                <td data-field="Actions" className="px-3 py-2.5 pr-4 text-right">
                     {readOnly ? null : <RowMenu
                         items={[
                             c.tracking_code && {
