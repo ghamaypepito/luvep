@@ -107,12 +107,16 @@ try {
     }
 
     $token = getenv('QA_TOKEN');
-    $require($mode === 'send' && Str::isUuid($token), 'Invalid send verification input.');
+    $require(in_array($mode, ['send', 'diagnose-save'], true) && Str::isUuid($token), 'Invalid verification input.');
     $staff = User::where('email', $staffEmail)->sole();
     $case = Lead::where('email', $clientEmail)->sole();
     Auth::setUser($staff);
     Mail::fake();
     $flow = app(EngagementPackWorkflow::class);
+    if ($mode === 'diagnose-save') {
+        $flow->save($case, $token);
+        exit;
+    }
     $agreement = $case->documents()->where('source_variant', 'engagement:written_agreement')->sole();
     $agreementBefore = $agreement->getAttributes();
     $agreementPdf = Storage::disk('local')->get($agreement->file_path);

@@ -33,14 +33,25 @@ try {
     await fee.fill('2300');
     await modal.getByRole('button', { name: 'Generate invoice', exact: true }).click();
     await expect(modal.getByText('NZD 3,930.00', { exact: true })).toBeVisible();
+    await expect(modal.getByRole('img', { name: /^Page 1 of/ })).toBeVisible();
     await modal.screenshot({ path: 'proof/01-generate-revised-invoice.png' });
-    await modal.getByRole('button', { name: 'Save as Draft', exact: true }).click();
-    await expect(modal.getByText('Draft saved. Ready to review the email.')).toBeVisible();
+    const [save] = await Promise.all([
+        page.waitForResponse(res => res.url().endsWith('/engagement/save') && res.request().method() === 'POST'),
+        modal.getByRole('button', { name: 'Save as Draft', exact: true }).click(),
+    ]);
+    if (save.status() >= 500) {
+        const { token } = save.request().postDataJSON();
+        assert.match(token, /^[a-f0-9-]{36}$/);
+        execFileSync(process.argv[3], ['diagnose-save', token], { stdio: 'inherit' });
+    }
+    assert.equal(save.status(), 200, (await save.json().catch(() => ({}))).message);
+    await expect(modal.getByText('Draft saved. Ready to review the email.')).toBeVisible({ timeout: 15000 });
     await modal.getByRole('button', { name: 'Close', exact: true }).click();
     await page.reload();
     await button.click();
     await expect(fee).toHaveValue('2300');
     await expect(modal.getByRole('heading', { name: /^Saved draft INV-/ })).toBeVisible();
+    await expect(modal.getByRole('img', { name: /^Page 1 of/ })).toBeVisible();
     await modal.screenshot({ path: 'proof/02-reopened-revision-draft.png' });
     const [response] = await Promise.all([
         page.waitForResponse(res => res.url().endsWith('/engagement/review')),
@@ -53,6 +64,7 @@ try {
     const reviewModal = page.getByRole('dialog', { name: 'Verify & Email', exact: true });
     await expect(reviewModal.getByRole('heading', { name: 'Attachments (1)' })).toBeVisible();
     await reviewModal.getByRole('checkbox').check();
+    await expect(reviewModal.getByRole('img', { name: /^Page 1 of/ })).toBeVisible();
     await reviewModal.screenshot({ path: 'proof/03-verify-invoice-only-email.png' });
     const download = await page.request.get(review.documents[0].preview_url + '?download=1');
     assert.equal(download.status(), 200);
