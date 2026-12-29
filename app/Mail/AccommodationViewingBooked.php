@@ -17,6 +17,7 @@ class AccommodationViewingBooked extends Mailable implements ShouldQueue
         public string $address,
         public string $date,
         public string $time,
+        public ?int $attendeeId = null,
     ) {}
 
     public function envelope(): Envelope
@@ -32,5 +33,11 @@ class AccommodationViewingBooked extends Mailable implements ShouldQueue
     public function content(): Content
     {
         return new Content(view: 'emails.accommodation-viewing-booked');
+    }
+
+    public function headers(): \Illuminate\Mail\Mailables\Headers
+    {
+        return \App\Services\Accommodation\RecordCommunications::headers(isset($this->attendeeId)
+            ? ['type' => 'attendee', 'id' => $this->attendeeId] : null);
     }
 }

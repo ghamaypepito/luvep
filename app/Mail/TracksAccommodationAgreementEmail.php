@@ -8,6 +8,12 @@ use Illuminate\Support\Facades\DB;
 trait TracksAccommodationAgreementEmail
 {
     public ?int $agreementEmailId = null;
+    public ?array $accommodationRecord = null;
+
+    public function headers(): \Illuminate\Mail\Mailables\Headers
+    {
+        return \App\Services\Accommodation\RecordCommunications::headers($this->accommodationRecord ?? null);
+    }
 
     public function send($mailer)
     {

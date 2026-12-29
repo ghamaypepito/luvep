@@ -82,4 +82,12 @@ class ViewingConfirmationMail extends Mailable implements ShouldQueue
             ],
         );
     }
+
+    public function headers(): \Illuminate\Mail\Mailables\Headers
+    {
+        return \App\Services\Accommodation\RecordCommunications::headers(
+            $this->booking->id && $this->booking->service_type === 'Accommodation Viewing'
+                ? ['type' => 'viewing', 'id' => $this->booking->id] : null,
+        );
+    }
 }

@@ -100,6 +100,13 @@ class AgreementEmail
         try {
             $event = $agreement->emails()->create(['kind' => $kind]);
             $mail->agreementEmailId = $event->id;
+            if ($kind !== 'exalt_copy') {
+                $mail->accommodationRecord = match (true) {
+                    (bool) $agreement->tenant_id => ['type' => 'tenant', 'id' => $agreement->tenant_id],
+                    (bool) $agreement->eoi_submission_id => ['type' => 'enquiry', 'id' => $agreement->eoi_submission_id],
+                    default => ['type' => 'review', 'id' => 0],
+                };
+            }
             Mail::to($recipient)->queue($mail);
 
             return true;

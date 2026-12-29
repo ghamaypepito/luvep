@@ -31,6 +31,7 @@ export default function ColdLeadDetails({ enquiry }) {
             <div className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
                 <a href={"mailto:" + enquiry.email} className="break-all text-emerald-800 underline">{enquiry.email}</a>
                 <a href={"tel:" + enquiry.phone} className="text-emerald-800 underline">{enquiry.phone}</a>
+                <Link href={`/portal/accommodation/communications/home-enquiry/${enquiry.id}`} className="font-semibold text-emerald-800 hover:underline">Communications</Link>
             </div>
             <dl className="mt-5 divide-y divide-slate-200 border-t border-slate-200 text-sm">
                 {fields.filter(([, value]) => value != null).map(([label, value]) => <div key={label} className="grid gap-1 py-3 sm:grid-cols-[minmax(10rem,1fr)_2fr]">

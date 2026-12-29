@@ -205,9 +205,14 @@ class ComposeController extends Controller
         $strip = fn ($t) => preg_replace('/\{\{.*?\}\}/s', '', (string) $t);
         if ($accommodation) {
             $recipients = $contacts->pluck('name', 'email')->union(array_fill_keys($emails, null));
+            $tenantContacts = $contacts->groupBy('email');
             foreach ($recipients as $email => $name) {
+                $matches = $tenantContacts->get($email, collect());
+                $contact = $matches->count() === 1 ? $matches->first() : null;
+                $record = $contact && str_starts_with($contact['id'], 'tenant:')
+                    ? ['type' => 'tenant', 'id' => (int) substr($contact['id'], 7)] : null;
                 $comms->sendComposedEmail($email, $strip($subject), $strip($body), $attachments, $rawHtml,
-                    cc: $ccFor($email), accommodation: ['recipient_name' => $name]);
+                    cc: $ccFor($email), accommodation: ['recipient_name' => $name, 'communications_record' => $record]);
             }
 
             return back()->with('success', 'Email queued for '.$recipients->count().' recipient'.($recipients->count() === 1 ? '' : 's').'.');

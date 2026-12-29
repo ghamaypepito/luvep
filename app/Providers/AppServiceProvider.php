@@ -73,6 +73,8 @@ class AppServiceProvider extends ServiceProvider
         // Flip a MessageLog from 'queued' to 'sent' once the email actually
         // reaches the mail server (fires on the queue worker).
         Event::listen(MessageSent::class, \App\Listeners\MarkMessageLogSent::class);
+        Event::listen(\Illuminate\Mail\Events\MessageSending::class, [\App\Listeners\TrackAccommodationEmail::class, 'prepare']);
+        Event::listen(MessageSent::class, [\App\Listeners\TrackAccommodationEmail::class, 'sent']);
 
         // Build 12 §2 — advice-bearing content is licence-gated, not
         // role-gated. `approve-advice-bearing` is the class-level ability used

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { router, useForm, usePage } from "@inertiajs/react";
+import { Link, router, useForm, usePage } from "@inertiajs/react";
 import { viewingDate, viewingTime } from "@/lib/viewingSchedule";
 
 const viewingsPath = "/portal/accommodation/viewings";
@@ -84,6 +84,7 @@ function AttendeeList({ slot }) {
                         <div className="min-w-0">
                             <p className="font-semibold">{person.name}</p>
                             <p className="break-all text-slate-600">{person.email} · {person.mobile}</p>
+                            <Link href={`/portal/accommodation/communications/attendee/${person.id}`} className="text-xs font-semibold text-teal-800 hover:underline">Communications</Link>
                             {person.attendance_response && <p className="text-slate-700">
                                 Attendance {person.attendance_response}
                             </p>}

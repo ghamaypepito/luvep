@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\EmailReply;
 use App\Models\Lead;
+use App\Services\Accommodation\RecordCommunications;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
@@ -23,7 +24,7 @@ class SyncEmailReplies extends Command
 
     protected $description = 'Pull inbound email replies from the monitored IMAP mailbox into the system';
 
-    public function handle(): int
+    public function handle(RecordCommunications $accommodation): int
     {
         // Headroom for the IMAP fetch — no PHP time cap (runs on CLI/queue,
         // never the web request), and room to parse large multipart bodies.
@@ -90,6 +91,21 @@ class SyncEmailReplies extends Command
                     // only ever downloads bodies for real lead replies.
                     $fromEmail = strtolower(trim((string) ($message->getFrom()[0]->mail ?? '')));
                     if ($fromEmail === '') {
+                        continue;
+                    }
+                    $inReplyTo = (string) ($message->getInReplyTo() ?? '');
+                    $references = $accommodation->references($inReplyTo, (string) ($message->getReferences() ?? ''));
+                    if ($accommodation->isAccommodationReply($references)) {
+                        if ($mid === '' || \App\Models\AccommodationEmailMessage::where('direction', 'in')
+                            ->where('message_id', trim($mid, '<> '))->exists()) {
+                            continue;
+                        }
+                        $message->parseBody();
+                        $date = $message->getDate();
+                        $body = (string) ($message->getTextBody() ?: strip_tags((string) $message->getHTMLBody()));
+                        $stored += (int) $accommodation->receive($mid, $fromEmail, $references,
+                            $this->decodeHeader((string) ($message->getSubject() ?? '')), $body,
+                            $date instanceof \DateTimeInterface ? $date : now());
                         continue;
                     }
                     $leadId = Lead::whereRaw('LOWER(email) = ?', [$fromEmail])->value('id');

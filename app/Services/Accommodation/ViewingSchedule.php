@@ -184,6 +184,7 @@ class ViewingSchedule
                 $slot->property_address,
                 $slot->startsAt()->format('l, j F Y'),
                 $slot->startsAt()->format('g:i a'),
+                $attendee->id,
             ));
 
             return true;
