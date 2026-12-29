@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { chromium, expect } from '@playwright/test';
+
+const fixture = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+assert.equal(fixture.origin, 'https://staging.epathways.co.nz');
+const browser = await chromium.launch();
+try {
+    const page = await browser.newPage({ baseURL: fixture.origin, viewport: { width: 1360, height: 1080 } });
+    page.setDefaultTimeout(20000);
+    await page.goto('/login');
+    await page.locator('#email').fill(fixture.staffEmail);
+    await page.locator('#password').fill(fixture.password);
+    await page.getByRole('button', { name: 'Login', exact: true }).click();
+    await page.waitForURL(url => url.pathname !== '/login');
+    const listUrl = '/portal/immigration/cases/engagement?search=' + encodeURIComponent(fixture.caseReference);
+    await page.goto(listUrl);
+    const row = page.getByRole('row').filter({ hasText: 'Invoice Revision QA Example' });
+    const button = row.getByRole('button', { name: 'Revise invoice', exact: true });
+    await button.click();
+    const modal = page.getByRole('dialog', { name: 'Revise invoice', exact: true });
+    const fee = modal.getByRole('group', { name: 'Line 1' }).getByLabel('Unit price');
+    await expect(fee).toHaveValue('2070');
+    await fee.fill('2300');
+    await modal.getByRole('button', { name: 'Generate invoice', exact: true }).click();
+    await expect(modal.getByText('NZD 3,930.00', { exact: true })).toBeVisible();
+    await modal.screenshot({ path: 'proof/01-generate-revised-invoice.png' });
+    await modal.getByRole('button', { name: 'Save as Draft', exact: true }).click();
+    await expect(modal.getByText('Draft saved. Ready to review the email.')).toBeVisible();
+    await modal.getByRole('button', { name: 'Close', exact: true }).click();
+    await page.reload();
+    await button.click();
+    await expect(fee).toHaveValue('2300');
+    await expect(modal.getByRole('heading', { name: /^Saved draft INV-/ })).toBeVisible();
+    await modal.screenshot({ path: 'proof/02-reopened-revision-draft.png' });
+    const [response] = await Promise.all([
+        page.waitForResponse(res => res.url().endsWith('/engagement/review')),
+        modal.getByRole('button', { name: 'Verify & Email', exact: true }).click(),
+    ]);
+    assert.equal(response.status(), 200);
+    const review = await response.json();
+    assert.deepEqual(review.to, [fixture.clientEmail]);
+    assert.deepEqual(review.documents.map(file => file.type), ['invoice']);
+    const reviewModal = page.getByRole('dialog', { name: 'Verify & Email', exact: true });
+    await expect(reviewModal.getByRole('heading', { name: 'Attachments (1)' })).toBeVisible();
+    await reviewModal.getByRole('checkbox').check();
+    await reviewModal.screenshot({ path: 'proof/03-verify-invoice-only-email.png' });
+    const download = await page.request.get(review.documents[0].preview_url + '?download=1');
+    assert.equal(download.status(), 200);
+    const pdf = join(process.env.RUNNER_TEMP, 'revised-invoice.pdf');
+    writeFileSync(pdf, await download.body(), { mode: 0o600 });
+    const contents = execFileSync('pdftotext', ['-layout', pdf, '-'], { encoding: 'utf8' });
+    assert.ok(contents.includes('Replaces invoice ' + fixture.invoiceNumber));
+    assert.match(contents, /Includes GST \(15%\)\s+300\.00\s+TOTAL NZD\s+3,930\.00/);
+    execFileSync('pdftoppm', ['-png', '-scale-to', '1450', '-f', '1', '-l', '1', '-singlefile', pdf, 'proof/04-revised-invoice-pdf']);
+    assert.match(review.token, /^[a-f0-9-]{36}$/);
+    console.log(execFileSync(process.argv[3], ['send', review.token], { encoding: 'utf8' }).trim());
+    await page.goto(listUrl);
+    await row.getByText('Invoice history', { exact: true }).click();
+    await expect(row.getByText(fixture.invoiceNumber + ' · Superseded', { exact: true })).toBeVisible();
+    await expect(row.getByText(/INV-\d+ · Current/)).toBeVisible();
+    await expect(row.getByText('Signed', { exact: true })).toBeVisible();
+    await row.screenshot({ path: 'proof/05-current-and-superseded-invoices.png' });
+} finally {
+    await browser.close();
+}
