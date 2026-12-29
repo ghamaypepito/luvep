@@ -4,12 +4,22 @@ import { Languages, Users, Award, ClipboardCheck } from "lucide-react";
 
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 
-export default function EnglishDashboard({ learnerStats = {}, recentLearners = [] }) {
+export default function EnglishDashboard({ learnerStats, recentLearners = [] }) {
+    if (!learnerStats) {
+        return (
+            <div className="space-y-6">
+                <Head title="English Dashboard" />
+                <h1>English Dashboard</h1>
+                <p role="alert">Test figures are unavailable. Please refresh the page to try again.</p>
+            </div>
+        );
+    }
+
     const metricsItems = [
-        ["Learners with test", learnerStats.total ?? 0, Users, null, "across study plans"],
-        ["New this month", learnerStats.this_month ?? 0, Languages, null, "added in last 30 days"],
-        ["IELTS", learnerStats.ielts ?? 0, Award, null, "candidates"],
-        ["PTE", learnerStats.pte ?? 0, ClipboardCheck, null, "candidates"],
+        ["Learners tested", learnerStats.total, Users, null, "Marked as taken"],
+        ["Logged this month", learnerStats.this_month, Languages, null, "By study plan date"],
+        ["IELTS taken", learnerStats.ielts, Award, null, `${learnerStats.ielts_pending} pending`],
+        ["PTE taken", learnerStats.pte, ClipboardCheck, null, `${learnerStats.pte_pending} pending`],
     ];
 
     return (
@@ -23,8 +33,8 @@ export default function EnglishDashboard({ learnerStats = {}, recentLearners = [
 
             <div className="bg-white rounded-3xl border border-gray-50 shadow-sm overflow-hidden">
                 <div className="px-6 py-5 flex items-center justify-between">
-                    <h2 className="text-lg font-bold text-gray-900">Recent learners</h2>
-                    <span className="text-xs text-gray-400">From lead study plans flagged as having taken an English test</span>
+                    <h2 className="text-lg font-bold text-gray-900">Recent test records</h2>
+                    <span className="text-xs text-gray-400">Study plans marked as taken</span>
                 </div>
                 <div className="overflow-x-auto">
                     <table className="w-full text-left">
@@ -39,11 +49,11 @@ export default function EnglishDashboard({ learnerStats = {}, recentLearners = [
                         </thead>
                         <tbody className="divide-y divide-gray-50">
                             {recentLearners.length === 0 ? (
-                                <tr><td colSpan={5} className="px-6 py-12 text-center text-gray-400 text-sm">No learners yet.</td></tr>
+                                <tr><td colSpan={5} className="px-6 py-12 text-center text-gray-400 text-sm">No tests marked as taken.</td></tr>
                             ) : recentLearners.map((l) => (
                                 <tr key={l.id} className="hover:bg-gray-50/40">
                                     <td className="px-6 py-3"><div className="font-semibold text-gray-900 text-sm">{l.name}</div><div className="text-xs text-gray-400">{l.email || "—"}</div></td>
-                                    <td className="px-6 py-3 text-sm text-gray-600">{l.test_type || "—"}</td>
+                                    <td className="px-6 py-3 text-sm text-gray-600">{l.test_type?.trim() || "Unspecified"}</td>
                                     <td className="px-6 py-3 text-sm text-gray-600">{l.test_score || "—"}</td>
                                     <td className="px-6 py-3 text-sm text-gray-500">{fmtDate(l.test_date)}</td>
                                     <td className="px-6 py-3 text-sm text-gray-500">{fmtDate(l.created_at)}</td>
@@ -55,8 +65,8 @@ export default function EnglishDashboard({ learnerStats = {}, recentLearners = [
             </div>
 
             <div className="bg-emerald-50 border border-emerald-100 rounded-3xl p-6 text-sm text-emerald-900">
-                <p className="font-semibold mb-1">Scaffold portal</p>
-                <p className="text-emerald-800/80">English-language classes, learners, and assessments don't have dedicated tables yet — these counts are sourced from existing lead study plans. Wire dedicated models when the English module's data needs grow.</p>
+                <p className="font-semibold mb-1">Other test types ({learnerStats.other}) · Unspecified ({learnerStats.unspecified})</p>
+                <p>Each learner counts once in the total and once per test type taken. Academic tests count under IELTS or PTE. Pending selections and archived leads are excluded from taken counts.</p>
             </div>
         </div>
     );
