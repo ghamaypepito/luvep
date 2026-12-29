@@ -26,7 +26,7 @@ class PortalInvoiceReceivables
         ];
     }
 
-    private function isDraft(LeadDocument $invoice): bool
+    public function isDraft(LeadDocument $invoice): bool
     {
         return $invoice->status !== LeadDocument::STATUS_STAFF_SHARED && empty($invoice->notes['engagement_sent_at'])
             && (!empty($invoice->notes['engagement_pack_id']) || ($invoice->notes['invoice_finance']['draft'] ?? false));
