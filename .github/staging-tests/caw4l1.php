@@ -86,6 +86,14 @@ try {
         $agreement = $case->documents()->where('source_variant', 'engagement:written_agreement')->sole();
         $agreement->update(['client_signed_at' => now(), 'client_signer_name' => 'Invoice QA Client']);
         $invoice = $case->documents()->where('source_variant', 'invoice')->sole();
+        // The fixture is seeded as the deployment user and edited via PHP-FPM.
+        // Give the shared staging group access to this disposable case directory.
+        $disk = Storage::disk('local');
+        $directory = dirname($disk->path($invoice->file_path));
+        $require(chmod($directory, 02770), 'Cannot grant staging web group access to the fixture directory.');
+        foreach ($case->documents as $document) {
+            $require(chmod($disk->path($document->file_path), 0660), 'Cannot grant staging web group access to the fixture PDF.');
+        }
         $require($invoice->receivable()->exists(), 'Original invoice did not post.');
         DB::beginTransaction();
         try {
@@ -114,6 +122,29 @@ try {
     Mail::fake();
     $flow = app(EngagementPackWorkflow::class);
     if ($mode === 'diagnose-save') {
+        $logs = glob(storage_path('logs/laravel*.log'));
+        usort($logs, fn ($first, $second) => filemtime($second) <=> filemtime($first));
+        if ($logs) {
+            $log = new SplFileObject($logs[0]);
+            $log->seek(PHP_INT_MAX);
+            $end = $log->key();
+            $log->seek(max(0, $end - 300));
+            $recent = '';
+            while (! $log->eof()) {
+                $recent .= $log->fgets();
+            }
+            foreach (array_reverse(preg_split('/(?=^\[\d{4}-\d{2}-\d{2} )/m', $recent)) as $entry) {
+                if (str_contains($entry, 'EngagementPackWorkflow')) {
+                    if (preg_match('/"exception":"\[object\] \(([\w\\\]+)\(code: [^)]*\): .*? at ([^:\n]+:\d+)/', $entry, $match)) {
+                        fwrite(STDERR, "HTTP save exception: {$match[1]} at ".basename($match[2]).PHP_EOL);
+                    }
+                    if (str_contains($entry, 'The document PDF could not be saved.')) {
+                        fwrite(STDERR, "HTTP save could not write the fixture PDF.\n");
+                    }
+                    break;
+                }
+            }
+        }
         $flow->save($case, $token);
         exit;
     }
