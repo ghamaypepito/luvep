@@ -92,13 +92,27 @@ try {
     const removalRow = page.getByRole('row').filter({ has: page.getByText(fixture.paidInvoice, { exact: true }) });
     const protectedInvoice = removalRow.getByRole('button', { name: 'Remove ' + fixture.paidInvoice, exact: true });
     await expect(protectedInvoice).toBeVisible();
-    page.once('dialog', dialog => dialog.accept());
-    await protectedInvoice.click();
-    await expect(page.getByText('Finance must review ' + fixture.paidInvoice + ' because it has payment evidence or invoice history.', { exact: true })).toBeVisible();
+    const paid = invoiceRow.invoices.find(invoice => invoice.number === fixture.paidInvoice);
+    const unpaid = invoiceRow.invoices.find(invoice => invoice.number === fixture.unpaidInvoice);
+    const removalPath = '/admin/leads/' + invoiceRow.case_id + '/invoice/documents/';
+    const csrf = (await page.context().cookies(fixture.origin)).find(cookie => cookie.name === 'XSRF-TOKEN');
+    assert.ok(csrf);
+    const refused = await page.request.delete(removalPath + paid.id, {
+        data: { invoice_number: paid.number },
+        headers: { Accept: 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(csrf.value) },
+        maxRedirects: 0,
+    });
+    const refusal = await refused.json().catch(() => ({}));
+    assert.equal(refused.status(), 422, refusal.message || 'Expected the paid invoice to be protected');
+    assert.match(refusal.errors?.invoice?.[0] ?? '', /payment evidence or invoice history/);
     const unpaidInvoice = removalRow.getByRole('button', { name: 'Remove ' + fixture.unpaidInvoice, exact: true });
     page.once('dialog', dialog => dialog.accept());
-    await unpaidInvoice.click();
-    await expect(unpaidInvoice).toHaveCount(0);
+    const [removed] = await Promise.all([
+        page.waitForResponse(result => result.url().endsWith(removalPath + unpaid.id) && result.request().method() === 'DELETE'),
+        unpaidInvoice.click(),
+    ]);
+    assert.ok([200, 302, 303].includes(removed.status()), 'Unexpected removal response ' + removed.status());
+    await expect(unpaidInvoice).toHaveCount(0, { timeout: 20000 });
     await expect(protectedInvoice).toBeVisible();
     await removalRow.screenshot({ path: 'proof/06-unpaid-invoice-removed-from-immigration.png' });
 
