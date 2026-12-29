@@ -63,11 +63,12 @@ export default function DashboardLayout({
     settingsNav = [],
     footerNav = [],
     immigration = false,
+    viewSwitch = null,
 }) {
     const { hr } = usePage().props;
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [showUnifiedCrm, setShowUnifiedCrm] = useState(false);
-    const { url, props } = usePage();
+    const { url, props, component } = usePage();
     const user = props.auth?.user;
     const [folded, setFolded] = useState(false);
     const path = url.split(/[?#]/)[0].replace(/\/$/, "");
@@ -505,6 +506,7 @@ export default function DashboardLayout({
                                 <span className="lv-crumb">{subtitle} <ChevronRight size={14} /> <b>{getPageTitle()}</b></span>
                             )}
                         </> : isMediaDrive ? <p className="md-workspace-context hidden lg:block">Workspace <span>/ Media Drive</span></p> : <h1 className="text-2xl font-bold text-gray-900 hidden lg:block tracking-tight">{getPageTitle()}</h1>}
+                        {viewSwitch}
                     </div>
 
                     <div className={workspace ? "lv-tools flex items-center" : "flex items-center gap-4 lg:gap-5 mt-2"}>
@@ -551,7 +553,7 @@ export default function DashboardLayout({
 
                 <PreviewBanner />
                 {/* Content */}
-                <main className="md-workspace-main flex-1 overflow-y-auto px-4 md:px-8 pb-8 pt-2">
+                <main data-im-page={immigration ? component?.split("/").pop() : undefined} className="md-workspace-main flex-1 overflow-y-auto px-4 md:px-8 pb-8 pt-2">
                     {/* Cross-portal admin banner — shown when an admin user is viewing a department portal. */}
                     {(user?.role === "admin" || user?.role === "super_admin") && url.startsWith("/portal/") && (
                         <div className="lv-access mb-4 flex items-center justify-between gap-3 px-4 py-2.5 rounded-2xl bg-gray-900 text-white text-sm shadow-sm">
