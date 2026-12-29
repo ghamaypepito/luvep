@@ -976,7 +976,7 @@ class ImmigrationController extends Controller
                         // The grand total — our fees (incl GST if quoted so) + INZ
                         // disbursements across the family. Drives the "Total amount"
                         // column; falls back to the ex-GST fee for older rows.
-                        'total_amount' => $packInvoice?->notes['invoice_revision_of'] ? (float) $packInvoice->invoice_total
+                        'total_amount' => ! empty($packInvoice?->notes['invoice_revision_of']) ? (float) $packInvoice->invoice_total
                             : ($first->notes['engagement_total'] ?? ($lead?->engagement_total_amount !== null ? (float) $lead->engagement_total_amount : null)),
                         // Consolidated summary the table shows instead of every
                         // file — include the bundled invoice so it matches the
@@ -1063,6 +1063,7 @@ class ImmigrationController extends Controller
                 'cases' => [],
                 'documents' => \App\Services\Immigration\EngagementDocumentGenerator::catalogue(),
                 'generated' => [],
+                'loadError' => true,
                 'signers' => $this->signingAdvisers(),
                 'default_signer_id' => $this->defaultSignerId(),
                 'me_id' => auth()->id(),

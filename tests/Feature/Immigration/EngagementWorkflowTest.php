@@ -70,6 +70,25 @@ class EngagementWorkflowTest extends TestCase
             ->assertOk()->json();
     }
 
+    public function test_generated_engagements_include_invoices_saved_before_revision_metadata(): void
+    {
+        $saved = $this->save();
+        $invoice = $this->lead->documents()->where('source_variant', 'invoice')->sole();
+        $notes = $invoice->notes;
+        unset($notes['invoice_revision_of'], $notes['invoice_items']);
+        $invoice->update(['notes' => $notes]);
+
+        foreach (['', '?q=Fixture'] as $query) {
+            $this->get('/portal/immigration/cases/engagement'.$query)->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->missing('loadError')
+                    ->has('generated', 1)
+                    ->where('generated.0.pack_id', $saved['pack_id'])
+                    ->where('generated.0.total_amount', $notes['engagement_total'])
+                    ->where('generated.0.has_invoice', true));
+        }
+    }
+
     public function test_sent_invoice_revision_keeps_agreement_and_emails_only_updated_invoice(): void
     {
         $base = "/admin/leads/{$this->lead->id}/engagement";
