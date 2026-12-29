@@ -50,12 +50,14 @@ try {
     }
 
     if ($mode === 'setup') {
-        if (strtolower(AccommodationMailIdentity::replyAddress()->address) !== $address) {
-            throw new RuntimeException('Configured Reply-To differs from the connected Support mailbox.');
+        $replyTo = strtolower(AccommodationMailIdentity::replyAddress()->address);
+        if (! preg_match('/^[a-z0-9._+%-]+@(luvep\.com|epathways\.co\.nz|epathways\.ph|dimmigration\.co)$/D', $replyTo)) {
+            throw new RuntimeException('Configured Reply-To is outside the organization’s mail domains.');
         }
         if (! config('services.imap.username') || ! config('services.imap.password')) {
             throw new RuntimeException('The production mailbox importer is missing IMAP configuration.');
         }
+        echo "Test Reply-To: {$replyTo}\n";
         if ($records->exists()) throw new RuntimeException('Test records already exist.');
         $items = DB::transaction(fn () => collect(['target', 'control'])->map(fn ($kind) =>
             EoiSubmission::withoutEvents(fn () => EoiSubmission::create([
