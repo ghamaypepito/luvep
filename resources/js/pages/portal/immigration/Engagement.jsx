@@ -379,10 +379,10 @@ export default function Engagement({ cases = [], documents = [], generated = [],
                                                 ) : (
                                                     <div className="text-[11px] text-gray-300">No client link</div>
                                                 )}
-                                                {c.invoice_history?.length > 1 && <details className="text-[11px]">
+                                                {(c.invoice_history?.length > 1 || c.invoice_history?.some((invoice) => invoice.voided)) && <details className="text-[11px]">
                                                     <summary className="cursor-pointer font-semibold text-teal-800">Invoice history</summary>
                                                     {c.invoice_history.map((invoice) => <a key={invoice.id} href={invoice.url} target="_blank" rel="noreferrer"
-                                                        className="block py-1 text-teal-800 underline">{invoice.number}{invoice.superseded ? " · Superseded" : " · Current"}</a>)}
+                                                        className="block py-1 text-teal-800 underline">{invoice.number}{invoice.voided ? " · Void" : invoice.superseded ? " · Superseded" : " · Current"}</a>)}
                                                 </details>}
                                             </div>
                                         </td>

@@ -22,7 +22,8 @@ class EngagementInvoiceRevision
         $notes = $invoice->notes ?? [];
         if (empty($notes['engagement_sent_at']) || empty($notes['engagement_pack_id'])
             || ! $invoice->invoice_number || ! $invoice->invoice_total
-            || $invoice->status === LeadDocument::STATUS_REJECTED || ! empty($notes['invoice_replaced_by'])) {
+            || $invoice->status === LeadDocument::STATUS_REJECTED
+            || ! empty($notes['invoice_replaced_by']) || ! empty($notes['invoice_voided_from_immigration_at'])) {
             $this->fail('Choose the current sent invoice from an engagement.');
         }
 

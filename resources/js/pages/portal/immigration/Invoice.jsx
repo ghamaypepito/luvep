@@ -73,7 +73,7 @@ function CaseDetails({ row = {} }) {
  */
 export default function Invoice({
     cases = [], generated = [], suggestions = [], proofs = [], drafts = [], nextNumber = null,
-    financeWorkspace = false, canDeleteInvoiceDrafts = false, paymentSummary = null, canManageRefunds = false,
+    financeWorkspace = false, canDeleteInvoiceDrafts = false, paymentSummary = null, canManageRefunds = false, canVoidCaseInvoices = false,
 }) {
     const [modalOpen, setModalOpen] = useState(false);
     const [view, setView] = useState("invoices");
@@ -263,9 +263,7 @@ export default function Invoice({
                                                 </div>
                                             )}
                                         </td>
-                                        {/* Actions — icon-only View/Download per invoice (aligned
-                                            to the Invoices column), then the row-level tracker
-                                            link and delete. */}
+                                        {/* Keep each action aligned with its invoice. */}
                                         <td className="px-3 py-3 pr-4 whitespace-nowrap">
                                             <div className="flex flex-col gap-2 items-end">
                                                 {c.invoices.map((iv) => (
@@ -280,11 +278,11 @@ export default function Invoice({
                                                            className="w-6 h-6 rounded-md flex items-center justify-center text-gray-400 hover:bg-gray-100 hover:text-gray-900 transition-colors">
                                                             <Download size={13} />
                                                         </a>
+                                                        {!financeWorkspace && !iv.superseded && iv.number && (!iv.issued || canVoidCaseInvoices) && (
+                                                            <RemoveInvoiceButton caseId={c.case_id} invoice={iv} />
+                                                        )}
                                                     </div>
                                                 ))}
-                                                <div className="pt-2 mt-0.5 border-t border-gray-100 w-full flex items-center justify-end gap-1">
-                                                    <DeleteInvoicesButton caseId={c.case_id} caseName={c.case_name} count={c.invoices.length} />
-                                                </div>
                                             </div>
                                         </td>
                                     </tr>
@@ -503,21 +501,26 @@ function SuggestionStrip({ suggestions, onGenerate }) {
     );
 }
 
-function DeleteInvoicesButton({ caseId, caseName, count }) {
+function RemoveInvoiceButton({ caseId, invoice }) {
     const [busy, setBusy] = useState(false);
     const remove = () => {
-        if (! confirm(`Delete all ${count} invoice${count === 1 ? "" : "s"} for ${caseName}? This removes the files permanently.`)) return;
+        const message = invoice.issued
+            ? "Remove " + invoice.number + " from the active list and void its linked Finance receivable? The invoice PDF stays in the case history."
+            : "Permanently delete draft " + invoice.number + "?";
+        if (! confirm(message)) return;
         setBusy(true);
-        router.delete(`/admin/leads/${caseId}/invoice/documents`, {
+        router.delete("/admin/leads/" + caseId + "/invoice/documents/" + invoice.id, {
+            data: { invoice_number: invoice.number },
             preserveScroll: true,
-            onError: () => toast.error("Could not delete the invoices."),
+            onError: (errors) => toast.error([errors.invoice, errors.document].flat().find(Boolean) || "Could not remove the invoice."),
             onFinish: () => setBusy(false),
         });
     };
     return (
         <button
             type="button" onClick={remove} disabled={busy}
-            title={`Delete all ${count} invoice${count === 1 ? "" : "s"} for ${caseName}`}
+            title={(invoice.issued ? "Remove " : "Delete draft ") + invoice.number}
+            aria-label={(invoice.issued ? "Remove " : "Delete draft ") + invoice.number}
             className="w-7 h-7 rounded-lg border border-gray-200 flex items-center justify-center text-rose-500 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 transition-colors disabled:opacity-40"
         >
             {busy ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
