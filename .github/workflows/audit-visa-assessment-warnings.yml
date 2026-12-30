@@ -17,10 +17,10 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
-          ssh -o ConnectTimeout=15 -o ConnectionAttempts=3 -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" 'cd /var/www/epathways-production && php' <<'PHP'
+          audit=$(ssh -o ConnectTimeout=15 -o ConnectionAttempts=3 -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" 'cd /var/www/epathways-production && php' <<'PHP'
           <?php
           use App\Http\Controllers\Concerns\SyncsIntakeToCase;
-          use App\Models\{CaseVifLink, FamilyIntake, Lead, PreScreening, ResidentIntake, StudentIntake, VisitorIntake, WorkIntake};
+          use App\Models\{Assessment, CaseVifLink, FamilyIntake, Lead, PreScreening, ResidentIntake, StudentIntake, VisitorIntake, WorkIntake};
           use App\Services\Immigration\AssessmentCaseLink;
           use Illuminate\Support\Facades\DB;
           use Illuminate\Support\Str;
@@ -43,10 +43,12 @@ jobs:
               'visitor' => VisitorIntake::class, 'family' => FamilyIntake::class];
           $counts = [];
           foreach ($typeMap as $type => $class) {
-              $intakes = $class::with('assessment')->latest()->limit(200)->get();
+              $intakes = $class::latest()->limit(200)->get();
+              $assessments = Assessment::where('intakeable_type', $class)->whereIn('intakeable_id', $intakes->pluck('id'))
+                  ->get()->keyBy('intakeable_id');
               $counts[$type] = $intakes->count();
               foreach ($intakes as $intake) {
-                  $assessment = $intake->assessment;
+                  $assessment = $assessments->get($intake->id);
                   $resolution = $resolver->resolve($intake, $assessment);
                   if (! $resolution['conversion_issue']) continue;
                   $pre = $prescreens->get($intake->getMorphClass().':'.$intake->id);
@@ -95,3 +97,6 @@ jobs:
           }
           echo 'AUDIT_TOTALS '.json_encode($counts, JSON_THROW_ON_ERROR).PHP_EOL;
           PHP
+          )
+          echo "$audit"
+          grep -q '^AUDIT_TOTALS ' <<< "$audit"
