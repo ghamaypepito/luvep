@@ -7,10 +7,10 @@ use App\Models\ActivityLog;
 use App\Models\EnglishAssessment;
 use App\Models\EnglishClass;
 use App\Models\EnglishClassEnrollment;
+use App\Models\EnglishInstructor;
 use App\Models\EnglishReviewCompletion;
 use App\Models\Lead;
 use App\Models\LeadStudyPlan;
-use App\Models\User;
 use App\Services\ClientPathways;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
@@ -22,6 +22,12 @@ use Illuminate\Validation\ValidationException;
 
 class EnglishController extends Controller
 {
+    private const LEARNER_STAGES = [
+        'PTE Review' => 'PTE Review',
+        'For PTE Mocktest' => 'PTE Mocktest',
+        'For PTE Exam' => 'PTE Test',
+    ];
+
     public function dashboard()
     {
         try {
@@ -148,9 +154,31 @@ class EnglishController extends Controller
         return inertia('portal/english/Learners', [
             'portal'   => 'english',
             'learners' => $learners,
-            'stages'   => Lead::ENGLISH_STAGES,
+            'stages'   => self::LEARNER_STAGES,
+            'legacyStages' => array_values(array_diff(Lead::ENGLISH_STAGES, array_keys(self::LEARNER_STAGES))),
             'filters'  => ['stage' => $stage, 'search' => $search],
         ]);
+    }
+
+    public function updateLearnerStage(Request $request, Lead $lead)
+    {
+        abort_unless($request->user()->is_active, 403);
+
+        $data = $request->validate([
+            'stage' => ['required', Rule::in(array_keys(self::LEARNER_STAGES))],
+        ]);
+
+        DB::transaction(function () use ($lead, $data) {
+            $learner = Lead::where('is_english_student', true)->whereKey($lead->id)->lockForUpdate()->firstOrFail();
+
+            if ($learner->english_stage !== $data['stage']) {
+                $learner->english_stage = $data['stage'];
+                $learner->pushStageHistory('english', $learner->english_stage, $learner->english_assignee);
+                $learner->save();
+            }
+        });
+
+        return back()->with('success', 'Learner stage updated.');
     }
 
     public function completeReview(Request $request, Lead $lead)
@@ -244,6 +272,7 @@ class EnglishController extends Controller
         $classes = EnglishClass::query()
             ->with([
                 'instructor:id,name',
+                'englishInstructor:id,name',
                 'enrollments.lead:id,first_name,last_name,email,lead_id',
             ])
             ->when($status, fn ($q) => $q->where('status', $status))
@@ -256,7 +285,7 @@ class EnglishController extends Controller
             'portal'            => 'english',
             'classes'           => $classes,
             'statuses'          => EnglishClass::STATUSES,
-            'instructorOptions' => $this->instructorOptions(),
+            'instructorOptions' => EnglishInstructor::orderBy('name')->orderBy('id')->get(['id', 'name']),
             'learnerOptions'    => $this->learnerOptions(),
             'filters'           => ['status' => $status],
             'focusClassId'      => $focusId ? (int) $focusId : null,
@@ -281,7 +310,11 @@ class EnglishController extends Controller
     public function updateClass(Request $request, $id)
     {
         $class = EnglishClass::findOrFail($id);
-        $class->update($this->validateClass($request));
+        $data = $this->validateClass($request);
+        if (array_key_exists('english_instructor_id', $data)) {
+            $data['instructor_id'] = null;
+        }
+        $class->update($data);
 
         return back()->with('success', "Class \"{$class->name}\" updated.");
     }
@@ -331,7 +364,7 @@ class EnglishController extends Controller
         return $request->validate([
             'name'          => 'required|string|max:191',
             'description'   => 'nullable|string|max:5000',
-            'instructor_id' => 'nullable|exists:users,id',
+            'english_instructor_id' => ['sometimes', 'nullable', 'integer', Rule::exists('english_instructors', 'id')],
             'schedule_text' => 'nullable|string|max:191',
             'location'      => 'nullable|string|max:1000',
             'capacity'      => 'nullable|integer|min:0|max:1000',
@@ -347,8 +380,9 @@ class EnglishController extends Controller
             'id'             => $c->id,
             'name'           => $c->name,
             'description'    => $c->description,
-            'instructor_id'  => $c->instructor_id,
-            'instructor'     => optional($c->instructor)->name,
+            'english_instructor_id' => $c->english_instructor_id,
+            'instructor'     => $c->englishInstructor?->name ?? $c->instructor?->name,
+            'legacy_instructor' => $c->english_instructor_id === null ? $c->instructor?->name : null,
             'schedule_text'  => $c->schedule_text,
             'location'       => $c->location,
             'capacity'       => $c->capacity,
@@ -365,15 +399,6 @@ class EnglishController extends Controller
                 'enrolled_at' => optional($e->enrolled_at)?->toIso8601String(),
             ])->values(),
         ];
-    }
-
-    /** Users who can be assigned as instructors (English staff + admins). */
-    private function instructorOptions()
-    {
-        return User::query()
-            ->whereIn('role', ['english', 'admin', 'super_admin'])
-            ->orderBy('name')
-            ->get(['id', 'name', 'role', 'avatar_path']);
     }
 
     /** English learners available to enroll / record assessments against. */

@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import { Head, router, useForm } from "@inertiajs/react";
+import { Head, Link, router, useForm } from "@inertiajs/react";
 import { Languages, Plus, Pencil, Trash2, X, UserPlus, Search } from "lucide-react";
 
 const STATUS_LABEL = {
@@ -23,7 +23,8 @@ function StatusBadge({ status }) {
     );
 }
 
-const EMPTY = { name: "", description: "", instructor_id: "", schedule_text: "", location: "", capacity: 0, status: "scheduled", starts_at: "", ends_at: "" };
+const EMPTY = { name: "", description: "", english_instructor_id: "", schedule_text: "", location: "", capacity: 0, status: "scheduled", starts_at: "", ends_at: "" };
+const KEEP_PREVIOUS_INSTRUCTOR = "keep-previous";
 const inp = "w-full px-3 py-2 rounded-lg border border-gray-200 text-sm outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500";
 
 function ClassFormModal({ open, onClose, editing, statuses, instructorOptions }) {
@@ -36,7 +37,8 @@ function ClassFormModal({ open, onClose, editing, statuses, instructorOptions })
             if (editing) {
                 setData({
                     name: editing.name ?? "", description: editing.description ?? "",
-                    instructor_id: editing.instructor_id ?? "", schedule_text: editing.schedule_text ?? "",
+                    english_instructor_id: editing.english_instructor_id ?? (editing.legacy_instructor ? KEEP_PREVIOUS_INSTRUCTOR : ""),
+                    schedule_text: editing.schedule_text ?? "",
                     location: editing.location ?? "", capacity: editing.capacity ?? 0,
                     status: editing.status ?? "scheduled", starts_at: editing.starts_at ?? "", ends_at: editing.ends_at ?? "",
                 });
@@ -52,6 +54,9 @@ function ClassFormModal({ open, onClose, editing, statuses, instructorOptions })
     const submit = (e) => {
         e.preventDefault();
         const opts = { preserveScroll: true, onSuccess: onClose };
+        form.transform(({ english_instructor_id, ...fields }) => english_instructor_id === KEEP_PREVIOUS_INSTRUCTOR
+            ? fields
+            : { ...fields, english_instructor_id: english_instructor_id || null });
         if (editing) form.put(`/portal/english/classes/${editing.id}`, opts);
         else form.post("/portal/english/classes", opts);
     };
@@ -71,11 +76,14 @@ function ClassFormModal({ open, onClose, editing, statuses, instructorOptions })
                         <textarea value={data.description} onChange={(e) => setData("description", e.target.value)} rows={2} className={inp} />
                     </Field>
                     <div className="grid grid-cols-2 gap-4">
-                        <Field label="Instructor" error={errors.instructor_id}>
-                            <select value={data.instructor_id} onChange={(e) => setData("instructor_id", e.target.value)} className={inp}>
+                        <Field label="Instructor" error={errors.english_instructor_id}>
+                            <select aria-label="Instructor" value={data.english_instructor_id} onChange={(e) => setData("english_instructor_id", e.target.value)} className={inp}>
                                 <option value="">Unassigned</option>
-                                {instructorOptions.map((u) => <option key={u.id} value={u.id}>{u.name} ({u.role})</option>)}
+                                {editing?.legacy_instructor && <option value={KEEP_PREVIOUS_INSTRUCTOR}>{editing.legacy_instructor} (previous assignment)</option>}
+                                {instructorOptions.map(instructor => <option key={instructor.id} value={instructor.id}>{instructor.name}</option>)}
                             </select>
+                            {instructorOptions.length === 0 && <Link href="/portal/english/instructors"
+                                className="mt-1 block text-xs font-medium text-emerald-700 hover:underline">Add an instructor</Link>}
                         </Field>
                         <Field label="Status" error={errors.status}>
                             <select value={data.status} onChange={(e) => setData("status", e.target.value)} className={inp}>
@@ -266,7 +274,10 @@ export default function Classes({ classes = [], statuses = [], instructorOptions
                                 classes.map((c) => (
                                     <tr key={c.id} className="hover:bg-gray-50/40 cursor-pointer" onClick={() => setDetailId(c.id)}>
                                         <td className="px-6 py-3"><div className="font-semibold text-gray-900 text-sm">{c.name}</div><div className="text-xs text-gray-400">{c.location || "—"}</div></td>
-                                        <td className="px-6 py-3 text-sm text-gray-600">{c.instructor || "Unassigned"}</td>
+                                        <td className="px-6 py-3 text-sm text-gray-600">
+                                            {c.english_instructor_id ? <Link className="font-medium text-emerald-700 hover:underline"
+                                                href={`/portal/english/instructors/${c.english_instructor_id}`}>{c.instructor}</Link> : c.instructor || "Unassigned"}
+                                        </td>
                                         <td className="px-6 py-3 text-sm text-gray-600">{c.schedule_text || "—"}</td>
                                         <td className="px-6 py-3 text-sm text-gray-600">{c.enrolled_count} / {c.capacity || "∞"}</td>
                                         <td className="px-6 py-3"><StatusBadge status={c.status} /></td>

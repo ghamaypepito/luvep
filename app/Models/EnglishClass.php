@@ -21,6 +21,7 @@ class EnglishClass extends Model
         'name',
         'description',
         'instructor_id',
+        'english_instructor_id',
         'schedule_text',
         'location',
         'capacity',
@@ -38,6 +39,11 @@ class EnglishClass extends Model
     public function instructor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'instructor_id');
+    }
+
+    public function englishInstructor(): BelongsTo
+    {
+        return $this->belongsTo(EnglishInstructor::class);
     }
 
     public function enrollments(): HasMany

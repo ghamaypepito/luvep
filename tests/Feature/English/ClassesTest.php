@@ -4,6 +4,7 @@ namespace Tests\Feature\English;
 
 use App\Models\EnglishClass;
 use App\Models\EnglishClassEnrollment;
+use App\Models\EnglishInstructor;
 use App\Models\Lead;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -61,6 +62,66 @@ class ClassesTest extends TestCase
             ->assertRedirect();
 
         $this->assertDatabaseHas('english_classes', ['name' => 'Morning PTE Group', 'status' => 'scheduled']);
+    }
+
+    public function test_class_instructor_options_and_assignments_come_from_the_directory(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($this->englishUser())
+            ->post('/portal/english/instructors', ['name' => 'PTE Instructor', 'email' => 'instructor@example.test'])
+            ->assertRedirect();
+        $instructor = EnglishInstructor::sole();
+
+        $this->get('/portal/english/classes')->assertInertia(fn (Assert $page) => $page
+            ->has('instructorOptions', 1)
+            ->where('instructorOptions.0.name', 'PTE Instructor'));
+        $this->post('/portal/english/classes', $this->validPayload([
+            'english_instructor_id' => max($instructor->id, $admin->id) + 1,
+        ]))->assertSessionHasErrors('english_instructor_id');
+        $this->post('/portal/english/classes', $this->validPayload(['english_instructor_id' => $instructor->id]))
+            ->assertRedirect();
+        $class = EnglishClass::sole();
+        $this->assertSame($instructor->id, $class->englishInstructor->id);
+        $this->assertNull($class->instructor_id);
+    }
+
+    public function test_editing_an_existing_class_preserves_its_previous_assignment_until_changed(): void
+    {
+        $staff = $this->englishUser();
+        $class = EnglishClass::create($this->validPayload(['instructor_id' => $staff->id]));
+        $instructor = EnglishInstructor::create(['name' => 'New Instructor']);
+
+        $this->actingAs($staff)->put("/portal/english/classes/{$class->id}", $this->validPayload())
+            ->assertRedirect();
+        $this->assertSame($staff->id, $class->fresh()->instructor_id);
+
+        $this->put("/portal/english/classes/{$class->id}", $this->validPayload(['english_instructor_id' => $instructor->id]))
+            ->assertRedirect();
+        $this->assertSame($instructor->id, $class->fresh()->english_instructor_id);
+        $this->assertNull($class->fresh()->instructor_id);
+    }
+
+    public function test_instructor_profile_shows_learners_from_its_own_classes(): void
+    {
+        $instructor = EnglishInstructor::create(['name' => 'Instructor', 'phone' => '021 555 0100']);
+        $other = EnglishInstructor::create(['name' => 'Other Instructor']);
+        $class = EnglishClass::create($this->validPayload(['english_instructor_id' => $instructor->id]));
+        $otherClass = EnglishClass::create($this->validPayload(['english_instructor_id' => $other->id]));
+        $learner = $this->englishLearner();
+        $withdrawn = $this->englishLearner();
+        $class->enrollments()->create(['lead_id' => $learner->id, 'status' => 'active']);
+        $class->enrollments()->create(['lead_id' => $withdrawn->id, 'status' => 'withdrawn']);
+        $otherClass->enrollments()->create(['lead_id' => $this->englishLearner()->id, 'status' => 'active']);
+        $profile = "/portal/english/instructors/{$instructor->id}";
+
+        $this->actingAs($this->englishUser())->get($profile)->assertInertia(fn (Assert $page) => $page
+            ->component('portal/english/Instructors')
+            ->where('instructor.phone', '021 555 0100')
+            ->has('classes', 1)
+            ->where('classes.0.id', $class->id)
+            ->has('classes.0.learners', 1)
+            ->where('classes.0.learners.0.id', $learner->id));
+        $this->actingAs(User::factory()->create(['role' => 'sales']))->get($profile)->assertForbidden();
     }
 
     public function test_create_class_fails_validation_when_required_missing(): void
