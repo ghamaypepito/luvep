@@ -127,6 +127,10 @@ class Tenant extends Model
     /** open | no_dates | ended | ending_soon | active */
     public function getContractStatusAttribute(): string
     {
+        if ($this->current_status === 'vacated') {
+            return 'ended';
+        }
+
         if ($this->contract_type === 'open') {
             return 'open';
         }

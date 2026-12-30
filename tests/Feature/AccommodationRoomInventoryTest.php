@@ -372,11 +372,16 @@ class AccommodationRoomInventoryTest extends TestCase
     {
         $property = $this->property(2);
         [$first, $second] = array_column($this->rooms($property), 'id');
-        $vacating = $this->tenant($property, ['assigned_room_ids' => [$first]]);
+        $contractEnd = now('Pacific/Auckland')->addYear()->toDateString();
+        $vacating = $this->tenant($property, [
+            'assigned_room_ids' => [$first], 'contract_type' => 'fixed_term', 'contract_end' => $contractEnd,
+        ]);
         $remaining = $this->tenant($property, ['assigned_room_ids' => [$second]]);
         $this->agreement($vacating, 'signed', ['signed_at' => now(), 'signed_pdf_path' => 'agreements/synthetic.pdf']);
         $this->agreement($remaining, 'signed');
         $original = AccommodationAgreement::where('tenant_id', $vacating->id)->sole();
+        $profile = '/portal/accommodation/tenants/'.$vacating->id;
+        $this->assertSame('active', $this->get($profile)->assertOk()->inertiaProps()['tenant']['contract_status']);
 
         $dashboard = '/portal/accommodation/dashboard';
         $agreements = '/portal/accommodation/forms/agreements';
@@ -392,6 +397,8 @@ class AccommodationRoomInventoryTest extends TestCase
             'vacate_date' => now('Pacific/Auckland')->toDateString(),
         ])->assertRedirect()->assertSessionHasNoErrors();
         $this->assertSame('vacated', $vacating->fresh()->current_status);
+        $this->assertSame('ended', $this->get($profile)->assertOk()->inertiaProps()['tenant']['contract_status']);
+        $this->assertSame($contractEnd, $vacating->fresh()->contract_end->toDateString());
 
         $statuses = collect($this->get($agreements)->assertOk()->inertiaProps()['agreements'])->keyBy('tenant_id');
         $this->assertTrue($statuses[$vacating->id]['tenancy_ended']);
