@@ -18,8 +18,8 @@ if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseNa
 $staffEmail = "qa-visa-order-{$run}@example.test";
 $caseEmail = "qa-visa-case-{$run}@example.test";
 $codes = ["QA-VC-{$run}", "QA-VW-{$run}"];
-$primaryName = "QA Visitor Checklist {$run}";
-$otherName = "QA Work Checklist {$run}";
+$primaryName = "QA Accredited Employer Work Visa {$run}";
+$otherName = "QA Visitor Checklist {$run}";
 $items = [
     ['key' => 'qa_passport', 'category' => 'Identity', 'label' => 'QA Passport', 'hint' => 'Passport copy', 'required' => true],
     ['key' => 'qa_bio', 'category' => 'Identity', 'label' => 'QA Biographical Page', 'hint' => 'Passport biographical page', 'required' => true],
@@ -53,7 +53,11 @@ if ($mode === 'verify') {
     $case = Lead::where('email', $caseEmail)->sole();
     $document = LeadDocument::where('lead_id', $case->id)->sole();
     $checklist = collect(app(CaseChecklistService::class)->withStatuses($case))->keyBy('key');
-    if ($primary->checklist_items != [$items[2], $items[1], $items[0], $items[3]]
+    $saved = $primary->checklist_items;
+    if (array_slice($saved, 0, 4) != [$items[2], $items[1], $items[0], $items[3]]
+        || count($saved) !== 5
+        || $checklist['qa_new_work_document']['category'] !== 'Employment'
+        || $checklist['qa_new_work_document']['status'] !== 'not_submitted'
         || $other->checklist_items != $items
         || $document->checklist_key !== 'qa_passport'
         || $checklist['qa_passport']['document_id'] !== $document->id
@@ -66,7 +70,7 @@ if ($mode === 'verify') {
 
 if ($mode !== 'setup') exit(1);
 $password = Str::random(64);
-DB::transaction(function () use ($staffEmail, $caseEmail, $codes, $primaryName, $otherName, $items, $password) {
+$caseId = DB::transaction(function () use ($staffEmail, $caseEmail, $codes, $primaryName, $otherName, $items, $password) {
     User::withoutEvents(fn () => User::create([
         'name' => 'Visa Checklist QA', 'email' => $staffEmail, 'role' => 'immigration', 'is_active' => true, 'password' => $password,
     ]));
@@ -74,8 +78,8 @@ DB::transaction(function () use ($staffEmail, $caseEmail, $codes, $primaryName, 
         'consultation_price_nzd' => 250, 'consultation_duration_minutes' => 30,
         'estimated_minutes' => 15, 'icon' => 'Plane', 'active' => false, 'checklist_items' => $items,
     ];
-    VisaType::create($settings + ['code' => $codes[0], 'name' => $primaryName, 'category' => 'visitor']);
-    VisaType::create($settings + ['code' => $codes[1], 'name' => $otherName, 'category' => 'work']);
+    VisaType::create($settings + ['code' => $codes[0], 'name' => $primaryName, 'category' => 'work']);
+    VisaType::create($settings + ['code' => $codes[1], 'name' => $otherName, 'category' => 'visitor']);
     $case = Lead::withoutEvents(fn () => Lead::create([
         'lead_id' => Lead::generateLeadId(), 'first_name' => 'Checklist', 'last_name' => 'QA Applicant',
         'email' => $caseEmail, 'is_immigration_case' => true, 'inz_visa_type' => $primaryName,
@@ -85,5 +89,6 @@ DB::transaction(function () use ($staffEmail, $caseEmail, $codes, $primaryName, 
         'original_name' => 'qa-passport.pdf', 'file_path' => 'private/qa-passport.pdf',
         'mime' => 'application/pdf', 'size' => 120, 'source' => 'upload', 'status' => 'Submitted',
     ]));
+    return $case->id;
 });
-echo json_encode(compact('origin', 'staffEmail', 'password', 'primaryName', 'otherName'), JSON_THROW_ON_ERROR);
+echo json_encode(compact('origin', 'staffEmail', 'password', 'primaryName', 'otherName', 'caseId'), JSON_THROW_ON_ERROR);

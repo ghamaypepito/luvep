@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { chromium, expect } from '@playwright/test';
 
-const { origin, staffEmail, password, primaryName, otherName } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+const { origin, staffEmail, password, primaryName, otherName, caseId } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 assert.equal(origin, 'https://staging.epathways.co.nz');
 const browser = await chromium.launch({ channel: 'chromium' });
 try {
@@ -19,6 +19,16 @@ try {
         await page.getByRole('button', { name: /^Visa checklist/ }).click();
     };
     const handle = (label) => page.getByRole('button', { name: `Reorder ${label}`, exact: true });
+    const drag = async (from, to) => {
+        const source = await handle(from).boundingBox();
+        const target = await handle(to).boundingBox();
+        assert.ok(source && target);
+        await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(target.x + target.width + 26, target.y + target.height / 2, { steps: 18 });
+        await page.mouse.move(target.x + target.width + 32, target.y + target.height / 2, { steps: 3 });
+        await page.mouse.up();
+    };
     const identitySection = page.getByRole('button', { name: /^Identity 3 documents/ }).locator('..');
     const checkOrder = async (labels) => {
         await expect(identitySection.getByRole('button', { name: /^Reorder QA / })).toHaveCount(3);
@@ -36,13 +46,16 @@ try {
     await checkOrder(original);
     await identitySection.screenshot({ path: 'proof/01-original-order.png' });
 
-    await handle('QA Face Photo').dragTo(handle('QA Passport').locator('..'));
+    await drag('QA Face Photo', 'QA Passport');
     await checkOrder(['QA Face Photo', 'QA Passport', 'QA Biographical Page']);
     await identitySection.screenshot({ path: 'proof/02-dragged-up-and-renumbered.png' });
 
-    await handle('QA Passport').dragTo(handle('QA Biographical Page').locator('..'));
+    await drag('QA Passport', 'QA Biographical Page');
     await checkOrder(saved);
     await identitySection.screenshot({ path: 'proof/03-dragged-down-and-renumbered.png' });
+    await page.getByRole('button', { name: '+ Add document to Employment', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Label the client sees', exact: true }).fill('QA New Work Document');
+    await page.getByRole('button', { name: 'Done', exact: true }).click();
     await page.getByRole('button', { name: 'Save checklist', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Save checklist', exact: true })).toHaveCount(0);
 
@@ -57,8 +70,16 @@ try {
 
     await open(primaryName);
     await checkOrder(saved);
+    await expect(page.getByRole('button', { name: /^05 QA New Work Document/ })).toBeVisible();
     await identitySection.screenshot({ path: 'proof/04-saved-order-after-reopen.png' });
-    console.log('Drag up, drag down, sequential labels, save and reopen, independent checklist and keyboard reorder verified.');
+
+    await page.goto(`/portal/immigration/cases/${caseId}/profile?tab=documents`);
+    const holder = page.getByText('QA New Work Document', { exact: true });
+    await expect(holder).toBeVisible();
+    const holderRow = page.getByRole('row').filter({ has: holder });
+    await expect(holderRow.getByRole('button', { name: 'Upload', exact: true })).toBeVisible();
+    await holderRow.screenshot({ path: 'proof/05-new-holder-in-case-documents.png' });
+    console.log('Drag up, drag down, row numbering, save and reopen, keyboard reorder, independent visa, and new holder in the case verified.');
 } finally {
     await browser.close();
 }
