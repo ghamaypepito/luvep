@@ -42,7 +42,7 @@ try {
         .toHaveAttribute('href', `/portal/english/leads/${existingId}`);
     await expect(reviewPanel.getByText('Pending QA Review Learner')).toHaveCount(0);
     await expect(page.getByRole('row').filter({ hasText: existingEmail })).toHaveCount(0);
-    await reviewPanel.getByRole('row').filter({ has: reviewPanel.getByRole('link', { name: 'Existing QA Review Learner', exact: true }) })
+    await reviewPanel.getByRole('link', { name: 'Existing QA Review Learner', exact: true }).locator('xpath=ancestor::tr[1]')
         .screenshot({ path: 'proof/02-dashboard-completed-english-review-row.png' });
 
     await page.goto('/portal/english/learners');
