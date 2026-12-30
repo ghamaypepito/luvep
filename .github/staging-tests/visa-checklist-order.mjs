@@ -83,9 +83,11 @@ try {
     await page.goto(`/portal/immigration/cases/${caseId}/profile?tab=documents`);
     const holder = page.getByText('QA New Work Document', { exact: true });
     await expect(holder).toBeVisible();
-    const holderRow = page.getByRole('row').filter({ has: holder });
-    await expect(holderRow.getByRole('button', { name: 'Upload', exact: true })).toBeVisible();
+    const holderRow = holder.locator('xpath=ancestor::tr[1]');
     await holderRow.screenshot({ path: 'proof/05-new-holder-in-case-documents.png' });
+    await expect(holderRow.locator('button[title="Upload file for this checklist item"]')).toBeVisible();
+    const documentRow = page.getByText('qa-passport.pdf', { exact: true }).locator('xpath=ancestor::tr[1]');
+    await expect(documentRow.getByText('QA Passport', { exact: true })).toBeVisible();
     console.log('Drag up, drag down, row numbering, save and reopen, keyboard reorder, independent visa, and new holder in the case verified.');
 } finally {
     await browser.close();
