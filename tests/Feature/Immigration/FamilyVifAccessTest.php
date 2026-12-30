@@ -107,7 +107,8 @@ class FamilyVifAccessTest extends TestCase
         $unselected = $this->makeCase('Unselected', $visa, 'unrelated@example.test');
         $endpoint = "/admin/leads/{$primary->id}/portal-invitation";
 
-        $this->actingAs($staff)->getJson($endpoint.'/family-review')->assertOk()->assertJsonCount(0, 'candidates');
+        $this->actingAs($staff)->getJson($endpoint.'/family-review')->assertOk()
+            ->assertJsonCount(0, 'candidates')->assertJsonCount(0, 'matching_cases');
         $member->update(['email' => ' FAMILY@example.test ']);
         $unselected->update(['email' => $primary->email, 'portal_invitation_status' => 'none']);
         $this->getJson($endpoint.'/family-review')->assertOk()->assertJsonPath('candidates.0.id', $member->id)
@@ -124,6 +125,23 @@ class FamilyVifAccessTest extends TestCase
 
         $this->assertSame($login->id, $member->fresh()->family_assessment_user_id);
         $this->assertNull($unselected->fresh()->family_assessment_user_id);
+        $this->getJson($endpoint.'/family-review')->assertOk()
+            ->assertJsonCount(2, 'matching_cases')
+            ->assertJsonPath('matching_cases.0.id', $member->id)
+            ->assertJsonPath('matching_cases.0.approved', true)
+            ->assertJsonPath('matching_cases.0.assessment_available', true)
+            ->assertJsonPath('matching_cases.1.id', $unselected->id)
+            ->assertJsonPath('matching_cases.1.approved', false)
+            ->assertJsonPath('matching_cases.1.assessment_available', false)
+            ->assertJsonCount(1, 'candidates')
+            ->assertJsonPath('candidates.0.id', $unselected->id);
+        $this->assertNull($unselected->fresh()->family_assessment_user_id);
+
+        $unselected->update(['email' => 'unrelated@example.test']);
+        $this->getJson($endpoint.'/family-review')->assertOk()
+            ->assertJsonCount(1, 'matching_cases')
+            ->assertJsonPath('matching_cases.0.approved', true)
+            ->assertJsonCount(0, 'candidates');
         $this->assertSame(User::ROLE_REVOKED_LEAD, $oldLogin->fresh()->role);
         $this->assertDatabaseHas('activity_logs', ['action' => 'portal_invitation.family_assessment_approved', 'user_id' => $staff->id]);
         $this->post("/admin/leads/{$member->id}/portal-invitation/reset-password")->assertSessionHasErrors('error');
