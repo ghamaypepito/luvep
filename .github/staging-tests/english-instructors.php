@@ -7,12 +7,12 @@ use Illuminate\Support\Str;
 
 $run = getenv('QA_RUN');
 $mode = getenv('QA_MODE');
-$origin = 'https://staging.epathways.co.nz';
-if (realpath(getcwd()) !== '/var/www/epathways-staging' || !preg_match('/^\d+-\d+$/D', $run ?: '')) exit(1);
+$origin = 'https://luvep.com';
+if (realpath(getcwd()) !== '/var/www/epathways-production' || !preg_match('/^\d+-\d+$/D', $run ?: '')) exit(1);
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_staging') exit(1);
+if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_production') exit(1);
 
 $tag = substr(hash('sha256', $run), 0, 7);
 $roles = ['english', 'admin', 'sales'];
@@ -38,12 +38,12 @@ if ($mode === 'cleanup') {
         DB::table('sessions')->whereIn('user_id', $ids)->delete();
         User::withTrashed()->whereIn('id', $ids)->get()->each(fn ($user) => $user->forceDeleteQuietly());
     });
-    echo "Removed synthetic English staging records.\n";
+    echo "Removed synthetic English production records.\n";
     exit;
 }
 
 if (!hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Http/Controllers/Portal/EnglishInstructorController.php'))) {
-    throw new RuntimeException('The expected staging revision is absent.');
+    throw new RuntimeException('The expected production revision is absent.');
 }
 
 if ($mode === 'verify') {

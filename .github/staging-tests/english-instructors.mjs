@@ -6,7 +6,7 @@ const {
     origin, emails, password, learnerName, instructorName, instructorEmail,
     legacyName, legacyInstructor, className, otherClassName,
 } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-assert.equal(origin, 'https://staging.epathways.co.nz');
+assert.equal(origin, 'https://luvep.com');
 const browser = await chromium.launch({ channel: 'chromium' });
 const exact = { exact: true };
 const path = '/portal/english';
