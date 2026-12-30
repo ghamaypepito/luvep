@@ -1,9 +1,13 @@
-name: Verify English Reviews and learner creation on staging
+name: Verify English Reviews and learner creation in production
 
 on:
   push:
     branches:
-      - ops/stage-488nfl
+      - ops/verify-488nfl-live
+
+permissions:
+  contents: read
+  actions: read
 
 jobs:
   verify:
@@ -14,6 +18,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+      - name: Require successful production deployment of PR 411
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52685257711 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
       - name: Install Chromium
         run: |
           npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/english-review" @playwright/test@1.59.1
@@ -34,17 +42,18 @@ jobs:
           hash=$(sha256sum app/Http/Controllers/Portal/EnglishController.php | cut -d' ' -f1)
           fixture_command() {
             ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ConnectionAttempts=3 "$SSH_USER@$SSH_HOST" \
-              "cd /var/www/epathways-staging && QA_MODE=$1 QA_RUN=$QA_RUN QA_HASH=$hash php" < .github/staging-tests/english-review.php
+              "cd /var/www/epathways-production && QA_MODE=$1 QA_RUN=$QA_RUN QA_HASH=$hash php" < .github/staging-tests/english-review.php
           }
           trap 'status=$?; rm -f "$fixture"; fixture_command cleanup || status=1; exit "$status"' EXIT
           mkdir -p proof
           fixture_command setup > "$fixture"
           node .github/staging-tests/english-review.mjs "$fixture"
           fixture_command verify
+          node .github/staging-tests/english-review.mjs "$fixture" verify-pathway
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: english-review-staging-screenshots
+          name: english-review-production-test-screenshots
           path: proof/*.png
           if-no-files-found: warn
           retention-days: 14

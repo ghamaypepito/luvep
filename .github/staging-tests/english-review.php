@@ -8,12 +8,12 @@ use Illuminate\Support\Str;
 
 $run = getenv('QA_RUN');
 $mode = getenv('QA_MODE');
-$origin = 'https://staging.epathways.co.nz';
-if (realpath(getcwd()) !== '/var/www/epathways-staging' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) exit(1);
+$origin = 'https://luvep.com';
+if (realpath(getcwd()) !== '/var/www/epathways-production' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) exit(1);
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_staging') exit(1);
+if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_production') exit(1);
 
 $staffEmail = "qa-english-staff-{$run}@example.test";
 $adminEmail = "qa-english-admin-{$run}@example.test";
@@ -36,6 +36,7 @@ if ($mode === 'cleanup') {
             $staff->forceDeleteQuietly();
         }
     });
+    echo "Removed exact synthetic learner and staff records.\n";
     exit;
 }
 if (!hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Http/Controllers/Portal/EnglishController.php'))) {
@@ -89,4 +90,4 @@ $existingId = DB::transaction(function () use ($staffEmail, $adminEmail, $existi
     ]));
     return $existing->id;
 });
-echo json_encode(compact('origin', 'staffEmail', 'password', 'existingEmail', 'existingId', 'newEmail'), JSON_THROW_ON_ERROR);
+echo json_encode(compact('origin', 'staffEmail', 'password', 'existingEmail', 'existingId', 'pendingEmail', 'newEmail'), JSON_THROW_ON_ERROR);
