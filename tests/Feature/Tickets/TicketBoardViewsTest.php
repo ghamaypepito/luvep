@@ -51,6 +51,30 @@ class TicketBoardViewsTest extends TestCase
         $this->assertSame(4, SystemTicket::dashboardSummary()['open_count']);
     }
 
+    public function test_status_counts_follow_search_and_department_across_all_pages(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        foreach (range(1, 21) as $i) {
+            $this->ticket($admin, ['title' => "Billing request $i", 'status' => 'in_review']);
+        }
+        $this->ticket($admin, ['description' => 'Billing', 'status' => 'declined']);
+        $this->ticket($admin, ['title' => 'Billing', 'status' => 'done']);
+        $this->ticket($admin, ['title' => 'Billing', 'archived_at' => now()]);
+        $this->ticket($admin, ['title' => 'Billing', 'department' => 'finance']);
+        $this->ticket($admin);
+
+        $url = '/admin/system-tickets?department=education&search=Billing';
+        $this->actingAs($admin)->get($url.'&status=in_review&page=2')->assertInertia(fn (Assert $p) => $p
+            ->has('tickets.data', 1)->where('tickets.total', 21)
+            ->where('counts.open', 0)->where('counts.in_review', 21)
+            ->where('counts.planned', 0)->where('counts.in_progress', 0)
+            ->where('counts.done', 1)->where('counts.declined', 1)->where('counts.all', 22));
+        $this->get($url.'&status=all')->assertInertia(fn (Assert $p) => $p
+            ->where('tickets.total', 22)->where('counts.all', 22)->where('counts.done', 1));
+        $this->get('/admin/system-tickets?search=NoMatches')->assertInertia(fn (Assert $p) => $p
+            ->where('counts.all', 0)->where('counts.open', 0)->where('counts.done', 0));
+    }
+
     public function test_admin_archive_preserves_the_ticket_and_is_audited_and_idempotent(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);

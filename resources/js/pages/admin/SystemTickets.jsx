@@ -76,7 +76,8 @@ export default function SystemTickets({ tickets = { data: [], links: [] }, filte
                     {statusTabs.map((s) => (
                         <button key={s} aria-pressed={(filters.status || "open") === s} onClick={() => setFilter({ status: s })}>
                             <i aria-hidden="true" data-stage={s} />
-                            {s === "all" ? "All" : STATUS_LABEL[s] ?? titleCase(s)}
+                            {s === "all" ? "All" : STATUS_LABEL[s] ?? titleCase(s)}{" "}
+                            <span className="tw-status-count">{(counts[s] ?? 0).toLocaleString()}</span>
                         </button>
                     ))}
                 </div>}

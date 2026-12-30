@@ -93,7 +93,12 @@
 .tw-search button { display:grid; place-items:center; width:30px; height:30px; border-radius:7px; background:var(--tw-surface); color:var(--tw-green) }
 .tw-search button:hover { color:white; background:var(--tw-green) }
 .tw-statuses { border-top:1px solid var(--tw-line); padding:10px 0; gap:4px }
-.tw-statuses button { min-height:34px; font-size:13px }
+.tw-statuses button { min-height:34px; font-size:13px; padding-inline:9px; gap:6px; white-space:nowrap }
+.tw-status-count {
+    min-width:20px; padding:0 6px; border-radius:7px; background:#edf1e9;
+    color:var(--tw-ink); font-size:12px; line-height:20px; font-weight:650; font-variant-numeric:tabular-nums;
+}
+.tw-statuses [aria-pressed=true] .tw-status-count { background:var(--tw-lime); color:var(--tw-ink) }
 .ticket-board .tw-statuses[aria-label] [aria-pressed=true] { background:var(--tw-green); color:white }
 .ticket-board [data-stage] { --dot:#82918b; --wash:#f0f3f1; --label:#485b53 }
 .ticket-board [data-stage=open] { --dot:#19a36f; --wash:#e3f6eb; --label:#126443 }
@@ -134,7 +139,6 @@
 @container (max-width: 720px) {
     .tw-search, .tw-tools .tw-nav { width:100% }
     .tw-tools .tw-nav > * { flex:auto }
-    .tw-statuses button { padding-inline:9px }
     .tw-queue table, .tw-queue tbody { display:block }
     .tw-queue thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden }
     .tw-queue tbody tr { display:flex; flex-wrap:wrap; align-items:center; gap:10px 14px; padding:16px; position:relative }
