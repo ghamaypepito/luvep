@@ -78,7 +78,10 @@ $existingId = DB::transaction(function () use ($staffEmail, $adminEmail, $existi
         'lead_id' => Lead::generateLeadId(), 'first_name' => 'Existing QA', 'last_name' => 'Review Learner',
         'email' => $existingEmail, 'is_student' => true, 'education_stage' => 'New Lead',
     ]));
-    $existing->studyPlans()->create(['english_test_taken' => false, 'english_test_type' => 'PTE']);
+    $existing->studyPlans()->create([
+        'preferred_course' => 'Business', 'qualification_level' => 'Diploma',
+        'english_test_taken' => false, 'english_test_type' => 'PTE',
+    ]);
     $pathways->add($admin, $existing, ['pathway' => 'english']);
     Lead::withoutEvents(fn () => Lead::create([
         'lead_id' => Lead::generateLeadId(), 'first_name' => 'Pending QA', 'last_name' => 'Review Learner',
