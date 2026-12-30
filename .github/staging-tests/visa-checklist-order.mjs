@@ -22,7 +22,7 @@ try {
     await learnerForm.screenshot({ path: 'proof/00-name-only-learner.png' });
     await learnerForm.getByRole('button', { name: 'Save learner', exact: true }).click();
     await page.waitForURL(/\/portal\/english\/leads\/\d+$/);
-    await expect(page.getByText(learnerName, { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: learnerName, exact: true })).toBeVisible();
 
     await page.goto('/portal/immigration/visa-types');
 
