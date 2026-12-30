@@ -450,7 +450,7 @@ export default function Agreements({ clients = [], agreements = [], archivedAgre
                                   <div className="flex flex-wrap items-center gap-2">
                                     <span className="text-sm font-medium text-gray-900">{a.client_name}</span>
                                     <span className="text-xs text-gray-400">{a.type_label}</span>
-                                    <StatusBadge status={a.status} />
+                                    <StatusBadge status={a.tenancy_ended ? "ended" : a.status} />
                                     {a.version > 1 && <span className="text-xs text-gray-500">Version {a.version}</span>}
                                   </div>
                                   {a.signers?.length > 0 && <ul className="flex flex-wrap gap-x-3 text-xs text-gray-600">
@@ -545,7 +545,7 @@ function agreementViewClass(active) {
 }
 
 function statusLabel(status) {
-    const labels = { sent: "Sent · awaiting signature", viewed: "Viewed", signed: "Signed", draft: "Draft", generated: "Generated" };
+    const labels = { sent: "Sent · awaiting signature", viewed: "Viewed", signed: "Signed", ended: "Ended", draft: "Draft", generated: "Generated" };
     return labels[status] || status;
 }
 

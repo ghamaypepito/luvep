@@ -44,12 +44,15 @@ class AccommodationAgreementController extends Controller
     {
         TenantDocument::authorizeStaff($request->user());
         $canManage = $request->user()->is_active && ! $request->attributes->get('user_view_actor');
-        $agreements = AccommodationAgreement::with('creator')->latest()->get()->map(fn ($a) => [
+        $agreements = AccommodationAgreement::with(['creator', 'tenant:id,property_id,current_status'])->latest()->get()->map(fn ($a) => [
             'id' => $a->id,
             'type' => $a->agreement_type,
             'type_label' => $a->typeLabel(),
             'client_name' => $a->client_name,
             'status' => $a->status,
+            'tenancy_ended' => $a->status === AccommodationAgreement::STATUS_SIGNED
+                && $a->property_id && $a->tenant?->property_id === $a->property_id
+                && $a->tenant->current_status === 'vacated',
             'signing_url' => $a->archived_at || $a->hasIndividualSigners() ? null : $a->signingUrl(),
             'can_revise' => $canManage && $a->canRevise(),
             'can_resend' => $canManage && ($a->canSendSigningLinks() || (! $a->archived_at && ! $a->signed_at && $a->signing_token)),

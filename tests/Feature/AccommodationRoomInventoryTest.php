@@ -368,6 +368,45 @@ class AccommodationRoomInventoryTest extends TestCase
         }
     }
 
+    public function test_confirmed_vacate_ends_the_linked_agreement_and_updates_dashboard_counts(): void
+    {
+        $property = $this->property(2);
+        [$first, $second] = array_column($this->rooms($property), 'id');
+        $vacating = $this->tenant($property, ['assigned_room_ids' => [$first]]);
+        $remaining = $this->tenant($property, ['assigned_room_ids' => [$second]]);
+        $this->agreement($vacating, 'signed', ['signed_at' => now(), 'signed_pdf_path' => 'agreements/synthetic.pdf']);
+        $this->agreement($remaining, 'signed');
+        $original = AccommodationAgreement::where('tenant_id', $vacating->id)->sole();
+
+        $dashboard = '/portal/accommodation/dashboard';
+        $agreements = '/portal/accommodation/forms/agreements';
+        $before = $this->get($dashboard)->assertOk()->inertiaProps()['inventoryStats'];
+        $this->assertSame(2, $before['households']);
+        $this->assertSame(2, $before['active_agreements']);
+        $this->assertSame(2, $before['occupied']);
+        $this->assertSame(0, $before['vacant']);
+        $this->assertFalse(collect($this->get($agreements)->assertOk()->inertiaProps()['agreements'])
+            ->firstWhere('tenant_id', $vacating->id)['tenancy_ended']);
+
+        $this->post('/portal/accommodation/tenants/'.$vacating->id.'/vacate', [
+            'vacate_date' => now('Pacific/Auckland')->toDateString(),
+        ])->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame('vacated', $vacating->fresh()->current_status);
+
+        $statuses = collect($this->get($agreements)->assertOk()->inertiaProps()['agreements'])->keyBy('tenant_id');
+        $this->assertTrue($statuses[$vacating->id]['tenancy_ended']);
+        $this->assertFalse($statuses[$remaining->id]['tenancy_ended']);
+        $recorded = $original->fresh();
+        foreach (['status', 'signed_at', 'signed_pdf_path'] as $field) {
+            $this->assertSame($original->getRawOriginal($field), $recorded->getRawOriginal($field));
+        }
+        $after = $this->get($dashboard)->assertOk()->inertiaProps()['inventoryStats'];
+        foreach (['rooms' => 2, 'households' => 1, 'active_agreements' => 1, 'occupied' => 1, 'vacant' => 1] as $key => $count) {
+            $this->assertSame($count, $after[$key], $key);
+        }
+        Mail::assertNothingSent();
+    }
+
     public function test_move_reassignment_and_vacating_update_distinct_room_counts(): void
     {
         $property = $this->property(3);
