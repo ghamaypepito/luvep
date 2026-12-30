@@ -56,8 +56,15 @@ try {
     await page.getByRole('button', { name: '+ Add document to Employment', exact: true }).click();
     await page.getByRole('textbox', { name: 'Label the client sees', exact: true }).fill('QA New Work Document');
     await page.getByRole('button', { name: 'Done', exact: true }).click();
+    const saveRequest = page.waitForRequest(request => request.method() === 'POST' && /\/visa-types\/\d+$/.test(new URL(request.url()).pathname));
+    const saveResult = page.waitForResponse(response => response.request().method() === 'GET' && new URL(response.url()).pathname === '/portal/immigration/visa-types');
     await page.getByRole('button', { name: 'Save checklist', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Save checklist', exact: true })).toHaveCount(0);
+    const posted = (await saveRequest).postDataJSON();
+    assert.deepEqual(posted.checklist_items.map(item => item.key),
+        ['qa_photo', 'qa_bio', 'qa_passport', 'qa_employment', 'qa_new_work_document']);
+    const result = await (await saveResult).json();
+    assert.deepEqual(result.props.errors, {}, 'Save returned validation errors for the synthetic visa');
+    await expect(page.getByText('Edit visa type', { exact: true })).toHaveCount(0);
 
     await page.reload();
     await open(otherName);
