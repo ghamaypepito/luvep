@@ -102,4 +102,31 @@ class VisaTypesPageTest extends TestCase
                 ->where('checklistGrouped.Identity.1.document_id', $document->id)
                 ->where('checklistGrouped.Identity.2.label', 'Supporting letter'));
     }
+
+    public function test_checklist_helper_text_accepts_a_link_within_one_thousand_characters(): void
+    {
+        $url = 'https://example.test/document-guide';
+        $hint = str_repeat('x', 999 - strlen($url)).' '.$url;
+        $data = [
+            'code' => 'HINT-TEST', 'name' => 'Helper text test', 'category' => 'visitor',
+            'consultation_price_nzd' => 250, 'consultation_duration_minutes' => 30,
+            'estimated_minutes' => 15, 'icon' => 'Globe', 'active' => true,
+            'checklist_items' => [['key' => 'passport', 'label' => 'Passport', 'hint' => $hint]],
+        ];
+        $this->actingAs($this->immigrationUser());
+        $url = '/portal/immigration/visa-types';
+        $this->post($url, $data)->assertRedirect()->assertSessionHasNoErrors();
+        $visa = VisaType::where('code', 'HINT-TEST')->sole();
+        $this->assertSame($hint, $visa->checklist_items[0]['hint']);
+
+        $data['checklist_items'][0]['hint'] = 'y'.substr($hint, 1);
+        $this->post($url.'/'.$visa->id, $data)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertSame($data['checklist_items'][0]['hint'], $visa->fresh()->checklist_items[0]['hint']);
+
+        $data['checklist_items'][0]['hint'] .= 'z';
+        $this->post($url.'/'.$visa->id, $data)->assertSessionHasErrors('checklist_items.0.hint');
+        $data['code'] = 'HINT-TOO-LONG';
+        $data['name'] = 'Over limit helper text';
+        $this->post($url, $data)->assertSessionHasErrors('checklist_items.0.hint');
+    }
 }

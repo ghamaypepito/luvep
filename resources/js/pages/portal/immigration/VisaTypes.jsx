@@ -1582,7 +1582,7 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
                                                     <div>
                                                         <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Helper text</label>
                                                         <textarea value={it.hint || ''} onChange={(e) => set(idx, { hint: e.target.value })} rows={3}
-                                                            placeholder="Clear colour scan of your current, valid passport." className={inputClass(errAt(idx, 'hint')) + ' resize-y'} />
+                                                            aria-label="Helper text" maxLength={1000} placeholder="Clear colour scan of your current, valid passport." className={inputClass(errAt(idx, 'hint')) + ' resize-y'} />
                                                     </div>
                                                     <div>
                                                         <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-500 mb-1">Filename</label>
