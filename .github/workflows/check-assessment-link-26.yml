@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   compare:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     steps:
       - uses: webfactory/ssh-agent@v0.9.0
@@ -17,7 +17,7 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
-          ssh -o ConnectTimeout=12 -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" 'cd /var/www/epathways-production && php' <<'PHP'
+          ssh -o ConnectTimeout=15 -o ConnectionAttempts=3 -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" 'cd /var/www/epathways-production && php' <<'PHP'
           <?php
           use App\Models\{FamilyIntake, Lead, PreScreening};
           use App\Services\Immigration\AssessmentCaseLink;
