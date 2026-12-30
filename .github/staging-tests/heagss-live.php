@@ -34,7 +34,7 @@ if ($mode === 'cleanup') {
     exit;
 }
 
-if ($mode !== 'setup' || ! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Http/Controllers/Portal/AccommodationAgreementController.php'))) {
+if ($mode !== 'setup' || ! hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'app/Models/Tenant.php'))) {
     throw new RuntimeException('Wrong production release.');
 }
 $password = Str::random(64);
@@ -53,7 +53,8 @@ $fixture = DB::transaction(function () use ($password, $date, $staffEmail, $slug
     foreach (['Vacating QA', 'Remaining QA'] as $index => $firstName) {
         $tenant = Tenant::withoutEvents(fn () => Tenant::create([
             'property_id' => $property->id, 'first_name' => $firstName, 'family_name' => 'Example',
-            'contract_type' => 'periodic', 'current_status' => 'active', 'contract_start' => $date,
+            'contract_type' => 'fixed_term', 'current_status' => 'active', 'contract_start' => $date,
+            'contract_end' => now('Pacific/Auckland')->addYear()->toDateString(),
             'weekly_rent_nzd' => 200, 'assigned_room_ids' => [$rooms[$index]['id']],
         ]));
         $agreement = AccommodationAgreement::create([

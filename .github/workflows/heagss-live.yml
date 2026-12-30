@@ -17,7 +17,7 @@ jobs:
       - name: Require successful production deployment
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh run watch 52645351268 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+        run: gh run watch 52648392389 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
       - name: Install Chromium
         run: |
           npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/heagss" @playwright/test@1.59.1
@@ -35,7 +35,7 @@ jobs:
           set -euo pipefail
           umask 077
           fixture=$(mktemp)
-          hash=$(sha256sum app/Http/Controllers/Portal/AccommodationAgreementController.php | cut -d' ' -f1)
+          hash=$(sha256sum app/Models/Tenant.php | cut -d' ' -f1)
           fixture_command() {
             ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ConnectionAttempts=3 "$SSH_USER@$SSH_HOST" \
               "cd /var/www/epathways-production && QA_MODE=$1 QA_RUN=$QA_RUN QA_HASH=$hash php" < .github/staging-tests/heagss-live.php

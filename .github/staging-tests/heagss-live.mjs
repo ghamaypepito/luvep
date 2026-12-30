@@ -36,12 +36,24 @@ try {
     const before = await dashboard('01-before', ['2', '2', '2', '0', '0']);
 
     await page.goto(portal + '/tenants/' + vacating.tenant);
+    const contract = page.getByRole('heading', { name: 'Contract', exact: true }).locator('../..');
+    const startDate = contract.getByText('Start', { exact: true }).locator('..').locator('span').last();
+    const endDate = contract.getByText('End', { exact: true }).locator('..').locator('span').last();
+    await expect(contract.getByText('Active', { exact: true })).toBeVisible();
+    const signedStartDate = await startDate.innerText();
+    const signedEndDate = await endDate.innerText();
+    await contract.screenshot({ path: 'proof/01-before-profile-contract.png' });
     await page.getByRole('button', { name: 'Vacate', exact: true }).click();
     const confirm = page.getByRole('button', { name: 'Mark vacated', exact: true });
     await page.locator('form').filter({ has: confirm }).locator('input[type=date]').fill(date);
     await confirm.click();
     await expect(page.getByRole('button', { name: 'Vacate', exact: true })).toHaveCount(0);
     await expect(page.getByText('Vacated', { exact: true }).first()).toBeVisible();
+    await expect(contract.getByText('Ended', { exact: true })).toBeVisible();
+    await expect(startDate).toHaveText(signedStartDate);
+    await expect(endDate).toHaveText(signedEndDate);
+    await contract.screenshot({ path: 'proof/02-after-profile-contract.png' });
+    console.log(`Tenant profile Contract status changed Active → Ended. Contract dates preserved: ${signedStartDate} to ${signedEndDate}.`);
 
     await page.goto(portal + '/forms/agreements');
     await expect(agreementRow(vacating).getByText('Ended', { exact: true })).toBeVisible();
