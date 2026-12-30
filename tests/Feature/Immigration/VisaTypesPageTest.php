@@ -82,7 +82,8 @@ class VisaTypesPageTest extends TestCase
             'mime' => 'application/pdf', 'size' => 120, 'source' => 'upload', 'status' => 'Submitted',
         ]);
 
-        $reordered = [$photo, $passport];
+        $additional = ['key' => 'supporting_letter', 'label' => 'Supporting letter', 'category' => 'Identity', 'required' => false];
+        $reordered = [$photo, $passport, $additional];
         $this->actingAs($this->immigrationUser())
             ->post("/portal/immigration/visa-types/{$visa->id}", array_replace($settings, ['checklist_items' => $reordered]))
             ->assertRedirect()
@@ -93,5 +94,12 @@ class VisaTypesPageTest extends TestCase
         $checklist = collect(app(CaseChecklistService::class)->withStatuses($case))->keyBy('key');
         $this->assertSame($document->id, $checklist['passport']['document_id']);
         $this->assertNull($checklist['photo']['document_id']);
+        $this->assertSame('not_submitted', $checklist['supporting_letter']['status']);
+
+        $this->withoutVite()->get("/portal/immigration/cases/{$case->id}/profile?tab=documents")
+            ->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->where('checklistGrouped.Identity.0.key', 'photo')
+                ->where('checklistGrouped.Identity.1.document_id', $document->id)
+                ->where('checklistGrouped.Identity.2.label', 'Supporting letter'));
     }
 }
