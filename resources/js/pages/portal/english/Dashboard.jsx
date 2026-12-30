@@ -1,10 +1,11 @@
 import { Metrics } from "../../../components/AdminDashboard";
-import { Head } from "@inertiajs/react";
+import { Head, Link } from "@inertiajs/react";
 import { Languages, Users, Award, ClipboardCheck } from "lucide-react";
+import Pagination from "@/components/ui/Pagination";
 
 const fmtDate = (iso) => (iso ? new Date(iso).toLocaleDateString("en-US", { day: "2-digit", month: "short", year: "numeric" }) : "—");
 
-export default function EnglishDashboard({ learnerStats, recentLearners = [] }) {
+export default function EnglishDashboard({ learnerStats, recentLearners = [], completedReviews }) {
     if (!learnerStats) {
         return (
             <div className="space-y-6">
@@ -30,6 +31,34 @@ export default function EnglishDashboard({ learnerStats, recentLearners = [] }) 
             <div className="lv-dashboard lv-figures">
                 <Metrics items={metricsItems} />
             </div>
+
+            <section aria-labelledby="completed-english-reviews" className="bg-white rounded-3xl border border-gray-50 shadow-sm overflow-hidden">
+                <div className="px-6 py-5 flex items-center justify-between gap-3">
+                    <h2 id="completed-english-reviews" className="text-lg font-bold text-gray-900">Completed English Reviews</h2>
+                    <Link href="/portal/english/learners" className="text-sm font-medium text-emerald-700 hover:underline">View learners</Link>
+                </div>
+                {completedReviews?.data?.length ? (
+                    <div className="overflow-x-auto">
+                        <table className="w-full text-left">
+                            <thead className="bg-gray-50 text-xs font-semibold uppercase text-gray-500">
+                                <tr><th className="px-6 py-3">Learner</th><th className="px-6 py-3">Recorded</th></tr>
+                            </thead>
+                            <tbody className="divide-y divide-gray-50">
+                                {completedReviews.data.map(review => (
+                                    <tr key={review.id}>
+                                        <td className="px-6 py-3 text-sm">
+                                            <Link className="font-semibold text-emerald-700 hover:underline" href={`/portal/english/leads/${review.learner_id}`}>{review.name}</Link>
+                                            <div className="text-xs text-gray-500">{review.reference}</div>
+                                        </td>
+                                        <td className="px-6 py-3 text-sm text-gray-600">{fmtDate(review.recorded_at)}</td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                ) : <p className="px-6 pb-5 text-sm text-gray-500">No completed reviews recorded yet.</p>}
+                <Pagination links={completedReviews?.links ?? []} />
+            </section>
 
             <div className="bg-white rounded-3xl border border-gray-50 shadow-sm overflow-hidden">
                 <div className="px-6 py-5 flex items-center justify-between">

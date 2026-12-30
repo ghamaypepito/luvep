@@ -2142,6 +2142,9 @@ Route::middleware(['auth'])->group(function () {
 
             // English learners — leads flagged is_english_student.
             Route::get('/learners', [EnglishController::class, 'learners'])->name('learners');
+            Route::post('/learners', [EnglishController::class, 'storeLearner'])->name('learners.store');
+            Route::post('/learners/{lead}/review-completion', [EnglishController::class, 'completeReview'])
+                ->whereNumber('lead')->name('learners.review-completion');
 
             // English classes — group sessions with learner enrollment.
             Route::get('/classes', [EnglishController::class, 'classes'])->name('classes');
