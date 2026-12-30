@@ -2,8 +2,11 @@
 
 namespace Tests\Feature\Immigration;
 
+use App\Models\Lead;
+use App\Models\LeadDocument;
 use App\Models\User;
 use App\Models\VisaType;
+use App\Services\Immigration\CaseChecklistService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -55,5 +58,40 @@ class VisaTypesPageTest extends TestCase
                 ->has('permissions.canUpdate')
                 ->has('permissions.canDelete')
             );
+    }
+
+    public function test_saving_a_new_checklist_order_keeps_document_links_and_other_visas_intact(): void
+    {
+        $passport = ['key' => 'passport', 'label' => 'Passport', 'category' => 'Identity', 'required' => true];
+        $photo = ['key' => 'photo', 'label' => 'Photo', 'category' => 'Identity', 'required' => false];
+        $settings = [
+            'code' => 'ORDER-TEST', 'name' => 'Checklist order test', 'category' => 'visitor',
+            'consultation_price_nzd' => 250, 'consultation_duration_minutes' => 30,
+            'estimated_minutes' => 15, 'icon' => 'Globe', 'active' => true,
+            'checklist_items' => [$passport, $photo],
+        ];
+        $visa = VisaType::create($settings);
+        $otherVisa = VisaType::create(array_replace($settings, ['code' => 'OTHER-TEST', 'name' => 'Other checklist']));
+        $case = Lead::create([
+            'first_name' => 'Test', 'last_name' => 'Applicant', 'is_immigration_case' => true,
+            'inz_visa_type' => $visa->name,
+        ]);
+        $document = LeadDocument::create([
+            'lead_id' => $case->id, 'checklist_key' => $passport['key'],
+            'original_name' => 'passport.pdf', 'file_path' => 'private/passport.pdf',
+            'mime' => 'application/pdf', 'size' => 120, 'source' => 'upload', 'status' => 'Submitted',
+        ]);
+
+        $reordered = [$photo, $passport];
+        $this->actingAs($this->immigrationUser())
+            ->post("/portal/immigration/visa-types/{$visa->id}", array_replace($settings, ['checklist_items' => $reordered]))
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertEquals($reordered, $visa->fresh()->checklist_items);
+        $this->assertEquals([$passport, $photo], $otherVisa->fresh()->checklist_items);
+        $checklist = collect(app(CaseChecklistService::class)->withStatuses($case))->keyBy('key');
+        $this->assertSame($document->id, $checklist['passport']['document_id']);
+        $this->assertNull($checklist['photo']['document_id']);
     }
 }

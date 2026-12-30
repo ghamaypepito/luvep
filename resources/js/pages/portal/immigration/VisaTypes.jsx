@@ -4,7 +4,7 @@ import { router } from '@inertiajs/react';
 import {
     GraduationCap, Briefcase, Plane, Heart, Home, HelpCircle, Globe,
     Pencil, X, History as HistoryIcon, ChevronDown, ChevronUp, ChevronRight, AlertTriangle, Save,
-    Plus, Trash2, Copy,
+    Plus, Trash2, Copy, GripVertical,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -1387,6 +1387,29 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
 
     const [expanded, setExpanded] = useState(null);
     const [collapsedSections, setCollapsedSections] = useState({});
+    const [draggedIndex, setDraggedIndex] = useState(null);
+    const [dropIndex, setDropIndex] = useState(null);
+    const reorderHandles = useRef(new Map());
+
+    const reorder = (indices, from, to) => {
+        const fromPosition = indices.indexOf(from);
+        const toPosition = indices.indexOf(to);
+        if (fromPosition < 0 || toPosition < 0 || from === to) return;
+
+        const order = [...indices];
+        order.splice(fromPosition, 1);
+        order.splice(toPosition, 0, from);
+        const next = [...items];
+        indices.forEach((index, position) => { next[index] = items[order[position]]; });
+        setExpanded((current) => order.includes(current) ? indices[order.indexOf(current)] : current);
+        onChange(next);
+    };
+
+    const clearDrag = () => {
+        setDraggedIndex(null);
+        setDropIndex(null);
+    };
+
     const toggleSection = (name) => setCollapsedSections((c) => ({ ...c, [name]: ! c[name] }));
     const collapseAll = () => {
         const allCollapsed = sections.length > 0 && sections.every((s) => collapsedSections[s.name]);
@@ -1459,7 +1482,7 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
             <div className="lg:col-span-3 min-w-0 space-y-4">
                 <div className="flex items-start justify-between gap-3">
                     <p className="text-[12px] text-gray-500 leading-relaxed">
-                        Add at least one named document to a section to show it on the case and client checklist.
+                        Drag the handle to reorder documents within a section. Add at least one named document to a section to show it on the case and client checklist.
                     </p>
                     <div className="flex items-center gap-2 flex-shrink-0">
                         <button type="button" onClick={collapseAll} className="text-[11px] font-medium text-gray-500 hover:text-gray-900 whitespace-nowrap">Collapse all</button>
@@ -1498,30 +1521,78 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
                                 <span className="text-[11px] text-gray-400">{section.indices.length} document{section.indices.length === 1 ? '' : 's'} · {secReq} required</span>
                             </button>
 
-                            {! isCollapsed && section.indices.map((idx) => {
+                            {! isCollapsed && section.indices.map((idx, position) => {
                                 const it = items[idx];
                                 const isOpen = expanded === idx;
                                 const isOverride = String(it.filename || '').trim() !== '';
+                                const canDrop = draggedIndex !== idx && section.indices.includes(draggedIndex);
+                                const isDropTarget = canDrop && dropIndex === idx;
                                 return (
-                                    <div key={idx} className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+                                    <div key={idx}
+                                        className={`rounded-xl border bg-white overflow-hidden ${isDropTarget ? 'border-purple-500 ring-1 ring-inset ring-purple-500' : 'border-gray-200'}`}
+                                        onDragOver={(event) => {
+                                            if (!canDrop) return;
+                                            event.preventDefault();
+                                            event.dataTransfer.dropEffect = 'move';
+                                            setDropIndex(idx);
+                                        }}
+                                        onDragLeave={(event) => {
+                                            if (!event.currentTarget.contains(event.relatedTarget)) {
+                                                setDropIndex((current) => current === idx ? null : current);
+                                            }
+                                        }}
+                                        onDrop={(event) => {
+                                            if (!canDrop) return;
+                                            event.preventDefault();
+                                            reorder(section.indices, draggedIndex, idx);
+                                            clearDrag();
+                                        }}>
                                         {/* Collapsed row */}
-                                        <button type="button" onClick={() => setExpanded(isOpen ? null : idx)}
-                                            className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-gray-50/60">
-                                            <span className="font-mono text-[11px] text-gray-300 w-6 flex-shrink-0">{displayNo(idx)}</span>
-                                            <div className="min-w-0 flex-1">
-                                                <p className="text-[13px] font-semibold text-gray-900 truncate">{it.label || <span className="text-gray-400 font-normal">Untitled document</span>}</p>
-                                                {it.hint && <p className="text-[11px] text-gray-400 truncate">{it.hint}</p>}
-                                            </div>
-                                            <span className="hidden sm:inline font-mono text-[10.5px] text-gray-500 bg-gray-100 rounded px-1.5 py-0.5 truncate max-w-[150px] flex-shrink-0">{it.key || '—'}</span>
-                                            <span className="hidden md:inline text-[11px] truncate max-w-[190px] flex-shrink-0">
-                                                {isOverride
-                                                    ? <span className="font-mono text-purple-600">{it.filename}</span>
-                                                    : <span className="text-gray-400">Standard pattern</span>}
-                                            </span>
-                                            <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0 ${it.required !== false ? 'bg-blue-50 text-blue-700' : 'bg-gray-100 text-gray-500'}`}>
-                                                {it.required !== false ? 'Required' : 'Optional'}
-                                            </span>
-                                        </button>
+                                        <div className="flex items-center pl-2">
+                                            {section.indices.length > 1 && (
+                                                <button type="button" draggable
+                                                    ref={(element) => {
+                                                        if (element) reorderHandles.current.set(idx, element);
+                                                        else reorderHandles.current.delete(idx);
+                                                    }}
+                                                    aria-label={`Reorder ${it.label || 'untitled document'}`}
+                                                    title="Drag or use the Up and Down arrow keys to reorder"
+                                                    className="inline-flex h-8 w-7 shrink-0 cursor-grab items-center justify-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-800 active:cursor-grabbing"
+                                                    onDragStart={(event) => {
+                                                        event.dataTransfer.setData('application/x-visa-checklist-row', String(idx));
+                                                        event.dataTransfer.effectAllowed = 'move';
+                                                        setDraggedIndex(idx);
+                                                    }}
+                                                    onDragEnd={clearDrag}
+                                                    onKeyDown={(event) => {
+                                                        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                                                        event.preventDefault();
+                                                        const target = section.indices[position + (event.key === 'ArrowUp' ? -1 : 1)];
+                                                        if (target === undefined) return;
+                                                        reorder(section.indices, idx, target);
+                                                        requestAnimationFrame(() => reorderHandles.current.get(target)?.focus());
+                                                    }}>
+                                                    <GripVertical size={16} aria-hidden="true" />
+                                                </button>
+                                            )}
+                                            <button type="button" onClick={() => setExpanded(isOpen ? null : idx)}
+                                                className="min-w-0 flex flex-1 items-center gap-3 px-3 py-2.5 text-left hover:bg-gray-50/60">
+                                                <span className="font-mono text-[11px] text-gray-300 w-6 flex-shrink-0">{displayNo(idx)}</span>
+                                                <div className="min-w-0 flex-1">
+                                                    <p className="text-[13px] font-semibold text-gray-900 truncate">{it.label || <span className="text-gray-400 font-normal">Untitled document</span>}</p>
+                                                    {it.hint && <p className="text-[11px] text-gray-400 truncate">{it.hint}</p>}
+                                                </div>
+                                                <span className="hidden sm:inline font-mono text-[10.5px] text-gray-500 bg-gray-100 rounded px-1.5 py-0.5 truncate max-w-[150px] flex-shrink-0">{it.key || '—'}</span>
+                                                <span className="hidden md:inline text-[11px] truncate max-w-[190px] flex-shrink-0">
+                                                    {isOverride
+                                                        ? <span className="font-mono text-purple-600">{it.filename}</span>
+                                                        : <span className="text-gray-400">Standard pattern</span>}
+                                                </span>
+                                                <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full flex-shrink-0 ${it.required !== false ? 'bg-blue-50 text-blue-700' : 'bg-gray-100 text-gray-500'}`}>
+                                                    {it.required !== false ? 'Required' : 'Optional'}
+                                                </span>
+                                            </button>
+                                        </div>
 
                                         {/* Expanded inline editor */}
                                         {isOpen && (
