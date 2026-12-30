@@ -1,0 +1,53 @@
+name: Verify Accommodation Vacate in production
+on:
+  push:
+    branches: [ops/verify-heagss-live]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  smoke-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Require successful production deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52645351268 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+      - name: Install Chromium
+        run: |
+          npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/heagss" @playwright/test@1.59.1
+          "$RUNNER_TEMP/heagss/node_modules/.bin/playwright" install --with-deps chromium
+          ln -s "$RUNNER_TEMP/heagss/node_modules" node_modules
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Verify Vacate with disposable records
+        env:
+          SSH_USER: ${{ secrets.VPS_USER }}
+          SSH_HOST: ${{ secrets.VPS_HOST }}
+          QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          hash=$(sha256sum app/Http/Controllers/Portal/AccommodationAgreementController.php | cut -d' ' -f1)
+          fixture_command() {
+            ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ConnectionAttempts=3 "$SSH_USER@$SSH_HOST" \
+              "cd /var/www/epathways-production && QA_MODE=$1 QA_RUN=$QA_RUN QA_HASH=$hash php" < .github/staging-tests/heagss-live.php
+          }
+          trap 'status=$?; rm -f "$fixture"; fixture_command cleanup || status=1; exit "$status"' EXIT
+          mkdir -p proof
+          fixture_command setup > "$fixture"
+          node .github/staging-tests/heagss-live.mjs "$fixture"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: heagss-live-screenshots
+          path: proof/*.png
+          if-no-files-found: warn
+          retention-days: 14
