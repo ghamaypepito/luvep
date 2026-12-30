@@ -430,6 +430,8 @@ function FamilyApproval({ inv, reviewUrl, generate, saving, onClose, onSave }) {
     }, [reviewUrl]);
 
     const recovery = review?.recovery;
+    const matchingCases = generate ? review?.candidates : review?.matching_cases;
+    const eligibleIds = new Set(review?.candidates.map((item) => item.id));
     const submit = () => onSave({
         reviewed_email: review.email,
         family_case_ids: selected,
@@ -443,7 +445,7 @@ function FamilyApproval({ inv, reviewUrl, generate, saving, onClose, onSave }) {
                 {error && <p role="alert" className="mt-3 text-sm text-red-700">{error}</p>}
                 {!review && !error && <p role="status" className="mt-3 text-sm text-gray-700">Checking current case emails…</p>}
                 {review && <>
-                    <p className="mt-2 text-sm text-gray-700">{inv.name} · {review.email}</p>
+                    <p className="mt-2 text-sm text-gray-700">{!generate && "Primary login · "}{inv.name} · {review.email}</p>
                     {review.blocked && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-sm text-red-800">
                         Another login holds this email. Verify the account in Portal Invitations before trying again.
                     </p>}
@@ -455,19 +457,29 @@ function FamilyApproval({ inv, reviewUrl, generate, saving, onClose, onSave }) {
                             <span>I verified the intended account and approve releasing this email.</span>
                         </label>
                     </div>}
-                    {review.candidates.length ? <>
-                        <p className="mt-3 text-sm text-gray-700">Select only the confirmed family members who should share this login.</p>
+                    {matchingCases?.length ? <>
+                        {review.candidates.length > 0 && <p className="mt-3 text-sm text-gray-700">Select only the confirmed family members who should share this login.</p>}
                         <fieldset className="mt-2 max-h-60 overflow-auto rounded-lg border border-gray-200">
                             <legend className="px-2 text-sm font-semibold">Matching cases</legend>
-                            {review.candidates.map((item) => (
+                            {matchingCases.map((item) => eligibleIds.has(item.id) ? (
                                 <label key={item.id} className="flex items-center gap-3 p-3 text-sm">
                                     <input type="checkbox" checked={selected.includes(item.id)} disabled={saving}
                                         onChange={(event) => setSelected((current) => event.target.checked ? [...current, item.id] : current.filter((id) => id !== item.id))} />
-                                    <span>{item.name} · {item.lead_id}</span>
+                                    <span>
+                                        {item.name} · {item.lead_id}
+                                        {!generate && <span className="block text-gray-600">Needs approval</span>}
+                                    </span>
                                 </label>
+                            ) : (
+                                <div key={item.id} className="p-3 text-sm">
+                                    <p>{item.name} · {item.lead_id}</p>
+                                    <p className="text-gray-600">{item.approved
+                                        ? item.assessment_available ? "Approved · Can fill out assessment" : "Approved · Assessment unavailable"
+                                        : "Not approved · Ineligible for this login"}</p>
+                                </div>
                             ))}
                         </fieldset>
-                    </> : <p className="mt-3 text-sm text-gray-700">No eligible family cases share this email.</p>}
+                    </> : <p className="mt-3 text-sm text-gray-700">{generate ? "No eligible family cases share this email." : "No other cases share this email."}</p>}
                     {generate && !review.blocked && <p className="mt-3 text-sm text-gray-700">Generating credentials sends the login details to the email above.</p>}
                 </>}
                 <div className="mt-5 flex justify-end gap-3">

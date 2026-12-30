@@ -34,16 +34,20 @@ class FamilyAssessmentAccess
     public function review(Lead $primary): array
     {
         $email = $this->email($primary->email);
-        $candidates = Lead::immigrationCase()->whereKeyNot($primary->id)
+        $matching = Lead::immigrationCase()->whereKeyNot($primary->id)
             ->whereRaw('LOWER(TRIM(email)) = ?', [$email])
             ->with(['portalUser:id,lead_id,role', 'familyAssessmentUser:id,email,role,is_active'])
-            ->orderBy('id')->get()
+            ->orderBy('id')->get();
+        $candidates = $matching
             ->filter(fn (Lead $case) => $this->canJoin($case, $case->portalUser, $case->familyAssessmentUser))
             ->map(fn (Lead $case) => [
                 'id' => $case->id,
                 'lead_id' => $case->lead_id,
                 'name' => trim("{$case->first_name} {$case->last_name}"),
             ])->values();
+        $approved = $primary->portal_invitation_status === 'accepted' && $primary->portalUser
+            ? $this->sharedCases($primary->portalUser, $primary)->keyBy('id')
+            : new Collection;
 
         $collision = in_array($primary->portal_invitation_status, ['pending', 'revoked'], true)
             ? $this->emailCollision($primary) : null;
@@ -53,6 +57,13 @@ class FamilyAssessmentAccess
         return [
             'email' => $email,
             'candidates' => $candidates,
+            'matching_cases' => $matching->map(fn (Lead $case) => [
+                'id' => $case->id,
+                'lead_id' => $case->lead_id,
+                'name' => trim("{$case->first_name} {$case->last_name}"),
+                'approved' => $approved->has($case->id),
+                'assessment_available' => $approved->has($case->id) && $this->assessmentAvailable($approved->get($case->id)),
+            ])->values(),
             'recovery' => $canRecover ? [
                 'case_id' => $formerCase->id,
                 'reference' => $formerCase->lead_id,
@@ -184,6 +195,17 @@ class FamilyAssessmentAccess
             ->whereIn('assessment_id', Assessment::where('intakeable_type', $assessment->intakeable_type)
                 ->where('intakeable_id', $assessment->intakeable_id)->select('id'))
             ->exists();
+    }
+
+    public function assessmentAvailable(Lead $case): bool
+    {
+        if ($case->assessment_id) {
+            return $this->ownsAssessment($case);
+        }
+
+        $visa = app(CaseChecklistService::class)->resolveVisaType($case);
+
+        return (bool) ($visa && CaseAssessmentDraft::intakeClass($visa, $case->inz_visa_type));
     }
 
     private function matchesEmail(Lead $case, User $user): bool

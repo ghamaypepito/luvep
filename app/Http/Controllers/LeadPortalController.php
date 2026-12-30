@@ -235,10 +235,7 @@ class LeadPortalController extends Controller
         $ready = true;
         $familyUrl = null;
         if ($family) {
-            $visa = app(CaseChecklistService::class)->resolveVisaType($lead);
-            $ready = $lead->assessment_id
-                ? app(FamilyAssessmentAccess::class)->ownsAssessment($lead)
-                : $visa && CaseAssessmentDraft::intakeClass($visa, $lead->inz_visa_type);
+            $ready = app(FamilyAssessmentAccess::class)->assessmentAvailable($lead);
             $familyUrl = $lead->assessment_id
                 ? route('portal.lead.visa-assessment', ['case' => $lead->id], false)
                 : route('portal.lead.visa-assessment.family-start', ['case' => $lead->id], false);
