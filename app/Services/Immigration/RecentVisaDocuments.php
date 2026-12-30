@@ -28,7 +28,7 @@ class RecentVisaDocuments
                 throw ValidationException::withMessages(['category' => 'Review the existing Recent visa / eVisa files or visibility setting before adding this client upload category.']);
             }
 
-            $this->createCategory($lead, $items, false);
+            $this->createCategory($lead, false);
             ActivityLog::record('case.document.category_added', [
                 'description' => 'Added an optional Recent visa / eVisa client upload category.',
                 'properties' => ['subject_type' => 'Lead', 'subject_id' => $lead->id,
@@ -66,7 +66,7 @@ class RecentVisaDocuments
             }
             if ($added) {
                 // A classification must not automatically publish a new tracker row.
-                $this->createCategory($lead, $items, true);
+                $this->createCategory($lead, true);
             }
 
             if ($oldKey !== 'recent_visa') {
@@ -84,13 +84,17 @@ class RecentVisaDocuments
         });
     }
 
-    private function createCategory(Lead $lead, array $resolvedItems, bool $hidden): void
+    private function createCategory(Lead $lead, bool $hidden): void
     {
-        // Preserve unstructured planning notes stored beside checklist items.
-        $items = $lead->document_checklist ?: $resolvedItems;
+        // Store only the local addition and preserve existing rows and planning notes.
+        $items = (array) $lead->document_checklist;
+        $inheritsVisaChecklist = collect($items)->doesntContain(
+            fn ($item) => is_array($item) && ! empty($item['key']) && isset($item['label'])
+        );
         $items[] = ['key' => 'recent_visa', 'label' => 'Recent visa / eVisa',
             'hint' => 'Recent visa grant or eVisa issued for this client.',
-            'required' => false, 'category' => 'Visa applications & decisions'];
+            'required' => false, 'category' => 'Visa applications & decisions',
+            'case_checklist_addition' => $inheritsVisaChecklist];
         $lead->document_checklist = $items;
         if ($hidden) {
             $lead->hidden_track_documents = array_values(array_unique([...((array) $lead->hidden_track_documents), 'recent_visa']));

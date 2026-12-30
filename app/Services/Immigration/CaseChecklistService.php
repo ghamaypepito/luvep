@@ -20,7 +20,7 @@ use Illuminate\Support\Collection;
  *   the create-table migration).
  *
  * Three resolution levels for forCase():
- *   1. per-lead override (Lead.document_checklist JSON, when populated)
+ *   1. structured per-lead override (Lead.document_checklist JSON)
  *   2. visa-type catalog (VisaType.checklist_items by inz_visa_type string match)
  *   3. empty fallback
  *
@@ -48,7 +48,7 @@ class CaseChecklistService
 
     public function forCase(Lead $lead): array
     {
-        $base = $this->consolidateAliases($lead, $this->baseChecklist($lead));
+        $base = $this->consolidateAliases($lead, $this->resolveBaseChecklist($lead)['items']);
 
         // Prepend the universal items (deduping any the visa list already has)
         // so they show — and can be hidden/shown — on every case.
@@ -209,28 +209,46 @@ class CaseChecklistService
             ?? VisaType::query()->where('code', $lead->inz_visa_type)->first();
     }
 
-    /** The visa-type / per-lead / config checklist before universal items. */
-    private function baseChecklist(Lead $lead): array
+    /** Resolve the rows and source together so the case badge reflects what is displayed. */
+    private function resolveBaseChecklist(Lead $lead): array
     {
-        // 1. Per-lead override. The Lead model has `document_checklist`
-        //    (JSON cast) for cases where the standard visa-type list
-        //    has been customised for this applicant.
-        if (! empty($lead->document_checklist) && is_array($lead->document_checklist)) {
-            return $this->normaliseItems($lead->document_checklist);
+        $caseItems = $this->normaliseItems((array) $lead->document_checklist);
+        $visaType = $this->resolveVisaType($lead);
+        $visaItems = $this->normaliseItems((array) $visaType?->checklist_items);
+        $recentVisa = collect($caseItems)->firstWhere('key', 'recent_visa');
+        $hasLocalAddition = $recentVisa && (
+            (count($caseItems) === 1 && ($recentVisa['case_checklist_addition'] ?? false) === true)
+            || $this->isRecentVisaSnapshot($lead, $caseItems, $visaItems)
+        );
+
+        if ($caseItems !== [] && ! $hasLocalAddition) {
+            return ['items' => $caseItems, 'source' => 'lead_override', 'visa' => $lead->inz_visa_type];
         }
 
-        // 2. Visa-type catalog. inz_visa_type is a free-form string column
-        //    (no FK), so an unknown value just resolves to null and we
-        //    fall through to the empty fallback.
-        if (! empty($lead->inz_visa_type)) {
-            $visaType = $this->resolveVisaType($lead);
-            if ($visaType && ! empty($visaType->checklist_items) && is_array($visaType->checklist_items)) {
-                return $this->normaliseItems($visaType->checklist_items);
-            }
+        $usesVisaChecklist = $visaItems !== [];
+        if ($hasLocalAddition && ! in_array('recent_visa', array_column($visaItems, 'key'), true)) {
+            $visaItems[] = $recentVisa;
         }
 
-        // 3. Empty fallback — UI shows the "no structured checklist" panel.
-        return [];
+        return [
+            'items' => $visaItems,
+            'source' => $usesVisaChecklist ? 'visa_type' : ($hasLocalAddition ? 'lead_override' : 'none'),
+            'visa' => $usesVisaChecklist ? $visaType->name : $lead->inz_visa_type,
+        ];
+    }
+
+    /** Older Recent visa additions copied the resolved checklist, including its pinned VIF. */
+    private function isRecentVisaSnapshot(Lead $lead, array $caseItems, array $visaItems): bool
+    {
+        $stored = collect($caseItems)->keyBy('key');
+        $pinned = $this->universalItemsFor($lead)[0];
+        if ($stored->get($pinned['key']) != $pinned || $visaItems === []) {
+            return false;
+        }
+
+        $catalogue = collect($this->consolidateAliases($lead, $visaItems))->keyBy('key');
+        return $stored->except([$pinned['key'], 'recent_visa'])
+            ->every(fn ($item, $key) => $catalogue->get($key) == $item);
     }
 
     /**
@@ -240,17 +258,9 @@ class CaseChecklistService
      */
     public function sourceFor(Lead $lead): array
     {
-        if (! empty($lead->document_checklist) && is_array($lead->document_checklist)) {
-            return ['source' => 'lead_override', 'visa' => $lead->inz_visa_type];
-        }
-        if (! empty($lead->inz_visa_type)) {
-            $hit = $this->resolveVisaType($lead);
-            if ($hit && ! empty($hit->checklist_items)) {
-                return ['source' => 'visa_type', 'visa' => $hit->name];
-            }
-        }
+        $resolved = $this->resolveBaseChecklist($lead);
 
-        return ['source' => 'none', 'visa' => $lead->inz_visa_type];
+        return ['source' => $resolved['source'], 'visa' => $resolved['visa']];
     }
 
     /**

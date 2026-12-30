@@ -102,6 +102,35 @@ class RecentVisaCategoryTest extends TestCase
         Notification::assertNothingSent();
     }
 
+    public function test_catalogue_additions_reach_cases_with_a_local_recent_visa_row(): void
+    {
+        $passport = ['key' => 'passport', 'label' => 'Passport', 'required' => true];
+        $visa = VisaType::create(['code' => 'CATEGORY', 'name' => 'Synthetic Category Visa', 'category' => 'Resident',
+            'checklist_items' => [$passport]]);
+        $notes = ['education_identity' => ['notes' => 'Keep case notes']];
+        $lead = $this->caseRecord(['document_checklist' => $notes]);
+        $legacy = $this->caseRecord(['document_checklist' => null]);
+        $custom = $this->caseRecord();
+        $resolver = app(CaseChecklistService::class);
+        $this->assertSame(['svf', 'passport'], array_column($resolver->forCase($lead), 'key'));
+        $this->post($this->url($lead))->assertRedirect()->assertSessionHasNoErrors();
+        $recent = collect($resolver->forCase($lead->fresh()))->firstWhere('key', 'recent_visa');
+        unset($recent['case_checklist_addition']);
+        $legacy->update(['document_checklist' => [...$resolver->forCase($legacy), $recent]]);
+        $custom->update(['document_checklist' => [['key' => 'passport', 'label' => 'Case-specific passport'], $recent]]);
+
+        $visa->update(['checklist_items' => [['key' => 'supporting_letter', 'label' => 'Supporting letter'], $passport]]);
+
+        foreach ([$lead, $legacy] as $inherited) {
+            $this->assertSame(['svf', 'supporting_letter', 'passport', 'recent_visa'],
+                array_column($resolver->forCase($inherited->fresh()), 'key'));
+            $this->assertSame('visa_type', $resolver->sourceFor($inherited->fresh())['source']);
+        }
+        $this->assertSame($notes['education_identity'], $lead->fresh()->document_checklist['education_identity']);
+        $this->assertSame(['svf', 'passport', 'recent_visa'], array_column($resolver->forCase($custom->fresh()), 'key'));
+        $this->assertSame('lead_override', $resolver->sourceFor($custom->fresh())['source']);
+    }
+
     public function test_existing_catalogue_category_is_not_overridden_or_unhidden(): void
     {
         VisaType::create(['code' => 'CATEGORY', 'name' => 'Synthetic Category Visa', 'category' => 'Resident', 'active' => true,
