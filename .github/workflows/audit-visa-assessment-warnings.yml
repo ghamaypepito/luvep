@@ -1,0 +1,97 @@
+name: Audit active Visa Assessment link warnings
+on:
+  push:
+    branches: [ops/audit-visa-assessment-warnings]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 6
+    steps:
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Report warning reasons and record references without identity values
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o ConnectTimeout=15 -o ConnectionAttempts=3 -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" 'cd /var/www/epathways-production && php' <<'PHP'
+          <?php
+          use App\Http\Controllers\Concerns\SyncsIntakeToCase;
+          use App\Models\{CaseVifLink, FamilyIntake, Lead, PreScreening, ResidentIntake, StudentIntake, VisitorIntake, WorkIntake};
+          use App\Services\Immigration\AssessmentCaseLink;
+          use Illuminate\Support\Facades\DB;
+          use Illuminate\Support\Str;
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          if (realpath(getcwd()) !== '/var/www/epathways-production' ||
+              DB::connection()->getDatabaseName() !== 'epathways_production' ||
+              rtrim(config('app.url'), '/') !== 'https://luvep.com') exit(1);
+          $resolver = new AssessmentCaseLink;
+          $cases = Lead::withTrashed()->immigrationCase()
+              ->get(['id', 'assessment_id', 'first_name', 'last_name', 'email', 'dob', 'passport_number', 'deleted_at'])->keyBy('id');
+          $byAssessment = $cases->whereNotNull('assessment_id')->groupBy('assessment_id');
+          $byIdentity = $cases->groupBy(fn ($case) => SyncsIntakeToCase::caseSyncIdentityKey($case->email, $case->dob) ?? '');
+          $explicitLinks = CaseVifLink::all()->keyBy(fn ($link) => $link->source_type.':'.$link->source_id);
+          $prescreens = PreScreening::with(['lead' => fn ($query) => $query->withTrashed()])
+              ->get()->keyBy(fn ($pre) => $pre->subject_type.':'.$pre->subject_id);
+          $describe = static fn ($record) => $record === null ? 'missing/non-case' : ($record->trashed() ? 'deleted' : 'active');
+          $typeMap = ['resident' => ResidentIntake::class, 'work' => WorkIntake::class, 'student' => StudentIntake::class,
+              'visitor' => VisitorIntake::class, 'family' => FamilyIntake::class];
+          $counts = [];
+          foreach ($typeMap as $type => $class) {
+              $intakes = $class::with('assessment')->latest()->limit(200)->get();
+              $counts[$type] = $intakes->count();
+              foreach ($intakes as $intake) {
+                  $assessment = $intake->assessment;
+                  $resolution = $resolver->resolve($intake, $assessment);
+                  if (! $resolution['conversion_issue']) continue;
+                  $pre = $prescreens->get($intake->getMorphClass().':'.$intake->id);
+                  $explicit = $explicitLinks->get($type.':'.$intake->id);
+                  $caseByAssessment = $assessment ? $byAssessment->get($assessment->id, collect()) : collect();
+                  $identity = SyncsIntakeToCase::caseSyncIdentityKey($intake->email, $intake->dob);
+                  $identityMatches = $identity === null ? collect() : $byIdentity->get($identity, collect());
+                  $candidateCases = $caseByAssessment;
+                  $via = 'assessment';
+                  if ($explicit) {
+                      $candidateCases = collect([$cases->get($explicit->lead_id)])->filter();
+                      $via = 'explicit VIF link';
+                  } elseif ($candidateCases->isEmpty() && $pre?->converted_lead_id && $cases->has($pre->converted_lead_id)) {
+                      $candidateCases = collect([$cases->get($pre->converted_lead_id)]);
+                      $via = 'converted case';
+                  } elseif ($candidateCases->isEmpty() && $pre?->lead && $cases->has($pre->lead_id)) {
+                      $candidateCases = collect([$cases->get($pre->lead_id)]);
+                      $via = 'pre-screening lead';
+                  } elseif ($candidateCases->isEmpty()) {
+                      $candidateCases = $identityMatches;
+                      $via = 'email and date of birth';
+                  }
+                  $compare = static fn ($target) => $target ? AssessmentCaseLink::applicantConflictField($intake, $target) : null;
+                  $name = Str::lower(Str::squish(trim(($intake->first_name ?? '').' '.($intake->last_name ?? $intake->family_name ?? ''))));
+                  $comparison = [
+                      'visa' => $type, 'source_id' => $intake->id, 'reference' => $intake->intake_id,
+                      'name_hash' => hash('sha256', $name),
+                      'warning' => $resolution['conversion_issue'],
+                      'via' => $via,
+                      'case_candidates' => $candidateCases->map(fn ($case) => [
+                          'id' => $case->id, 'state' => $describe($case), 'field' => $compare($case),
+                      ])->values(),
+                      'converted_case' => $pre?->converted_lead_id ? [
+                          'id' => $pre->converted_lead_id, 'state' => $describe($cases->get($pre->converted_lead_id)),
+                      ] : null,
+                      'prescreen_lead' => $pre?->lead_id ? [
+                          'id' => $pre->lead_id, 'state' => $describe($pre->lead), 'field' => $compare($pre->lead),
+                      ] : null,
+                      'explicit_case' => $explicit ? [
+                          'id' => $explicit->lead_id, 'state' => $describe($cases->get($explicit->lead_id)),
+                      ] : null,
+                      'active_identity_candidates' => $identityMatches->reject(fn ($case) => $case->trashed())->pluck('id')->values(),
+                  ];
+                  echo 'WARNING_AUDIT '.json_encode($comparison, JSON_THROW_ON_ERROR).PHP_EOL;
+              }
+          }
+          echo 'AUDIT_TOTALS '.json_encode($counts, JSON_THROW_ON_ERROR).PHP_EOL;
+          PHP
