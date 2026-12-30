@@ -1387,7 +1387,7 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
 
     const [expanded, setExpanded] = useState(null);
     const [collapsedSections, setCollapsedSections] = useState({});
-    const [draggedIndex, setDraggedIndex] = useState(null);
+    const draggedIndex = useRef(null);
     const [dropIndex, setDropIndex] = useState(null);
     const reorderHandles = useRef(new Map());
 
@@ -1406,7 +1406,7 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
     };
 
     const clearDrag = () => {
-        setDraggedIndex(null);
+        draggedIndex.current = null;
         setDropIndex(null);
     };
 
@@ -1525,13 +1525,13 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
                                 const it = items[idx];
                                 const isOpen = expanded === idx;
                                 const isOverride = String(it.filename || '').trim() !== '';
-                                const canDrop = draggedIndex !== idx && section.indices.includes(draggedIndex);
-                                const isDropTarget = canDrop && dropIndex === idx;
+                                const canDrop = () => draggedIndex.current !== idx && section.indices.includes(draggedIndex.current);
+                                const isDropTarget = dropIndex === idx;
                                 return (
                                     <div key={idx}
                                         className={`rounded-xl border bg-white overflow-hidden ${isDropTarget ? 'border-purple-500 ring-1 ring-inset ring-purple-500' : 'border-gray-200'}`}
                                         onDragOver={(event) => {
-                                            if (!canDrop) return;
+                                            if (!canDrop()) return;
                                             event.preventDefault();
                                             event.dataTransfer.dropEffect = 'move';
                                             setDropIndex(idx);
@@ -1542,9 +1542,9 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
                                             }
                                         }}
                                         onDrop={(event) => {
-                                            if (!canDrop) return;
+                                            if (!canDrop()) return;
                                             event.preventDefault();
-                                            reorder(section.indices, draggedIndex, idx);
+                                            reorder(section.indices, draggedIndex.current, idx);
                                             clearDrag();
                                         }}>
                                         {/* Collapsed row */}
@@ -1561,7 +1561,7 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
                                                     onDragStart={(event) => {
                                                         event.dataTransfer.setData('application/x-visa-checklist-row', String(idx));
                                                         event.dataTransfer.effectAllowed = 'move';
-                                                        setDraggedIndex(idx);
+                                                        draggedIndex.current = idx;
                                                     }}
                                                     onDragEnd={clearDrag}
                                                     onKeyDown={(event) => {
@@ -1572,7 +1572,7 @@ function ChecklistEditor({ items = [], onChange, pattern = '', onPatternChange =
                                                         reorder(section.indices, idx, target);
                                                         requestAnimationFrame(() => reorderHandles.current.get(target)?.focus());
                                                     }}>
-                                                    <GripVertical size={16} aria-hidden="true" />
+                                                    <GripVertical size={16} aria-hidden="true" className="pointer-events-none" />
                                                 </button>
                                             )}
                                             <button type="button" onClick={() => setExpanded(isOpen ? null : idx)}
