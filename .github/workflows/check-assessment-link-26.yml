@@ -1,0 +1,60 @@
+name: Compare flagged Family assessment relationships
+on:
+  push:
+    branches: [ops/check-assessment-link-26]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Return only relationship IDs and field match results
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o ConnectTimeout=12 -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" 'cd /var/www/epathways-production && php' <<'PHP'
+          <?php
+          use App\Models\{FamilyIntake, Lead, PreScreening};
+          use App\Services\Immigration\AssessmentCaseLink;
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          if (realpath(getcwd()) !== '/var/www/epathways-production' ||
+              Illuminate\Support\Facades\DB::connection()->getDatabaseName() !== 'epathways_production' ||
+              rtrim(config('app.url'), '/') !== 'https://luvep.com') exit(1);
+          $intake = FamilyIntake::findOrFail(26);
+          $assessment = $intake->assessment;
+          $pre = PreScreening::whereMorphedTo('subject', $intake)->with('lead')->first();
+          $newCase = Lead::immigrationCase()->with('assessment.intakeable')->findOrFail(1518);
+          $check = static function ($source, $target): ?array {
+              if (! $source || ! $target) return null;
+              $name = static fn ($value) => Illuminate\Support\Str::lower(Illuminate\Support\Str::squish((string) $value));
+              return [
+                  'id' => $target->id,
+                  'given_name_match' => $name($source->first_name) === $name($target->first_name),
+                  'surname_match' => $name($source->last_name ?? $source->family_name) === $name($target->last_name ?? $target->family_name),
+                  'birth_date_match' => $source->dob && $target->dob ? $source->dob->isSameDay($target->dob) : null,
+                  'email_match' => $name($source->email) === $name($target->email),
+                  'interchangeable_day_month' => $source->dob && $target->dob && $source->dob->year === $target->dob->year
+                      && $source->dob->day === $target->dob->month && $source->dob->month === $target->dob->day,
+              ];
+          };
+          $candidates = $assessment ? Lead::withTrashed()->immigrationCase()->where('assessment_id', $assessment->id)->get() : collect();
+          $converted = $pre?->converted_lead_id ? Lead::withTrashed()->find($pre->converted_lead_id) : null;
+          $result = [
+              'source_id' => $intake->id,
+              'source_conflict_active' => (new AssessmentCaseLink)->resolve($intake, $assessment)['conversion_issue'] === AssessmentCaseLink::APPLICANT_CONFLICT,
+              'converted_case' => $check($intake, $converted),
+              'prescreening_lead' => $check($intake, $pre?->lead),
+              'assessment_linked_cases' => $candidates->map(fn ($case) => $check($intake, $case))->values(),
+              'new_case' => $check($intake, $newCase),
+              'new_case_source' => $check($newCase->assessment?->intakeable, $newCase),
+              'source_has_passport_attachment' => filled($intake->document_files['passport'] ?? null),
+          ];
+          echo json_encode($result, JSON_THROW_ON_ERROR).PHP_EOL;
+          PHP
