@@ -135,7 +135,7 @@ jobs:
           set -euo pipefail
           umask 077
           fixture=$(mktemp)
-          hash=$(sha256sum app/Http/Controllers/Portal/AccommodationAgreementController.php | cut -d' ' -f1)
+          hash=$(sha256sum app/Models/Tenant.php | cut -d' ' -f1)
           fixture_command() {
             ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ConnectionAttempts=3 "$SSH_USER@$SSH_HOST" \
               "cd /var/www/epathways-staging && QA_MODE=$1 QA_RUN=$QA_RUN QA_HASH=$hash php" < .github/staging-tests/heagss.php
