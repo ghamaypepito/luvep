@@ -87,7 +87,7 @@ function ContentRow({ item, edit, showDate = false }) {
         </span>
         <span className="mk-text">
             <strong>{item.title || channels[item.kind]}</strong>
-            <small>{channels[item.kind]}{showDate && item.date && ' · ' + shortDate(item.date)}
+            <small>{item.platform === 'instagram' ? 'Instagram' : channels[item.kind]}{showDate && item.date && ' · ' + shortDate(item.date)}
                 {item.time && ' · ' + format(parseISO(item.date + 'T' + item.time), 'h:mm a')}</small>
         </span>
         <Status status={item.status || 'in_review'} />

@@ -32,9 +32,9 @@ class MarketingDashboardController extends Controller
         // Planned dates on articles are Manila calendar dates, not UTC timestamps.
         $posts = MarketingPost::forContentCalendar()
             ->whereBetween('scheduled_at', $times)
-            ->get(['id', 'campaign', 'scheduled_at', 'status', 'media_path', 'media_mime'])
+            ->get(['id', 'campaign', 'account_id', 'scheduled_at', 'status', 'media_path', 'media_mime'])
             ->map(fn ($post) => [
-                'kind' => 'social', 'id' => $post->id, 'title' => $post->campaign,
+                'kind' => 'social', 'platform' => $post->platform(), 'id' => $post->id, 'title' => $post->campaign,
                 'status' => $post->status, 'date' => $post->scheduled_at->setTimezone(self::ZONE)->toDateString(),
                 'time' => $post->scheduled_at->setTimezone(self::ZONE)->format('H:i'),
                 'image' => $post->media_path && str_starts_with($post->media_mime ?? '', 'image/')
@@ -60,7 +60,7 @@ class MarketingDashboardController extends Controller
             'start' => $dates[0],
             'schedule' => $posts->concat($articles)->concat($emails)->sortBy(fn ($item) => $item['date'].($item['time'] ?? '24:00'))->values(),
             'reviews' => fn () => MarketingPost::forContentCalendar()->where('status', 'in_review')
-                ->oldest('updated_at')->get(['id', 'campaign as title'])->map(fn ($post) => ['kind' => 'social', ...$post->toArray()])
+                ->oldest('updated_at')->get(['id', 'account_id', 'campaign as title'])->map(fn ($post) => ['kind' => 'social', 'platform' => $post->platform(), 'id' => $post->id, 'title' => $post->title])
                 ->concat(EditorialArticle::where('status', 'in_review')->oldest('updated_at')
                     ->get(['id', 'title'])->map(fn ($article) => ['kind' => 'article', ...$article->toArray()])),
             'campaigns' => fn () => $mine->latest('updated_at')->limit(5)

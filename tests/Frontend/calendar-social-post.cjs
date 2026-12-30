@@ -11,13 +11,13 @@ const requests = [], reloads = [];
 let responseMode = 'success', stored = null, closed = 0, saved = 0;
 let ghlReply = { posts: [], page: 1, has_more: false }, ghlFail = false; const reads = [];
 let lateGhl = null;
-const account = { publishing_enabled: true, accounts: [{ selected: true, active: true, name: 'Luv, Ep' }] };
+const account = { publishing_enabled: true, accounts: [{ selected: true, active: true, name: 'Luv, Ep', platform: 'facebook', calendar_platform: 'facebook' }] };
 const axios = { isCancel: () => false, get: async (url, config) => { reads.push({ url, config }); if (url === '/social/drive/assets') return { data: { assets: { data: [{ id: 'drive-1', name: 'Reusable design', caption: 'Caption from Social Drive', mime: 'image/png', download_url: '/social/drive/assets/drive-1/download' }], current_page: 1, last_page: 1 } } }; if (url.endsWith('/download')) return { data: new Blob(['image bytes'], { type: 'image/png' }) }; if (url === '/social/ghl/posts') { if (lateGhl) return new Promise(resolve => { lateGhl.resolve = resolve; }); if (ghlFail) throw Error('GHL offline'); return { data: ghlReply }; } return { data: url.includes('/accounts') ? account : { post: stored } }; }, post: async (url, data) => {
     requests.push({ url, data });
     if (responseMode === 'lost-save' && url === '/social/marketing/posts') throw Error('Lost response');
     if (responseMode === 'validation' && url === '/social/marketing/posts') throw { response: { status: 422, data: { message: 'Check media.', errors: { media: ['Invalid media'] } } } };
     if (url === '/social/marketing/posts') {
-        stored = { id: 'post-1', version: 1, campaign: data.get('campaign'), service: data.get('service'), caption: data.get('caption'), first_comment: data.get('first_comment'), post_type: data.get('post_type'), publish_now: data.get('publish_now') === '1', calendar_date: data.get('schedule_date'), calendar_time: data.get('schedule_time'), status: 'draft', media_url: null };
+        stored = { id: 'post-1', version: 1, platform: data.get('platform'), campaign: data.get('campaign'), service: data.get('service'), caption: data.get('caption'), first_comment: data.get('first_comment'), post_type: data.get('post_type'), publish_now: data.get('publish_now') === '1', calendar_date: data.get('schedule_date'), calendar_time: data.get('schedule_time'), status: 'draft', media_url: null };
     } else {
         stored = { ...stored, version: stored.version + 1, status: url.endsWith('/submit') ? 'in_review' : url.endsWith('/approve') ? 'approved' : 'scheduled' };
         if (responseMode === 'uncertain' && url.endsWith('/schedule')) {
@@ -47,6 +47,37 @@ const fill = async (node, value) => act(async () => {
 });
 const approved = { id: 'post-1', version: 9, status: 'approved', campaign: 'Approved title', service: 'General', caption: 'Approved caption', first_comment: 'Saved first comment', post_type: 'post', publish_now: false, calendar_date: '2026-11-20', calendar_time: '09:00' };
 (async () => {
+    await render();
+    const channel = id => document.querySelector('input[name="social-platform"][value="' + id + '"]');
+    assert.ok(channel('facebook').checked);
+    assert.ok(!channel('facebook').disabled);
+    for (const id of ['instagram', 'linkedin', 'tiktok']) {
+        assert.ok(channel(id).disabled);
+        assert.match(channel(id).closest('label').textContent, /Not connected/);
+    }
+    account.accounts.push({ platform: 'instagram', calendar_platform: 'instagram', name: 'nz.epathways', active: true });
+    await render();
+    assert.ok(!channel('instagram').disabled);
+    await click(channel('instagram'));
+    assert.equal(channel('facebook').checked, false);
+    assert.match(document.querySelector('.social-preview').textContent, /@nz.epathwaysInstagram/);
+    assert.equal(field('Caption').maxLength, 2200);
+    await fill(field('Post title'), 'Instagram draft');
+    await click(button('Save draft'));
+    assert.equal(requests.at(-1).data.get('platform'), 'instagram');
+    stored = { ...approved, platform: 'instagram' };
+    await render({ postId: stored.id, canPublish: true });
+    assert.ok(channel('instagram').checked);
+    await click(button('Schedule through GHL'));
+    assert.match(document.querySelector('.social-confirm').textContent, /Instagram · @nz.epathways/);
+    await click(channel('facebook'));
+    assert.equal(button('Confirm and send to GHL'), undefined);
+    assert.equal(button('Schedule through GHL'), undefined);
+    account.accounts[1].active = false;
+    await render({ postId: stored.id, canPublish: true });
+    assert.ok(channel('instagram').disabled && channel('instagram').checked);
+    assert.ok(button('Schedule through GHL').disabled);
+    account.accounts.pop();
     await render();
     assert.equal(field('Date · Manila').value, '2026-11-20');
     await fill(field('Post title'), 'New social brief'); await fill(field('Caption'), 'Caption preserved.');
@@ -135,7 +166,7 @@ const approved = { id: 'post-1', version: 9, status: 'approved', campaign: 'Appr
     const vm = require('node:vm'), destinations = [], context = { window: { location: { assign: url => destinations.push(url) } }, encodeURIComponent };
     vm.createContext(context); vm.runInContext(helper, context);
     assert.equal(!!context.marketingCalendarOnly({ post_type: 'post' }), false);
-    for (const extra of [{ first_comment: '0' }, { publish_now: true }]) assert.equal(context.marketingCalendarOnly(extra), true);
+    for (const extra of [{ first_comment: '0' }, { publish_now: true }, { platform: 'instagram' }]) assert.equal(context.marketingCalendarOnly(extra), true);
     context.marketingOpenCalendar(stored); assert.equal(destinations[0], '/admin/content-calendar?social_post=' + stored.id);
     await act(async () => root.unmount());
     console.log('Calendar social composer: date chooser, save/review payloads, draft retention, approval roles, confirmation, unknown-save lock, reconciliation and focus verified.');
