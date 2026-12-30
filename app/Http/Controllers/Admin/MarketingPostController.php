@@ -26,7 +26,7 @@ class MarketingPostController extends Controller
 
     private function find(string $id, bool $lock = false): MarketingPost
     {
-        $query = MarketingPost::where('location_id', GhlConnection::LOCATION)->where('account_id', GhlSocialReader::ACCOUNT);
+        $query = MarketingPost::forContentCalendar();
 
         return ($lock ? $query->lockForUpdate() : $query)->findOrFail($id);
     }
@@ -35,7 +35,7 @@ class MarketingPostController extends Controller
     {
         $nz = $post->scheduled_at?->setTimezone('Pacific/Auckland');
 
-        return ['id' => $post->id, 'version' => $post->version, 'campaign' => $post->campaign, 'brief' => $post->brief,
+        return ['id' => $post->id, 'version' => $post->version, 'platform' => $post->platform(), 'campaign' => $post->campaign, 'brief' => $post->brief,
             'service' => $post->service, 'caption' => $post->caption, 'status' => $post->status,
             'schedule_date' => $nz?->toDateString(), 'schedule_time' => $nz?->format('H:i'),
             'scheduled_at' => $post->scheduled_at?->utc()->toIso8601String(),
@@ -64,7 +64,7 @@ class MarketingPostController extends Controller
     public function index(Request $request)
     {
         $this->authorizeUser($request);
-        $posts = MarketingPost::where('location_id', GhlConnection::LOCATION)->where('account_id', GhlSocialReader::ACCOUNT)
+        $posts = MarketingPost::forContentCalendar()
             ->latest('updated_at')->limit(200)->get()->map(fn ($p) => $this->shape($p));
 
         return response()->json(['posts' => $posts, 'can_approve' => $request->user()->canApproveSocialPosts(), 'can_publish' => $request->user()->canPublishSocialPosts(), 'can_manage_identity' => $request->user()->isSuperAdmin(),
@@ -81,8 +81,9 @@ class MarketingPostController extends Controller
     public function store(Request $request)
     {
         $this->authorizeUser($request);
-        $this->exactFields($request, ['id', 'version', 'brief', 'campaign', 'service', 'caption', 'schedule_date', 'schedule_time', 'schedule_timezone', 'media', 'remove_media', 'post_type', 'first_comment', 'publish_now']);
+        $this->exactFields($request, ['id', 'version', 'platform', 'brief', 'campaign', 'service', 'caption', 'schedule_date', 'schedule_time', 'schedule_timezone', 'media', 'remove_media', 'post_type', 'first_comment', 'publish_now']);
         $data = $request->validate(['id' => ['nullable', 'uuid'], 'version' => ['required_with:id', 'integer', 'min:1'],
+            'platform' => ['sometimes', 'required', 'string', Rule::in(array_keys(GhlSocialReader::CALENDAR_ACCOUNTS))],
             'brief' => ['nullable', 'string', 'max:3000'],
             'campaign' => ['required', 'string', 'max:200'], 'service' => ['required', 'string', 'max:200'],
             'caption' => ['nullable', 'required_unless:post_type,story', 'string', 'max:12000'],
@@ -113,6 +114,9 @@ class MarketingPostController extends Controller
                 if ($post->exists) {
                     $this->checkVersion($post, (int) $data['version']);
                     abort_if(in_array($post->status, self::FROZEN, true), 409, 'Scheduled or uncertain posts cannot be edited.');
+                }
+                if (isset($data['platform'])) {
+                    $post->account_id = GhlSocialReader::CALENDAR_ACCOUNTS[$data['platform']];
                 }
                 if ($request->boolean('remove_media')) {
                     $post->media_path = $post->media_mime = $post->media_hash = null;
@@ -229,7 +233,7 @@ class MarketingPostController extends Controller
         // Check approved state before even issuing a provider account read.
         $candidate = $this->find($id);
         $this->assertSchedulable($candidate, (int) $data['version']);
-        $publisher->assertReady();
+        $publisher->assertReady($candidate->platform());
         $post = DB::transaction(function () use ($id, $data) {
             $post = $this->find($id, true);
             $this->assertSchedulable($post, (int) $data['version']);
@@ -275,8 +279,19 @@ class MarketingPostController extends Controller
     private function validatePostContent(MarketingPost $post): void
     {
         $type = $post->post_type ?: 'post';
+        if ($post->platform() === 'instagram') {
+            $images = $type === 'story' ? ['image/jpeg'] : ['image/jpeg', 'image/png'];
+            if (! $post->media_path || ! in_array($post->media_mime, [...$images, 'video/mp4'], true)) {
+                throw ValidationException::withMessages(['media' => $type === 'story'
+                    ? 'Add a JPEG or MP4 for an Instagram Story.'
+                    : 'Add a JPEG, PNG or MP4 for Instagram.']);
+            }
+            if (mb_strlen($post->caption) > 2200) {
+                throw ValidationException::withMessages(['caption' => 'Shorten the Instagram caption to 2,200 characters or fewer.']);
+            }
+        }
         if ($type === 'story' && (trim($post->caption) !== '' || trim($post->first_comment ?? '') !== '')) {
-            throw ValidationException::withMessages(['caption' => 'Facebook Stories do not support captions or first comments.']);
+            throw ValidationException::withMessages(['caption' => 'Stories do not support captions or first comments.']);
         }
         if ($type === 'reel' && $post->media_mime !== 'video/mp4') {
             throw ValidationException::withMessages(['media' => 'A Reel requires one MP4 video.']);

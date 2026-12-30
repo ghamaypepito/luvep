@@ -51,7 +51,11 @@ class MarketingPostWorkflowTest extends TestCase
         Setting::set('ghl_connector.user_id', 'verified-ghl-user');
         Http::fake(function ($r) use ($mode) {
             if ($r->method() === 'GET') {
-                return Http::response(['success' => true, 'results' => ['accounts' => [['id' => GhlSocialReader::ACCOUNT, 'locationId' => GhlConnection::LOCATION, 'active' => true, 'name' => 'Luv, Ep']]]]);
+                return Http::response(['success' => true, 'results' => ['accounts' => [
+                    ['id' => GhlSocialReader::ACCOUNT, 'locationId' => GhlConnection::LOCATION, 'active' => true, 'name' => 'Luv, Ep', 'platform' => 'facebook'],
+                    ['id' => GhlSocialReader::CALENDAR_ACCOUNTS['instagram'], 'platform' => 'instagram', 'active' => true, 'name' => 'nz.epathways', 'isExpired' => $mode === 'expired'],
+                    ['id' => 'other-account', 'platform' => 'instagram', 'active' => true],
+                ]]]);
             }
             $this->writes++;
             $this->capturedMediaUrl = $r['media'][0]['url'] ?? null;
@@ -60,8 +64,65 @@ class MarketingPostWorkflowTest extends TestCase
                 throw new \Illuminate\Http\Client\ConnectionException('secret transport');
             }
 
-            return Http::response(['success' => true, 'results' => ['post' => ['_id' => 'remote-post', 'locationId' => $mode === 'foreign' ? 'other' : GhlConnection::LOCATION, 'accountIds' => [GhlSocialReader::ACCOUNT], 'status' => 'scheduled']]], 201);
+            return Http::response(['success' => true, 'results' => ['post' => ['_id' => 'remote-post', 'locationId' => $mode === 'foreign' ? 'other' : GhlConnection::LOCATION, 'accountIds' => $mode === 'instagram' ? [GhlSocialReader::CALENDAR_ACCOUNTS['instagram']] : [GhlSocialReader::ACCOUNT], 'status' => 'scheduled']]], 201);
         });
+    }
+
+    public function test_instagram_is_bound_to_approval_and_sent_only_to_the_connected_ep_account(): void
+    {
+        URL::forceScheme('https');
+        try {
+            $this->connected('instagram');
+            $this->getJson('/social/ghl/accounts')->assertOk()
+                ->assertJsonPath('accounts.1.calendar_platform', 'instagram')
+                ->assertJsonPath('accounts.2.calendar_platform', null);
+            $facebook = $this->approve($this->draft());
+            $draft = $this->draft(['id' => $facebook['id'], 'version' => $facebook['version'],
+                'platform' => 'instagram', 'media' => UploadedFile::fake()->image('post.jpg')]);
+            $this->assertNull($draft['approved_by']);
+            $this->assertSame('instagram', $draft['platform']);
+            $url = '/social/marketing/posts/'.$draft['id'];
+            $this->postJson($url.'/schedule', ['version' => $facebook['version']])->assertConflict();
+            $post = $this->approve($draft);
+            $this->postJson($url.'/schedule', ['version' => $post['version'], 'platform' => 'facebook'])->assertUnprocessable();
+            $this->postJson($url.'/schedule', ['version' => $post['version']])->assertOk()->assertJsonPath('post.status', 'scheduled');
+            Http::assertSent(fn ($r) => $r->method() === 'POST'
+                && $r['accountIds'] === [GhlSocialReader::CALENDAR_ACCOUNTS['instagram']]
+                && $r['instagramPostDetails'] === ['type' => 'post'] && ! isset($r['facebookPostDetails']));
+            $this->assertSame(1, $this->writes);
+            $this->get($this->capturedMediaUrl)->assertOk();
+        } finally {
+            URL::forceScheme(null);
+        }
+    }
+
+    public function test_expired_instagram_never_falls_back_to_another_active_account(): void
+    {
+        URL::forceScheme('https');
+        try {
+            $this->connected('expired');
+            $post = $this->approve($this->draft(['platform' => 'instagram', 'media' => UploadedFile::fake()->image('post.jpg')]));
+            $this->postJson("/social/marketing/posts/{$post['id']}/schedule", ['version' => $post['version']])
+                ->assertUnprocessable()->assertJsonValidationErrors('connection');
+            $this->assertSame(0, $this->writes);
+        } finally {
+            URL::forceScheme(null);
+        }
+    }
+
+    public function test_only_configured_platforms_are_allowed_and_instagram_requires_media_and_a_short_caption(): void
+    {
+        foreach (['linkedin', 'tiktok', 'other-account'] as $platform) {
+            $this->postJson('/social/marketing/posts', ['platform' => $platform])->assertJsonValidationErrors('platform');
+        }
+        $draft = $this->draft(['platform' => 'instagram']);
+        $url = "/social/marketing/posts/{$draft['id']}/submit";
+        $this->postJson($url, ['version' => $draft['version']])->assertJsonValidationErrors('media');
+        $edited = $this->draft(['id' => $draft['id'], 'version' => $draft['version'],
+            'caption' => str_repeat('a', 2201), 'media' => UploadedFile::fake()->image('post.png')]);
+        $this->assertSame('instagram', $edited['platform']);
+        $this->postJson($url, ['version' => $edited['version']])->assertJsonValidationErrors('caption');
+        Http::assertNothingSent();
     }
 
     public function test_admins_including_eireen_can_review_but_cannot_publish_and_edits_invalidate_approval(): void

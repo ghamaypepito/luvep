@@ -7,8 +7,6 @@ use App\Models\MarketingPost;
 use App\Models\SocialAsset;
 use App\Models\User;
 use App\Rules\SocialMediaFile;
-use App\Services\Ghl\GhlConnection;
-use App\Services\Ghl\GhlSocialReader;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -72,7 +70,7 @@ class SocialDriveController extends Controller
         $asset = DB::transaction(function () use ($request, $post, $version) {
             $user = User::lockForUpdate()->findOrFail($request->user()->id);
             abort_unless($user->canUseSocialMarketing(), 403);
-            $record = MarketingPost::where('location_id', GhlConnection::LOCATION)->where('account_id', GhlSocialReader::ACCOUNT)->lockForUpdate()->findOrFail($post);
+            $record = MarketingPost::forContentCalendar()->lockForUpdate()->findOrFail($post);
             abort_unless($record->version === (int) $version, 409, 'This post changed. Reopen it before saving to Social Drive.');
             abort_unless(in_array($record->status, ['approved', 'scheduled', 'published'], true) && $record->hasCurrentApproval(), 409, 'Only a current approved version can be saved from this queue.');
             if ($record->media_path) {
