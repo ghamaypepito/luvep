@@ -24,7 +24,13 @@ class MarketingPost extends Model
 
     public function scopeForContentCalendar(Builder $query): Builder
     {
-        return $query->where('location_id', GhlConnection::LOCATION)->where('account_id', GhlSocialReader::ACCOUNT);
+        return $query->where('location_id', GhlConnection::LOCATION)->whereIn('account_id', GhlSocialReader::CALENDAR_ACCOUNTS);
+    }
+
+    public function platform(): string
+    {
+        return array_search($this->account_id, GhlSocialReader::CALENDAR_ACCOUNTS, true)
+            ?: throw new \LogicException('Unknown calendar destination.');
     }
 
     public function canMoveInCalendar(): bool

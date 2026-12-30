@@ -76,4 +76,38 @@ class DashboardTest extends TestCase
                 ->has('recentLearners', 0)
             );
     }
+
+    public function test_recording_review_completion_does_not_record_an_exam(): void
+    {
+        $learner = Lead::create([
+            'first_name' => 'First Middle', 'last_name' => 'Example',
+            'is_english_student' => true, 'english_stage' => 'PTE Review',
+        ]);
+        $other = Lead::create(['first_name' => 'Outside', 'last_name' => 'English']);
+        $this->plan('PTE', false, $learner);
+        $staff = User::factory()->create(['role' => 'english']);
+
+        $this->actingAs($staff)->get('/portal/english/learners?search=First%20Example')
+            ->assertOk()->assertInertia(fn (Assert $page) => $page
+                ->has('learners.data', 1)->where('learners.data.0.id', $learner->id));
+        $this->post("/portal/english/learners/{$other->id}/review-completion")->assertNotFound();
+        $endpoint = "/portal/english/learners/{$learner->id}/review-completion";
+        $this->post($endpoint)->assertRedirect()->assertSessionHasNoErrors();
+        $review = $learner->englishReviewCompletion()->sole();
+        $this->assertEquals($staff->id, $review->recorded_by);
+        $this->travel(1)->minute();
+        $this->post($endpoint)->assertRedirect()->assertSessionHasNoErrors();
+        $this->assertEquals($review->recorded_at, $review->fresh()->recorded_at);
+        $this->assertDatabaseCount('english_review_completions', 1);
+
+        $this->get('/portal/english/dashboard')->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('completedReviews.data.0.learner_id', $learner->id)
+                ->where('learnerStats.total', 0)
+                ->where('learnerStats.pte_pending', 1)
+                ->has('recentLearners', 0));
+        $learner->delete();
+        $this->get('/portal/english/dashboard')->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('completedReviews.data', 0));
+    }
 }

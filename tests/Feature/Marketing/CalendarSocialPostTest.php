@@ -15,7 +15,7 @@ class CalendarSocialPostTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_calendar_uses_manila_month_boundaries_and_returns_only_the_fixed_destination_summary(): void
+    public function test_calendar_uses_manila_month_boundaries_and_returns_only_allowed_destination_summaries(): void
     {
         $this->withoutVite();
         Http::preventStrayRequests();
@@ -26,8 +26,9 @@ class CalendarSocialPostTest extends TestCase
         MarketingPost::create([...$base, 'location_id' => 'foreign-location', 'scheduled_at' => '2026-11-15 00:00:00']);
         MarketingPost::create([...$base, 'account_id' => 'foreign-account', 'scheduled_at' => '2026-11-15 00:00:00']);
         MarketingPost::create([...$base, 'scheduled_at' => null]);
+        MarketingPost::create([...$base, 'account_id' => GhlSocialReader::CALENDAR_ACCOUNTS['instagram'], 'scheduled_at' => '2026-11-05 01:00:00']);
         $this->actingAs($admin)->get('/admin/content-calendar?month=2026-11')->assertOk()->assertDontSee('PRIVATE_CAPTION_NOT_FOR_CALENDAR')->assertInertia(fn (Assert $p) => $p
-            ->has('socialPosts', 1)->where('socialPosts.0.planned_date', '2026-11-01')->where('socialPosts.0.planned_time', '01:00')->where('socialPosts.0.post_type', 'post')
+            ->has('socialPosts', 2)->where('socialPosts.0.platform', 'facebook')->where('socialPosts.1.platform', 'instagram')->missing('socialPosts.1.account_id')->where('socialPosts.0.planned_date', '2026-11-01')->where('socialPosts.0.planned_time', '01:00')->where('socialPosts.0.post_type', 'post')
             ->where('socialPosts.0.version', 1)->where('socialPosts.0.can_move', true)
             ->has('undatedSocialPosts', 1)->where('canPublish', false)->where('canApproveSocialPosts', true)->where('canPublishSocialPosts', false));
         $admin->update(['module_permissions' => ['social_publishing']]);

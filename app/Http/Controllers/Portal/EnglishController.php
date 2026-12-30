@@ -3,16 +3,22 @@
 namespace App\Http\Controllers\Portal;
 
 use App\Http\Controllers\Controller;
+use App\Models\ActivityLog;
 use App\Models\EnglishAssessment;
 use App\Models\EnglishClass;
 use App\Models\EnglishClassEnrollment;
+use App\Models\EnglishReviewCompletion;
 use App\Models\Lead;
 use App\Models\LeadStudyPlan;
 use App\Models\User;
+use App\Services\ClientPathways;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 
 class EnglishController extends Controller
 {
@@ -64,9 +70,24 @@ class EnglishController extends Controller
                     ];
                 });
 
+            $completedReviews = EnglishReviewCompletion::query()
+                ->whereHas('lead', fn ($query) => $query->where('is_english_student', true))
+                ->with('lead:id,lead_id,first_name,last_name')
+                ->latest('recorded_at')
+                ->orderByDesc('id')
+                ->paginate(10, pageName: 'review_page')
+                ->through(fn (EnglishReviewCompletion $review) => [
+                    'id' => $review->id,
+                    'learner_id' => $review->lead_id,
+                    'name' => trim($review->lead->first_name.' '.$review->lead->last_name),
+                    'reference' => $review->lead->lead_id,
+                    'recorded_at' => $review->recorded_at->toIso8601String(),
+                ]);
+
             return inertia('portal/english/Dashboard', [
                 'learnerStats' => $learnerStats,
                 'recentLearners' => $recentLearners,
+                'completedReviews' => $completedReviews,
             ]);
         } catch (\Throwable $e) {
             Log::error('English dashboard failed', ['error' => $e->getMessage()]);
@@ -90,6 +111,7 @@ class EnglishController extends Controller
 
         $learners = Lead::query()
             ->where('is_english_student', true)
+            ->with('englishReviewCompletion:id,lead_id,recorded_at')
             ->when($stage, fn ($q) => $q->where('english_stage', $stage))
             ->when($search !== '', function ($q) use ($search) {
                 $q->where(function ($qq) use ($search) {
@@ -97,7 +119,14 @@ class EnglishController extends Controller
                         ->orWhere('last_name', 'like', "%{$search}%")
                         ->orWhere('email', 'like', "%{$search}%")
                         ->orWhere('phone', 'like', "%{$search}%")
-                        ->orWhere('lead_id', 'like', "%{$search}%");
+                        ->orWhere('lead_id', 'like', "%{$search}%")
+                        ->orWhere(function ($names) use ($search) {
+                            foreach (preg_split('/\s+/', $search) as $part) {
+                                $names->where(fn ($name) => $name
+                                    ->where('first_name', 'like', "%{$part}%")
+                                    ->orWhere('last_name', 'like', "%{$part}%"));
+                            }
+                        });
                 });
             })
             ->orderByDesc('english_converted_at')
@@ -113,6 +142,7 @@ class EnglishController extends Controller
                 'english_stage' => $l->english_stage,
                 'converted_at'  => optional($l->english_converted_at)?->toIso8601String(),
                 'last_activity' => optional($l->updated_at)?->toIso8601String(),
+                'review_recorded_at' => $l->englishReviewCompletion?->recorded_at?->toIso8601String(),
             ]);
 
         return inertia('portal/english/Learners', [
@@ -121,6 +151,83 @@ class EnglishController extends Controller
             'stages'   => Lead::ENGLISH_STAGES,
             'filters'  => ['stage' => $stage, 'search' => $search],
         ]);
+    }
+
+    public function completeReview(Request $request, Lead $lead)
+    {
+        abort_unless($request->user()->is_active, 403);
+
+        DB::transaction(function () use ($request, $lead) {
+            $learner = Lead::query()->where('is_english_student', true)
+                ->whereKey($lead->id)->lockForUpdate()->firstOrFail();
+            $review = $learner->englishReviewCompletion()->firstOrCreate([], [
+                'recorded_by' => $request->user()->id,
+                'recorded_at' => now(),
+            ]);
+            if ($review->wasRecentlyCreated) {
+                ActivityLog::record('english.review_completed', [
+                    'description' => 'Marked English Review complete',
+                    'properties' => ['subject_type' => 'Lead', 'subject_id' => $learner->id],
+                ]);
+            }
+        });
+
+        return back()->with('success', 'English Review marked complete.');
+    }
+
+    public function storeLearner(Request $request, ClientPathways $pathways)
+    {
+        abort_unless($request->user()->is_active, 403);
+        $data = $request->validate([
+            'first_name' => ['required', 'string', 'max:100'],
+            'last_name' => ['nullable', 'string', 'max:100'],
+            'email' => ['nullable', 'email', 'max:190'],
+            'phone' => ['nullable', 'string', 'max:30', 'regex:/^\+?(?:[(). -]*\d){7,16}[(). -]*$/'],
+        ]);
+        $email = filled($data['email'] ?? null) ? strtolower(trim($data['email'])) : null;
+        $phone = filled($data['phone'] ?? null) ? preg_replace('/\D/', '', $data['phone']) : null;
+
+        try {
+            $learner = Cache::lock('english-learner-creation', 15)->block(5, function () use ($request, $pathways, $data, $email, $phone) {
+                $possibleMatch = ($email !== null || $phone !== null) && Lead::withTrashed()
+                    ->where(function ($query) use ($email, $phone) {
+                        if ($email !== null) {
+                            $query->whereRaw('LOWER(TRIM(email)) = ?', [$email]);
+                        }
+                        if ($phone !== null) {
+                            $query->orWhereRaw("REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(phone, ' ', ''), '+', ''), '-', ''), '(', ''), ')', ''), '.', '') = ?", [$phone]);
+                        }
+                    })->exists();
+                if ($possibleMatch) {
+                    throw ValidationException::withMessages(['identity' => 'A record already uses this email or phone. Verify the original profile and use Add pathway there. Ask an admin to check if you cannot open it.']);
+                }
+
+                return DB::transaction(function () use ($request, $pathways, $data, $email) {
+                    $stage = $pathways->definitions()['english']['default_stage'];
+                    $learner = Lead::create([
+                        'lead_id' => Lead::generateLeadId(),
+                        'first_name' => $data['first_name'],
+                        'last_name' => $data['last_name'] ?? '',
+                        'email' => $email,
+                        'phone' => $data['phone'] ?? null,
+                        'is_english_student' => true,
+                        'english_stage' => $stage,
+                        'english_converted_at' => now(),
+                        'english_converted_by' => $request->user()->id,
+                    ]);
+                    $learner->pushStageHistory('english', $stage, null);
+                    $learner->saveQuietly();
+                    $learner->recordStaffActivity('Added English learner');
+
+                    return $learner;
+                });
+            });
+        } catch (LockTimeoutException) {
+            throw ValidationException::withMessages(['identity' => 'Another learner is being saved. Please try again.']);
+        }
+
+        return redirect()->route('portal.english.leads.show', ['id' => $learner->id])
+            ->with('success', 'English learner added.');
     }
 
     // ─── Classes ──────────────────────────────────────────────────────────

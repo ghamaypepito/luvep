@@ -24,10 +24,11 @@ function TopicButton({ topic, onClick, onDragStart, onDragEnd }) {
     </button>;
 }
 function SocialButton({ post, onClick, onDragStart, onDragEnd }) {
+    const network = post.platform === 'instagram' ? 'Instagram' : 'Facebook';
     const movable = post.source !== 'ghl' && post.can_move === true;
-    return <button type="button" className="calendar-social-event" aria-label={post.title + ', Social post, ' + (socialStatus[post.status] || post.status) + (post.source === 'ghl' ? ', GHL' : '')}
+    return <button type="button" className="calendar-social-event" aria-label={post.title + ', Social post, ' + network + ', ' + (socialStatus[post.status] || post.status) + (post.source === 'ghl' ? ', GHL' : '')}
         onClick={onClick} draggable={movable} onDragStart={movable ? event => onDragStart(event, 'social', post) : undefined} onDragEnd={movable ? onDragEnd : undefined}>
-        <span className="calendar-event-compact" aria-hidden="true">S</span><span className="calendar-event-title">{post.title}</span><small className="calendar-event-meta">{post.planned_time} · {socialStatus[post.status] || post.status}{post.source === 'ghl' && ' · GHL'}</small>
+        <span className="calendar-event-compact" aria-hidden="true">S</span><span className="calendar-event-title">{post.title}</span><small className="calendar-event-meta">{network} · {post.planned_time} · {socialStatus[post.status] || post.status}{post.source === 'ghl' && ' · GHL'}</small>
     </button>;
 }
 export default function ContentCalendar({ month, topics = [], undated = [], canApproveArticles = false, canPublish, canApproveSocialPosts = false, canPublishSocialPosts = false, socialPosts = [], undatedSocialPosts = [] }) {
@@ -163,6 +164,6 @@ function ContentTypeDialog({ date, onClose, onChoose }) {
     return <dialog ref={ref} className="calendar-type-dialog" aria-labelledby="content-type-title" onCancel={event => { event.preventDefault(); onClose(); }}>
         <header><div><h2 id="content-type-title">Create content</h2><p>{dayLabel.format(new Date(date + 'T00:00:00Z'))}</p></div><button type="button" className="calendar-icon" aria-label="Close content chooser" onClick={onClose}>×</button></header>
         <button type="button" className="calendar-type-choice" onClick={() => onChoose('article')}><strong>+ New article</strong><small>Write a Luvep blog article</small></button>
-        <button type="button" className="calendar-type-choice social" onClick={() => onChoose('social')}><strong>+ New social post</strong><small>Create for Luv, Ep through GHL</small></button>
+        <button type="button" className="calendar-type-choice social" onClick={() => onChoose('social')}><strong>+ New social post</strong><small>Choose a social account in GHL</small></button>
     </dialog>;
 }

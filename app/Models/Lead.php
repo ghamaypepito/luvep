@@ -1198,6 +1198,11 @@ class Lead extends Model
         return $this->belongsTo(Program::class, 'education_pathway_program_id');
     }
 
+    public function englishReviewCompletion(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(EnglishReviewCompletion::class);
+    }
+
     public function studyPlans(): HasMany
     {
         return $this->hasMany(LeadStudyPlan::class);

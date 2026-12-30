@@ -9,6 +9,12 @@ class GhlSocialReader
 {
     public const ACCOUNT = '6acefdbae422a0c5111f01d3_EPwLVKAvmJdF8IvwBLwO_105394802181267_page';
 
+    // Only these Luvep destinations may be selected for calendar posts.
+    public const CALENDAR_ACCOUNTS = [
+        'facebook' => self::ACCOUNT,
+        'instagram' => '6b28c91fb6f3692d3b485473_EPwLVKAvmJdF8IvwBLwO_17841464553210465',
+    ];
+
     private ?array $accountResult = null;
 
     public function __construct(private GhlConnection $connection) {}
@@ -55,9 +61,6 @@ class GhlSocialReader
             }
             $safe[] = ['id' => mb_substr($a['id'], 0, 255), 'name' => mb_substr((string) ($a['name'] ?? 'Unnamed account'), 0, 200), 'platform' => mb_substr((string) ($a['platform'] ?? 'unknown'), 0, 40), 'active' => (bool) ($a['active'] ?? false) && ! ($a['isExpired'] ?? false), 'selected' => $a['id'] === self::ACCOUNT, 'profile_id' => is_string($a['profileId'] ?? null) ? $a['profileId'] : null];
         }
-        if (! collect($safe)->contains(fn ($a) => $a['selected'])) {
-            return $this->accountResult = ['ok' => false, 'error' => 'ep_account_missing'];
-        }
 
         return $this->accountResult = ['ok' => true, 'accounts' => $safe];
     }
@@ -71,9 +74,11 @@ class GhlSocialReader
 
         return ['ok' => true, 'accounts' => array_map(function ($a) {
             unset($a['profile_id']);
+            $platform = array_search($a['id'], self::CALENDAR_ACCOUNTS, true);
+            $a['calendar_platform'] = $platform && ($a['platform'] === $platform || ($a['selected'] && $a['platform'] === 'unknown')) ? $platform : null;
 
             return $a;
-        }, $r['accounts']), 'selected_account_id' => self::ACCOUNT, 'location_id' => GhlConnection::LOCATION, 'publishing_enabled' => $this->connection->state()['publishing_enabled'], 'synced_at' => now()->toIso8601String()];
+        }, $r['accounts']), 'selected_account_id' => collect($r['accounts'])->firstWhere('selected', true)['id'] ?? null, 'location_id' => GhlConnection::LOCATION, 'publishing_enabled' => $this->connection->state()['publishing_enabled'], 'synced_at' => now()->toIso8601String()];
     }
 
     private function selected(): array
@@ -83,6 +88,10 @@ class GhlSocialReader
             return $r;
         }
         $a = collect($r['accounts'])->firstWhere('selected', true);
+
+        if (! $a) {
+            return ['ok' => false, 'error' => 'ep_account_missing'];
+        }
 
         return $a['active'] ? ['ok' => true, 'account' => $a] : ['ok' => false, 'error' => 'account_inactive'];
     }

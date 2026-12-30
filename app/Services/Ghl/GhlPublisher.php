@@ -12,15 +12,15 @@ class GhlPublisher
 {
     public function __construct(private GhlConnection $connection, private GhlSocialReader $reader) {}
 
-    public function assertReady(): void
+    public function assertReady(string $platform = 'facebook'): void
     {
         if (! $this->connection->state()['verified'] || ! preg_match('/\A[A-Za-z0-9_-]{1,100}\z/', (string) Setting::get('ghl_connector.user_id', ''))) {
             throw ValidationException::withMessages(['connection' => 'Verify the saved EP connection and configure its scheduling user first.']);
         }
         $accounts = $this->reader->accounts();
-        $selected = collect($accounts['accounts'] ?? [])->firstWhere('id', GhlSocialReader::ACCOUNT);
+        $selected = collect($accounts['accounts'] ?? [])->firstWhere('calendar_platform', $platform);
         if (! ($accounts['ok'] ?? false) || ! ($selected['active'] ?? false)) {
-            throw ValidationException::withMessages(['connection' => 'The selected Luv, Ep account must be available and active.']);
+            throw ValidationException::withMessages(['connection' => 'The selected posting account must be available and active in GHL.']);
         }
     }
 
@@ -31,7 +31,9 @@ class GhlPublisher
         if ($post->first_comment !== null && $post->first_comment !== '') {
             $payload['followUpComment'] = $post->first_comment;
         }
-        if ($post->post_type && $post->post_type !== 'post') {
+        if ($post->platform() === 'instagram') {
+            $payload['instagramPostDetails'] = ['type' => $payload['type']];
+        } elseif ($post->post_type && $post->post_type !== 'post') {
             $payload['facebookPostDetails'] = ['type' => $post->post_type];
         }
         if ($post->media_path) {
@@ -44,18 +46,18 @@ class GhlPublisher
             $payload['media'] = [['url' => $url, 'type' => $post->media_mime]];
         }
 
-        return $this->schedulePost($payload, $post->scheduled_at->utc()->toIso8601String());
+        return $this->schedulePost($payload, $post->scheduled_at->utc()->toIso8601String(), $post->account_id);
     }
 
     public function scheduleFacebookShare(array $payload): ?string
     {
-        return $this->schedulePost($payload, now()->addMinutes(2)->utc()->toIso8601String());
+        return $this->schedulePost($payload, now()->addMinutes(2)->utc()->toIso8601String(), GhlSocialReader::ACCOUNT);
     }
 
-    private function schedulePost(array $content, string $scheduledAt): ?string
+    private function schedulePost(array $content, string $scheduledAt, string $accountId): ?string
     {
         $payload = [
-            'accountIds' => [GhlSocialReader::ACCOUNT],
+            'accountIds' => [$accountId],
             'userId' => (string) Setting::get('ghl_connector.user_id'),
             'status' => 'scheduled',
             'scheduleDate' => $scheduledAt,
@@ -69,7 +71,7 @@ class GhlPublisher
             if (! $response->successful() || $response->json('success') !== true || ! is_array($remote)
                 || ($remote['locationId'] ?? null) !== GhlConnection::LOCATION
                 || ($remote['status'] ?? null) !== 'scheduled'
-                || ($remote['accountIds'] ?? null) !== [GhlSocialReader::ACCOUNT]
+                || ($remote['accountIds'] ?? null) !== [$accountId]
                 || ! is_string($remote['_id'] ?? null) || trim($remote['_id']) === '' || strlen($remote['_id']) > 255) {
                 return null;
             }
