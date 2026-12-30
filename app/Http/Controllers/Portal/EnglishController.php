@@ -180,16 +180,16 @@ class EnglishController extends Controller
         abort_unless($request->user()->is_active, 403);
         $data = $request->validate([
             'first_name' => ['required', 'string', 'max:100'],
-            'last_name' => ['required', 'string', 'max:100'],
-            'email' => ['nullable', 'required_without:phone', 'email', 'max:190'],
-            'phone' => ['nullable', 'required_without:email', 'string', 'max:30', 'regex:/^\+?(?:[(). -]*\d){7,16}[(). -]*$/'],
+            'last_name' => ['nullable', 'string', 'max:100'],
+            'email' => ['nullable', 'email', 'max:190'],
+            'phone' => ['nullable', 'string', 'max:30', 'regex:/^\+?(?:[(). -]*\d){7,16}[(). -]*$/'],
         ]);
         $email = filled($data['email'] ?? null) ? strtolower(trim($data['email'])) : null;
         $phone = filled($data['phone'] ?? null) ? preg_replace('/\D/', '', $data['phone']) : null;
 
         try {
             $learner = Cache::lock('english-learner-creation', 15)->block(5, function () use ($request, $pathways, $data, $email, $phone) {
-                $possibleMatch = Lead::withTrashed()
+                $possibleMatch = ($email !== null || $phone !== null) && Lead::withTrashed()
                     ->where(function ($query) use ($email, $phone) {
                         if ($email !== null) {
                             $query->whereRaw('LOWER(TRIM(email)) = ?', [$email]);
@@ -207,7 +207,7 @@ class EnglishController extends Controller
                     $learner = Lead::create([
                         'lead_id' => Lead::generateLeadId(),
                         'first_name' => $data['first_name'],
-                        'last_name' => $data['last_name'],
+                        'last_name' => $data['last_name'] ?? '',
                         'email' => $email,
                         'phone' => $data['phone'] ?? null,
                         'is_english_student' => true,
