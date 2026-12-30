@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { chromium, expect } from '@playwright/test';
 
 const { origin, staffEmail, password, primaryName, otherName, caseId, learnerName } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
-assert.equal(origin, 'https://staging.epathways.co.nz');
+assert.equal(origin, 'https://luvep.com');
 const browser = await chromium.launch({ channel: 'chromium' });
 try {
     const page = await browser.newPage({ baseURL: origin, viewport: { width: 1440, height: 1040 } });
@@ -104,7 +104,6 @@ try {
     const holder = page.getByText('QA New Work Document', { exact: true });
     await expect(holder).toBeVisible();
     await holder.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: 'proof/06-new-holder-in-case-documents.png' });
     console.log('Verified name-only learner creation, drag and reorder, saved 1,000-character helper text with a URL, and the new holder in Case Documents.');
 } finally {
     await browser.close();

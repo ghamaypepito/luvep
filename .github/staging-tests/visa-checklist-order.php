@@ -8,12 +8,12 @@ use Illuminate\Support\Str;
 
 $run = getenv('QA_RUN');
 $mode = getenv('QA_MODE');
-$origin = 'https://staging.epathways.co.nz';
-if (realpath(getcwd()) !== '/var/www/epathways-staging' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) exit(1);
+$origin = 'https://luvep.com';
+if (realpath(getcwd()) !== '/var/www/epathways-production' || ! preg_match('/^\d+-\d+$/D', $run ?: '')) exit(1);
 require 'vendor/autoload.php';
 $app = require 'bootstrap/app.php';
 $app->make(Kernel::class)->bootstrap();
-if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_staging') exit(1);
+if (rtrim(config('app.url'), '/') !== $origin || DB::connection()->getDatabaseName() !== 'epathways_production') exit(1);
 
 $staffEmail = "qa-visa-order-{$run}@example.test";
 $caseEmail = "qa-visa-case-{$run}@example.test";
@@ -43,12 +43,13 @@ if ($mode === 'cleanup') {
         }
         VisaType::withTrashed()->whereIn('code', $codes)->get()->each(fn ($visa) => $visa->forceDeleteQuietly());
     });
+    echo "Removed exact synthetic learner, visa, case, document and staff records.\n";
     exit;
 }
 
 if (!hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'resources/js/pages/portal/immigration/VisaTypes.jsx'))
     || !hash_equals((string) getenv('QA_ENGLISH_HASH'), hash_file('sha256', 'app/Http/Controllers/Portal/EnglishController.php'))) {
-    throw new RuntimeException('Wrong staging revision.');
+    throw new RuntimeException('Wrong production revision.');
 }
 
 if ($mode === 'verify') {
