@@ -6,12 +6,24 @@ import Pagination from "@/components/ui/Pagination";
 const fmtDate = (iso) =>
     iso ? new Date(iso).toLocaleDateString("en-US", { day: "2-digit", month: "short", year: "numeric" }) : "—";
 
-function StageBadge({ stage }) {
-    if (!stage) return <span className="text-xs text-gray-400">—</span>;
+function LearnerStage({ learner, stages }) {
+    const form = useForm({});
+    const stage = learner.english_stage ?? "";
+
     return (
-        <span className="inline-flex items-center rounded-full bg-emerald-50 text-emerald-700 border border-emerald-100 px-2.5 py-0.5 text-xs font-medium">
-            {stage}
-        </span>
+        <>
+            <select aria-label={`Stage for ${learner.name}`} value={stage} disabled={form.processing}
+                onChange={event => {
+                    const nextStage = event.target.value;
+                    form.transform(() => ({ stage: nextStage }));
+                    form.patch(`/portal/english/learners/${learner.id}/stage`, { preserveScroll: true });
+                }}
+                className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-sm text-gray-700 disabled:opacity-60">
+                {!Object.hasOwn(stages, stage) && <option value={stage} disabled>{stage || "Select stage"}</option>}
+                {Object.entries(stages).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            {form.errors.stage && <p role="alert" className="mt-1 text-xs text-red-700">{form.errors.stage}</p>}
+        </>
     );
 }
 
@@ -63,7 +75,7 @@ function AddLearner() {
     </>;
 }
 
-export default function Learners({ learners = { data: [], links: [] }, stages = [], filters = {} }) {
+export default function Learners({ learners = { data: [], links: [] }, stages = {}, legacyStages = [], filters = {} }) {
     const [search, setSearch] = useState(filters.search ?? "");
     const rows = learners?.data ?? [];
     const reviewForm = useForm({});
@@ -112,16 +124,16 @@ export default function Learners({ learners = { data: [], links: [] }, stages = 
                 </form>
 
                 <select
+                    aria-label="Filter by stage"
                     value={filters.stage ?? ""}
                     onChange={(e) => applyFilters({ stage: e.target.value })}
                     className="px-3 py-2 rounded-xl border border-gray-200 text-sm bg-white focus:ring-2 focus:ring-emerald-500 outline-none"
                 >
                     <option value="">All stages</option>
-                    {stages.map((s) => (
-                        <option key={s} value={s}>
-                            {s}
-                        </option>
-                    ))}
+                    {Object.entries(stages).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    {legacyStages.map(stage => <option key={stage} value={stage}>{stage}</option>)}
+                    {filters.stage && !Object.hasOwn(stages, filters.stage) && !legacyStages.includes(filters.stage) &&
+                        <option value={filters.stage}>{filters.stage}</option>}
                 </select>
             </div>
 
@@ -155,7 +167,7 @@ export default function Learners({ learners = { data: [], links: [] }, stages = 
                                         </td>
                                         <td className="px-6 py-3 text-sm text-gray-600">{l.phone || "—"}</td>
                                         <td className="px-6 py-3">
-                                            <StageBadge stage={l.english_stage} />
+                                            <LearnerStage learner={l} stages={stages} />
                                         </td>
                                         <td className="px-6 py-3 text-sm">
                                             {l.review_recorded_at ? (

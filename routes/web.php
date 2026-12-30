@@ -27,6 +27,7 @@ use App\Http\Controllers\Portal\Accommodation\TenantController;
 use App\Http\Controllers\Portal\AccommodationController;
 use App\Http\Controllers\Portal\EducationController;
 use App\Http\Controllers\Portal\EnglishController;
+use App\Http\Controllers\Portal\EnglishInstructorController;
 use App\Http\Controllers\Portal\EoiSubmissionController;
 use App\Http\Controllers\Portal\ImmigrationController;
 use App\Http\Controllers\Portal\PropertyController;
@@ -2145,6 +2146,15 @@ Route::middleware(['auth'])->group(function () {
             Route::post('/learners', [EnglishController::class, 'storeLearner'])->name('learners.store');
             Route::post('/learners/{lead}/review-completion', [EnglishController::class, 'completeReview'])
                 ->whereNumber('lead')->name('learners.review-completion');
+            Route::patch('/learners/{lead}/stage', [EnglishController::class, 'updateLearnerStage'])
+                ->whereNumber('lead')->name('learners.stage');
+
+            Route::get('/instructors', [EnglishInstructorController::class, 'index'])->name('instructors');
+            Route::post('/instructors', [EnglishInstructorController::class, 'store'])->name('instructors.store');
+            Route::get('/instructors/{instructor}', [EnglishInstructorController::class, 'show'])
+                ->whereNumber('instructor')->name('instructors.show');
+            Route::patch('/instructors/{instructor}', [EnglishInstructorController::class, 'update'])
+                ->whereNumber('instructor')->name('instructors.update');
 
             // English classes — group sessions with learner enrollment.
             Route::get('/classes', [EnglishController::class, 'classes'])->name('classes');

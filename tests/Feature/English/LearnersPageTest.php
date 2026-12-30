@@ -70,6 +70,42 @@ class LearnersPageTest extends TestCase
             );
     }
 
+    public function test_staff_and_admin_update_pte_stage_without_repeating_history(): void
+    {
+        $learner = $this->learner(['english_stage' => 'DIY Review', 'education_stage' => 'New Lead']);
+        $url = "/portal/english/learners/{$learner->id}/stage";
+        $staff = $this->englishUser();
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($staff)->patch($url, ['stage' => 'PTE Review'])->assertRedirect();
+        $this->actingAs($staff)->patch($url, ['stage' => 'For PTE Mocktest'])->assertRedirect();
+        $this->actingAs($admin)->patch($url, ['stage' => 'For PTE Exam'])->assertRedirect();
+        $this->actingAs($admin)->patch($url, ['stage' => 'For PTE Exam'])->assertRedirect();
+
+        $learner->refresh();
+        $this->assertSame('For PTE Exam', $learner->english_stage);
+        $this->assertSame('New Lead', $learner->education_stage);
+        $history = collect($learner->stage_history)->where('department', 'english')->values();
+        $this->assertSame(['PTE Review', 'For PTE Mocktest', 'For PTE Exam'], $history->pluck('stage')->all());
+        $this->assertSame($admin->id, $history->last()['by_id']);
+        $this->get('/portal/english/learners?stage='.urlencode('For PTE Exam'))
+            ->assertInertia(fn (Assert $page) => $page->has('learners.data', 1)->where('learners.data.0.id', $learner->id));
+    }
+
+    public function test_stage_write_is_limited_to_english_learners_supported_stages_and_portal_roles(): void
+    {
+        $learner = $this->learner(['english_stage' => 'DIY Review']);
+        $other = $this->learner(['is_english_student' => false]);
+
+        $this->actingAs($this->englishUser())
+            ->patch("/portal/english/learners/{$learner->id}/stage", ['stage' => 'DIY Review'])
+            ->assertSessionHasErrors('stage');
+        $this->patch("/portal/english/learners/{$other->id}/stage", ['stage' => 'PTE Review'])->assertNotFound();
+        $this->actingAs(User::factory()->create(['role' => 'sales']))
+            ->patch("/portal/english/learners/{$learner->id}/stage", ['stage' => 'PTE Review'])->assertForbidden();
+        $this->assertSame('DIY Review', $learner->fresh()->english_stage);
+    }
+
     public function test_non_english_role_gets_403(): void
     {
         $sales = User::factory()->create(['role' => 'sales']);
