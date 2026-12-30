@@ -20,6 +20,7 @@ $caseEmail = "qa-visa-case-{$run}@example.test";
 $codes = ["QA-VC-{$run}", "QA-VW-{$run}"];
 $primaryName = "QA Accredited Employer Work Visa {$run}";
 $otherName = "QA Visitor Checklist {$run}";
+$learnerName = "QA-Mononym-{$run}";
 $items = [
     ['key' => 'qa_passport', 'category' => 'Identity', 'label' => 'QA Passport', 'hint' => 'Passport copy', 'required' => true],
     ['key' => 'qa_bio', 'category' => 'Identity', 'label' => 'QA Biographical Page', 'hint' => 'Passport biographical page', 'required' => true],
@@ -28,12 +29,14 @@ $items = [
 ];
 
 if ($mode === 'cleanup') {
-    DB::transaction(function () use ($staffEmail, $caseEmail, $codes) {
+    DB::transaction(function () use ($staffEmail, $caseEmail, $codes, $learnerName) {
         foreach (Lead::withTrashed()->where('email', $caseEmail)->get() as $case) {
             LeadDocument::where('lead_id', $case->id)->delete();
             $case->forceDeleteQuietly();
         }
         foreach (User::withTrashed()->where('email', $staffEmail)->get() as $staff) {
+            Lead::withTrashed()->where('first_name', $learnerName)->where('english_converted_by', $staff->id)
+                ->get()->each(fn ($learner) => $learner->forceDeleteQuietly());
             ActivityLog::where('user_id', $staff->id)->delete();
             DB::table('sessions')->where('user_id', $staff->id)->delete();
             $staff->forceDeleteQuietly();
@@ -43,7 +46,8 @@ if ($mode === 'cleanup') {
     exit;
 }
 
-if (!hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'resources/js/pages/portal/immigration/VisaTypes.jsx'))) {
+if (!hash_equals((string) getenv('QA_HASH'), hash_file('sha256', 'resources/js/pages/portal/immigration/VisaTypes.jsx'))
+    || !hash_equals((string) getenv('QA_ENGLISH_HASH'), hash_file('sha256', 'app/Http/Controllers/Portal/EnglishController.php'))) {
     throw new RuntimeException('Wrong staging revision.');
 }
 
@@ -52,10 +56,14 @@ if ($mode === 'verify') {
     $other = VisaType::where('code', $codes[1])->sole();
     $case = Lead::where('email', $caseEmail)->sole();
     $document = LeadDocument::where('lead_id', $case->id)->sole();
+    $learner = Lead::where('first_name', $learnerName)->where('is_english_student', true)->sole();
     $checklist = collect(app(CaseChecklistService::class)->withStatuses($case))->keyBy('key');
     $saved = $primary->checklist_items;
     if (array_slice($saved, 0, 4) != [$items[2], $items[1], $items[0], $items[3]]
         || count($saved) !== 5
+        || strlen($saved[4]['hint']) !== 1000
+        || !str_ends_with($saved[4]['hint'], 'https://example.test/visa-document-guide')
+        || $learner->last_name !== '' || $learner->email !== null || $learner->phone !== null
         || $checklist['qa_new_work_document']['category'] !== 'Employment'
         || $checklist['qa_new_work_document']['status'] !== 'not_submitted'
         || $other->checklist_items != $items
@@ -64,7 +72,7 @@ if ($mode === 'verify') {
         || $checklist['qa_photo']['document_id'] !== null) {
         throw new RuntimeException('Checklist order, item metadata, or document association did not match.');
     }
-    echo "Verified saved item order and metadata, the other visa’s checklist, and the existing document link.\n";
+    echo "Verified the name-only learner, 1,000-character helper text containing a URL, saved item order, and the existing document link.\n";
     exit;
 }
 
@@ -72,7 +80,7 @@ if ($mode !== 'setup') exit(1);
 $password = Str::random(64);
 $caseId = DB::transaction(function () use ($staffEmail, $caseEmail, $codes, $primaryName, $otherName, $items, $password) {
     User::withoutEvents(fn () => User::create([
-        'name' => 'Visa Checklist QA', 'email' => $staffEmail, 'role' => 'immigration', 'is_active' => true, 'password' => $password,
+        'name' => 'Learner and Visa Checklist QA', 'email' => $staffEmail, 'role' => User::ROLE_ADMIN, 'is_active' => true, 'password' => $password,
     ]));
     $settings = [
         'consultation_price_nzd' => 250, 'consultation_duration_minutes' => 30,
@@ -91,4 +99,4 @@ $caseId = DB::transaction(function () use ($staffEmail, $caseEmail, $codes, $pri
     ]));
     return $case->id;
 });
-echo json_encode(compact('origin', 'staffEmail', 'password', 'primaryName', 'otherName', 'caseId'), JSON_THROW_ON_ERROR);
+echo json_encode(compact('origin', 'staffEmail', 'password', 'primaryName', 'otherName', 'caseId', 'learnerName'), JSON_THROW_ON_ERROR);
