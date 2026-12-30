@@ -47,4 +47,19 @@ class LearnerCreationTest extends TestCase
         $this->assertFalse((bool) $case->fresh()->is_english_student);
         $this->assertDatabaseCount('leads', 1);
     }
+
+    public function test_a_learner_can_be_added_with_only_one_name(): void
+    {
+        Lead::create(['first_name' => 'Existing', 'last_name' => 'Learner']);
+        $this->actingAs(User::factory()->create(['role' => 'english']));
+
+        $this->post('/portal/english/learners', ['first_name' => 'Aroha', 'last_name' => ''])
+            ->assertRedirect()->assertSessionHasNoErrors();
+
+        $learner = Lead::where('first_name', 'Aroha')->sole();
+        $this->assertSame('', $learner->last_name);
+        $this->assertNull($learner->email);
+        $this->assertNull($learner->phone);
+        $this->assertTrue((bool) $learner->is_english_student);
+    }
 }

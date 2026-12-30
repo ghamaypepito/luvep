@@ -971,7 +971,7 @@ export default function LeadDetails({ lead: backendLead, proposal = null, activi
                         <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
                                 <h1 className={`text-[20px] font-bold text-gray-900 tracking-tight ${studentEnrolmentProfile ? 'basis-full break-words' : 'truncate'}`}>
-                                    {lead.personal.firstName} {lead.personal.surname}
+                                    {[backendLead.first_name, backendLead.last_name].filter(Boolean).join(' ') || '—'}
                                 </h1>
                                 <div ref={stageRef} className="relative">
                                     <button

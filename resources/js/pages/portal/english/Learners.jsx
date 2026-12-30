@@ -20,7 +20,7 @@ function AddLearner() {
     const form = useForm({ first_name: "", last_name: "", email: "", phone: "" });
     const fields = [
         { key: "first_name", label: "Given names", required: true, autoComplete: "given-name" },
-        { key: "last_name", label: "Family name", required: true, autoComplete: "family-name" },
+        { key: "last_name", label: "Family name", autoComplete: "family-name" },
         { key: "email", label: "Email", type: "email", autoComplete: "email" },
         { key: "phone", label: "Phone", type: "tel", autoComplete: "tel" },
     ];
@@ -51,7 +51,7 @@ function AddLearner() {
                         {form.errors[field.key] && <span className="mt-1 block text-xs text-red-700">{form.errors[field.key]}</span>}
                     </label>
                 ))}
-                <p className="text-xs text-gray-500">Enter an email or phone number so we can check for an existing record.</p>
+                <p className="text-xs text-gray-500">Email and phone are optional. Enter either to check for an existing record.</p>
                 <div className="flex justify-end gap-2">
                     <button type="button" className="rounded-lg px-3 py-2 text-sm" disabled={form.processing}
                         onClick={() => dialog.current.close()}>Cancel</button>
