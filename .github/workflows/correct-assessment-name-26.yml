@@ -1,0 +1,78 @@
+name: Apply the verified name correction to one Family assessment
+on:
+  push:
+    branches: [ops/correct-assessment-name-26]
+permissions:
+  contents: read
+jobs:
+  correct:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 6
+    steps:
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Update the confirmed name while preserving the case link
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          ssh -o ConnectTimeout=15 -o ConnectionAttempts=3 -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" 'cd /var/www/epathways-production && php' <<'PHP'
+          <?php
+          use App\Models\{ActivityLog, FamilyIntake, Lead, PreScreening};
+          use App\Services\Immigration\AssessmentCaseLink;
+          use Illuminate\Support\Facades\DB;
+          use Illuminate\Support\Str;
+          require 'vendor/autoload.php';
+          $app = require 'bootstrap/app.php';
+          $app->make(Illuminate\Contracts\Console\Kernel::class)->bootstrap();
+          if (realpath(getcwd()) !== '/var/www/epathways-production' ||
+              DB::connection()->getDatabaseName() !== 'epathways_production' ||
+              rtrim(config('app.url'), '/') !== 'https://luvep.com') exit(1);
+          try {
+              $changed = DB::transaction(function (): bool {
+                  $assessment = FamilyIntake::query()->lockForUpdate()->findOrFail(26);
+                  $sourceLink = $assessment->assessment()->lockForUpdate()->sole();
+                  $prescreen = PreScreening::whereMorphedTo('subject', $assessment)->lockForUpdate()->sole();
+                  $case = Lead::query()->immigrationCase()->lockForUpdate()->findOrFail(1518);
+                  $normalize = static fn ($value) => Str::lower(Str::squish((string) $value));
+                  $recordedName = $case->first_name.'|'.$case->last_name;
+                  if ((int) $prescreen->converted_lead_id !== $case->id || $prescreen->lead_id !== null
+                      || (int) $case->assessment_id !== $sourceLink->id
+                      || ! $assessment->dob || ! $case->dob || ! $assessment->dob->isSameDay($case->dob)
+                      || ! filled($assessment->email) || $normalize($assessment->email) !== $normalize($case->email)
+                      || $normalize($assessment->family_name) !== $normalize($case->last_name)
+                      || ! hash_equals('64cdcf9670429fe54c49193f83af5e11644da0463dee2a5e87b76308f5fe0db9', hash('sha256', $recordedName))) {
+                      throw new LogicException('The verified assessment, identity or original case link changed.');
+                  }
+                  $change = $assessment->first_name !== $case->first_name || $assessment->family_name !== $case->last_name;
+                  if ($change) {
+                      $before = (new AssessmentCaseLink)->resolve($assessment, $sourceLink);
+                      if ($before['conversion_issue'] !== AssessmentCaseLink::APPLICANT_CONFLICT
+                          || AssessmentCaseLink::applicantConflictField($assessment, $case) !== 'first name') {
+                          throw new LogicException('The original first-name conflict could not be reproduced.');
+                      }
+                      $assessment->first_name = $case->first_name;
+                      $assessment->family_name = $case->last_name;
+                      $assessment->save();
+                      ActivityLog::record('family_intake.passport_name_corrected', [
+                          'actor_name' => 'Authorized Support maintenance', 'portal' => 'admin',
+                          'description' => 'Corrected Family assessment applicant name after staff passport confirmation.',
+                          'entity_type' => FamilyIntake::class, 'entity_id' => $assessment->id,
+                          'properties' => ['case_id' => $case->id, 'fields' => ['first_name', 'family_name']],
+                      ]);
+                  }
+                  $after = (new AssessmentCaseLink)->resolve($assessment->fresh(), $sourceLink);
+                  if ($after['case_id'] !== $case->id || $after['conversion_blocked'] || $after['conversion_issue'] !== null) {
+                      throw new LogicException('The warning or case-link check failed. The name update was rolled back.');
+                  }
+                  return $change;
+              });
+              echo ($changed ? 'Confirmed applicant name saved.' : 'Confirmed applicant name already present.')
+                  .' Original case #1518 still linked. Conflict cleared.'.PHP_EOL;
+          } catch (Throwable $error) {
+              fwrite(STDERR, ($error::class === LogicException::class ? $error->getMessage() :
+                  'Correction attempt failed: '.$error::class.' at line '.$error->getLine()).PHP_EOL);
+              exit(1);
+          }
+          PHP
