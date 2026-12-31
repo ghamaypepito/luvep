@@ -29,16 +29,15 @@ jobs:
           }
           $tickets = App\Models\SystemTicket::query()->whereNull('archived_at')
               ->where('created_at', '>=', '2026-10-22 00:00:00');
-          foreach (['in_review', 'open'] as $status) {
+          foreach (['in_review', 'open', 'planned', 'in_progress'] as $status) {
               echo 'Queue count: '.$status.' '.(clone $tickets)->where('status', $status)->count().PHP_EOL;
           }
-          $known = ['TKT-EJIW4S', 'TKT-5DV8CP', 'TKT-HZ2OYE'];
-          $rows = (clone $tickets)->where(fn ($q) => $q->whereIn('ticket_ref', $known)
-              ->orWhereIn('status', ['in_review', 'open']))
-              ->orderByDesc('created_at')->get(['ticket_ref', 'title', 'status', 'created_at', 'resolution_report']);
+          $rows = (clone $tickets)->whereIn('status', ['planned', 'in_progress'])
+              ->orderBy('created_at')->get(['ticket_ref', 'title', 'status', 'created_at', 'resolution_report', 'waiting_on']);
           foreach ($rows->take(32) as $row) {
               $title = preg_replace('/\S+@\S+|\d{5,}/u', '[redacted]', trim($row->title));
               echo 'Candidate: '.$row->ticket_ref.' '.$row->status.' '.($row->resolution_report ? 'report_saved' : 'no_report')
-                  .' '.$row->created_at->toDateString().' '.mb_substr(preg_replace('/\s+/u', ' ', $title), 0, 160).PHP_EOL;
+                  .' '.$row->created_at->toDateString().' '.($row->waiting_on ? 'wait_flag' : 'no_wait_flag')
+                  .' '.mb_substr(preg_replace('/\s+/u', ' ', $title), 0, 160).PHP_EOL;
           }
           PHP
