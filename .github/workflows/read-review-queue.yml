@@ -29,15 +29,12 @@ jobs:
           }
           $tickets = App\Models\SystemTicket::query()->whereNull('archived_at')
               ->where('created_at', '>=', '2026-10-22 00:00:00');
-          foreach (['in_review', 'open', 'planned', 'in_progress'] as $status) {
-              echo 'Queue count: '.$status.' '.(clone $tickets)->where('status', $status)->count().PHP_EOL;
-          }
-          $rows = (clone $tickets)->whereIn('status', ['planned', 'in_progress'])
-              ->orderBy('created_at')->get(['ticket_ref', 'title', 'status', 'created_at', 'resolution_report', 'waiting_on']);
-          foreach ($rows->take(32) as $row) {
-              $title = preg_replace('/\S+@\S+|\d{5,}/u', '[redacted]', trim($row->title));
-              echo 'Candidate: '.$row->ticket_ref.' '.$row->status.' '.($row->resolution_report ? 'report_saved' : 'no_report')
-                  .' '.$row->created_at->toDateString().' '.($row->waiting_on ?? 'no_wait_flag')
-                  .' '.mb_substr(preg_replace('/\s+/u', ' ', $title), 0, 160).PHP_EOL;
+          $ticket = $tickets->where('ticket_ref', 'TKT-MZBNCJ')->firstOrFail(['status', 'description']);
+          echo 'Employer ticket status: '.$ticket->status.PHP_EOL;
+          $text = preg_replace('/https?:\/\/\S+|\S+@\S+|\d{4,}/iu', '[redacted]', strip_tags($ticket->description));
+          foreach (preg_split('/\R/u', $text) as $line) {
+              if (preg_match('/employer|engagement|invoic|workflow|case|preview|draft|agreement|email|send|sign|check/i', $line)) {
+                  echo 'Employer requirement: '.mb_substr(trim($line), 0, 500).PHP_EOL;
+              }
           }
           PHP
