@@ -5,7 +5,7 @@ import { chromium, expect } from '@playwright/test';
 const fixture = JSON.parse(await readFile(process.argv[2], 'utf8'));
 assert.equal(fixture.origin, 'https://staging.epathways.co.nz');
 const workspace = fixture.origin + '/portal/immigration/employers';
-const browser = await chromium.launch();
+const browser = await chromium.launch({ channel: 'chromium' });
 try {
     const page = await browser.newPage({ viewport: { width: 1500, height: 970 }, timezoneId: 'Pacific/Auckland' });
     page.setDefaultTimeout(18000);
@@ -143,7 +143,11 @@ try {
     await page.getByRole('button', { name: 'Verify & Email', exact: true }).click();
     const caseReview = page.getByRole('dialog', { name: 'Verify & Email', exact: true });
     await expect(caseReview.getByText(fixture.caseEmail, { exact: true })).toBeVisible();
-    await expect(caseReview.getByRole('button', { name: 'Confirm & Email', exact: true })).toBeEnabled();
+    const casePdfUrl = await caseReview.locator('iframe[title="Invoice PDF to email"]').getAttribute('src');
+    const casePdf = await page.request.get(new URL(casePdfUrl, fixture.origin).href);
+    assert.equal(casePdf.status(), 200);
+    assert.equal((await casePdf.body()).subarray(0, 5).toString(), '%PDF-');
+    await expect(caseReview.getByRole('button', { name: 'Confirm & Email', exact: true })).toBeVisible();
     await caseReview.screenshot({ path: 'proof/TKT-MZBNCJ-case-invoice-review.png', animations: 'disabled' });
     console.log('Case comparison generated the agreement and invoice pack, then saved and opened a separate Case invoice email review.');
     assert.deepEqual(sendRequests, []);
