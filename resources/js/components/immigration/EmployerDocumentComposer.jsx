@@ -112,6 +112,36 @@ function defaultSettings(engagement, advisers, dates, job, pricing) {
     };
 }
 
+function EmployerEmailReview({ review }) {
+    const [document, setDocument] = useState(null);
+    const attachments = review.documents ?? review.attachments.map(label => ({ label }));
+
+    return <div className="flex min-h-0 flex-1 flex-col overflow-auto p-5 text-sm">
+        <div className="shrink-0 space-y-2">
+            <h3 className="text-lg font-semibold">Review email</h3>
+            <p><strong>To</strong> {review.recipient}</p>
+            <p><strong>Subject</strong> {review.subject}</p>
+            <p><strong>Total</strong> {new Intl.NumberFormat("en-NZ", { style: "currency", currency: "NZD" }).format(review.totals.total_cents / 100)}</p>
+            {review.number_pending && <p className="text-xs text-gray-600">The document reference is assigned when you send.</p>}
+            <div className="flex flex-wrap items-center gap-2 pb-2">
+                {review.html && <button type="button" className={secondary} aria-pressed={document === null}
+                    onClick={() => setDocument(null)}>Email message</button>}
+                <h4 className="sr-only">PDF attachments</h4>
+                <ul className="flex flex-wrap items-center gap-2">
+                    {attachments.map(attachment => <li key={attachment.label}>
+                        {attachment.url ? <button type="button" className={secondary} aria-label={`Preview email attachment: ${attachment.label}`}
+                            aria-pressed={document?.url === attachment.url} onClick={() => setDocument(attachment)}>{attachment.label}</button> : attachment.label}
+                    </li>)}
+                </ul>
+            </div>
+        </div>
+        {document ? <PdfDocumentPreview key={document.url} title={`${document.label} attachment preview`}
+            url={document.url} className="min-h-56 flex-1 rounded-lg border border-gray-200" />
+            : review.html && <iframe title="Employer email preview" srcDoc={review.html} sandbox=""
+                className="min-h-44 w-full flex-1 rounded-lg border border-gray-200 bg-white" />}
+    </div>;
+}
+
 function JobComposer({ engagement, advisers, dates, job, picker, url, chooseAnother, busy, setBusy, onClose, onSaved, onSent }) {
     const [settings, setSettings] = useState(() => job ? null : defaultSettings(engagement, advisers, dates));
     const [revision, setRevision] = useState(null);
@@ -229,15 +259,7 @@ function JobComposer({ engagement, advisers, dates, job, picker, url, chooseAnot
                     : <p role="status" className="text-sm text-gray-600">Loading draft…</p>}
             </section>
             <section className="flex min-h-52 min-w-0 flex-col bg-gray-100" aria-label={review ? "Email review" : "Document preview"}>
-                {review ? <div className="space-y-4 p-5 text-sm">
-                    <h3 className="text-lg font-semibold">Review email</h3>
-                    <p><strong>To</strong> {review.recipient}</p>
-                    <p><strong>Subject</strong> {review.subject}</p>
-                    <p><strong>Total</strong> {new Intl.NumberFormat("en-NZ", { style: "currency", currency: "NZD" }).format(review.totals.total_cents / 100)}</p>
-                    <div><h4 className="font-semibold">PDF attachments</h4><ul className="list-disc pl-5">
-                        {review.attachments.map(attachment => <li key={attachment}>{attachment}</li>)}
-                    </ul></div>
-                </div> : <>
+                {review ? <EmployerEmailReview key={review.token} review={review} /> : <>
                     {engagement && settings && <div role="group" aria-label="Documents to include"
                         className="flex flex-wrap gap-2 border-b border-gray-200 bg-white p-3">
                         {[["agreement", "Written Agreement"], ["invoice", "Invoice"]].map(([value, label]) => {

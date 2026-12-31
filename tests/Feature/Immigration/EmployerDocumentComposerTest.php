@@ -139,7 +139,18 @@ class EmployerDocumentComposerTest extends TestCase
 
         $invoiceReview = $this->getJson("$invoice/review?revision=$invoiceRevision")->assertOk();
         $invoiceReview->assertJsonPath('recipient', 'composer@example.test')->assertJsonPath('attachments', ['Invoice'])
-            ->assertJsonPath('totals.total_cents', 56000);
+            ->assertJsonPath('totals.total_cents', 56000)
+            ->assertJsonPath('documents.0.label', 'Invoice')
+            ->assertJsonPath('number_pending', false);
+        $invoicePreview = $invoiceReview->json('documents.0.url');
+        $this->assertStringContainsString('Your Job Check invoice EINV-', $invoiceReview->json('html'));
+        $this->get($invoicePreview)->assertOk()->assertHeader('Content-Type', 'application/pdf')
+            ->assertHeader('Cache-Control', 'no-store, private');
+        $this->actingAs($other)->getJson($invoicePreview)->assertNotFound();
+        $this->actingAs($staff)->getJson("$invoice/review/documents/invoice?revision=$agreementRevision")
+            ->assertUnprocessable()->assertJsonValidationErrors('draft');
+        $this->assertSame(0, ImmigrationEmployerDocument::count());
+        $this->assertCount(0, $mail->messages());
         $recipient->update(['email' => 'changed-composer@example.test']);
         $this->postJson("$invoice/send", ['token' => $invoiceReview->json('token')])->assertUnprocessable();
         $this->assertSame(0, ImmigrationEmployerDocument::count());
@@ -150,7 +161,12 @@ class EmployerDocumentComposerTest extends TestCase
         $this->assertSame(0, $job->engagements()->count());
 
         $agreementReview = $this->getJson("$agreement/review?revision=$agreementRevision")->assertOk();
-        $agreementReview->assertJsonPath('attachments', ['Letter of Engagement']);
+        $agreementReview->assertJsonPath('attachments', ['Letter of Engagement'])
+            ->assertJsonPath('documents.0.label', 'Letter of Engagement')->assertJsonPath('number_pending', true);
+        $this->assertStringContainsString('Please sign in', $agreementReview->json('html'));
+        $this->get($agreementReview->json('documents.0.url'))->assertOk()->assertHeader('Content-Type', 'application/pdf');
+        $this->getJson("$agreement/review/documents/invoice?revision=$agreementRevision")->assertNotFound();
+        $this->assertCount(1, $mail->messages());
         $this->postJson("$agreement/send", ['token' => $agreementReview->json('token')])->assertOk();
         $this->assertCount(2, $mail->messages());
         $pack = $job->engagements()->sole();

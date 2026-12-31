@@ -19,7 +19,9 @@ const axios = {
     async get(url) {
         if (url.endsWith('/jobs')) return { data: [{ id: 'employer-9', employer: composerEmployer }] };
         if (url.endsWith('/review')) return { data: {
-            recipient: 'employer@example.test', subject: 'Job Check document', attachments: ['PDF'],
+            recipient: 'employer@example.test', subject: 'Job Check document', attachments: ['Invoice'],
+            html: '<p>Review the attached invoice.</p>',
+            documents: [{ label: 'Invoice', url: url + '/documents/invoice?revision=saved-revision' }],
             totals: { total_cents: 20000 }, token: 'reviewed',
         } };
         return { data: { draft: composerDrafts.get(url) } };
@@ -285,6 +287,11 @@ async function render(props, Component = JobChecks) {
         assert.equal(field(documentType === 'invoice' ? 'Unit price (NZD)' : 'Professional fee (NZD)').value, '200');
         await click('Verify & Email');
         assert.match(document.querySelector('dialog').textContent, /employer@example\.test/);
+        assert.match(document.querySelector('iframe[title="Employer email preview"]').srcdoc, /Review the attached invoice/);
+        const attachment = document.querySelector('[aria-label="Preview email attachment: Invoice"]');
+        await React.act(async () => attachment.click());
+        assert.equal(document.querySelector('[aria-label="Invoice attachment preview"]').dataset.previewUrl,
+            `${workspace}/composer/${documentType}/employer-9/review/documents/invoice?revision=saved-revision`);
         assert.equal(requests.length, before, 'Review must send no email');
         await click('Send email');
         assert.deepEqual(requests.pop(), { method: 'post', url: `${workspace}/composer/${documentType}/employer-9/send`, data: { token: 'reviewed' } });
