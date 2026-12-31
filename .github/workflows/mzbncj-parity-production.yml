@@ -1,0 +1,57 @@
+name: Verify Employer email previews and attachments in production
+
+on:
+  push:
+    branches: [ops/verify-mzbncj-parity-live]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Confirm production deployment succeeded
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh run watch 52889495380 --repo "$GITHUB_REPOSITORY" --exit-status --interval 10
+      - name: Install Chromium
+        run: |
+          npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/mzbncj" @playwright/test@1.59.1
+          "$RUNNER_TEMP/mzbncj/node_modules/.bin/playwright" install --with-deps chromium
+          ln -s "$RUNNER_TEMP/mzbncj/node_modules" node_modules
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Check Employer email previews and PDF downloads using disposable records
+        env:
+          SSH_USER: ${{ secrets.VPS_USER }}
+          SSH_HOST: ${{ secrets.VPS_HOST }}
+          QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          hash=$(sha256sum resources/js/components/immigration/EmployerDocumentComposer.jsx | cut -d' ' -f1)
+          fixture_command() {
+            ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ConnectionAttempts=3 "$SSH_USER@$SSH_HOST" \
+              "cd /var/www/epathways-production && MZBNCJ_QA_MODE=$1 MZBNCJ_QA_RUN=$QA_RUN MZBNCJ_QA_HASH=$hash php" < .github/production-tests/mzbncj.php
+          }
+          trap 'status=$?; rm -f "$fixture"; fixture_command cleanup || status=1; exit "$status"' EXIT
+          mkdir -p proof
+          fixture_command setup > "$fixture"
+          node .github/production-tests/mzbncj.mjs "$fixture"
+          fixture_command verify
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mzbncj-production-test-screenshots
+          path: proof/*.png
+          if-no-files-found: warn
+          retention-days: 14
