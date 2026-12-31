@@ -1,0 +1,43 @@
+name: Verify weekly Education follow-up count with live test records
+
+on:
+  push:
+    branches: [ops/verify-tkt-5dv8cp-live-test]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Install Chromium
+        run: |
+          npm install --no-save --package-lock=false --prefix "$RUNNER_TEMP/follow-up-test" @playwright/test@1.59.1
+          "$RUNNER_TEMP/follow-up-test/node_modules/.bin/playwright" install --with-deps chromium
+          ln -s "$RUNNER_TEMP/follow-up-test/node_modules" node_modules
+      - uses: webfactory/ssh-agent@v0.9.0
+        with:
+          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+      - name: Compare weekly card and client list with disposable records
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          QA_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          umask 077
+          fixture=$(mktemp)
+          hash=$(sha256sum app/Services/Reports/EducationReportService.php | cut -d' ' -f1)
+          run_fixture() {
+            ssh -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 -o ConnectionAttempts=3 "$VPS_USER@$VPS_HOST" \
+              "cd /var/www/epathways-production && QA_MODE=$1 QA_RUN=$QA_RUN QA_HASH=$hash php" < .github/staging-tests/5dv8cp-live.php
+          }
+          trap 'status=$?; rm -f "$fixture"; run_fixture cleanup || status=1; exit "$status"' EXIT
+          run_fixture setup > "$fixture"
+          node .github/staging-tests/5dv8cp-live.mjs "$fixture"
