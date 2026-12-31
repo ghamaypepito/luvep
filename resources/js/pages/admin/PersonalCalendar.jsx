@@ -43,8 +43,43 @@ function TaskForm({ task, selectedDay, onClose }) {
     );
 }
 
-function TaskRow({ task, today, onEdit }) {
+function GoogleReminderForm({ task }) {
+    const form = useForm({ time: "09:00", minutes: 10 });
+
+    return (
+        <form className="mt-3 space-y-2" onSubmit={event => {
+            event.preventDefault();
+            form.post(`${calendarUrl}/${task.id}/google-reminder`, { preserveScroll: true });
+        }}>
+            <div className="flex flex-wrap items-end gap-2">
+                <label className="block text-xs">Time (NZ)
+                    <input className={inputClass} required type="time" value={form.data.time}
+                        onChange={event => form.setData("time", event.target.value)} />
+                </label>
+                <label className="block text-xs">Notify
+                    <select className={inputClass} value={form.data.minutes}
+                        onChange={event => form.setData("minutes", Number(event.target.value))}>
+                        <option value={0}>At the event time</option>
+                        <option value={5}>5 minutes before</option>
+                        <option value={10}>10 minutes before</option>
+                        <option value={30}>30 minutes before</option>
+                        <option value={60}>1 hour before</option>
+                    </select>
+                </label>
+                <button type="submit" disabled={form.processing}
+                    className="rounded-lg bg-gray-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+                    Save Google reminder
+                </button>
+            </div>
+            <p className="text-xs text-gray-600">Save the reminder again after changing the task’s date or title. Manage saved reminders in Google Calendar.</p>
+            {Object.values(form.errors).map(message => <p key={message} role="alert" className="text-xs text-red-700">{message}</p>)}
+        </form>
+    );
+}
+
+function TaskRow({ task, today, onEdit, googleConnected }) {
     const form = useForm({ completed: !task.completed_at });
+    const [reminderOpen, setReminderOpen] = useState(false);
     const overdue = !task.completed_at && task.due_on < today;
 
     function toggleCompleted() {
@@ -65,15 +100,23 @@ function TaskRow({ task, today, onEdit }) {
             <div className="min-w-0 flex-1">
                 <p className={`break-words text-sm ${task.completed_at ? "text-gray-500 line-through" : "font-medium text-gray-900"}`}>{task.title}</p>
                 {overdue && <p className="mt-1 text-xs font-medium text-red-700">Overdue · {dateLabel(task.due_on, { day: "numeric", month: "short", year: "numeric" })}</p>}
+                {googleConnected && !task.completed_at && (
+                    <div className="mt-1">
+                        <button type="button" aria-expanded={reminderOpen} onClick={() => setReminderOpen(!reminderOpen)}
+                            className="text-xs font-medium text-gray-700 hover:underline">Google reminder</button>
+                        {reminderOpen && <GoogleReminderForm task={task} />}
+                    </div>
+                )}
             </div>
             <button type="button" onClick={() => onEdit(task)} className="text-sm font-medium text-gray-700 hover:underline">Edit</button>
         </li>
     );
 }
 
-export default function PersonalCalendar({ month, today, day: openedDay, tasks, agenda }) {
+export default function PersonalCalendar({ month, today, day: openedDay, tasks, agenda, googleCalendar = {} }) {
     const [selected, setSelected] = useState(openedDay ?? today);
     const [editor, setEditor] = useState(null);
+    const disconnect = useForm({});
     const first = month + "-01";
     const date = new Date(first + "T00:00:00Z");
     const year = date.getUTCFullYear();
@@ -96,6 +139,20 @@ export default function PersonalCalendar({ month, today, day: openedDay, tasks, 
     return (
         <main className="mx-auto max-w-7xl p-4 sm:p-6">
             <Head title="My Task Calendar" />
+            <section aria-label="Google Calendar" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white p-4">
+                <div>
+                    <h2 className="font-semibold">Google Calendar</h2>
+                    <p className="mt-1 text-sm text-gray-600">{googleCalendar.connected
+                        ? "Connected. Save a Google reminder from a task, and enable Google Calendar notifications on your phone."
+                        : googleCalendar.available ? "Connect your Google account to save reminders for selected tasks."
+                            : "Google Calendar connection is unavailable in this environment."}</p>
+                </div>
+                {googleCalendar.connected ? <button type="button" disabled={disconnect.processing}
+                    className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium"
+                    onClick={() => disconnect.delete(`${calendarUrl}/google`, { preserveScroll: true })}>Disconnect</button>
+                    : googleCalendar.available && <a href={`${calendarUrl}/google/connect`}
+                        className="rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium">Connect Google Calendar</a>}
+            </section>
             <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
                 <section aria-label="Calendar" className="rounded-2xl border border-gray-200 bg-white p-3 sm:p-5">
                     <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -133,7 +190,8 @@ export default function PersonalCalendar({ month, today, day: openedDay, tasks, 
                         onClose={(day) => { if (day) setSelected(day); setEditor(null); }} />}
                     {rows.length > 0 ? (
                         <ul className="mt-2">
-                            {rows.map((task) => <TaskRow key={task.id} task={task} today={today} onEdit={(value) => setEditor({ task: value })} />)}
+                            {rows.map((task) => <TaskRow key={task.id} task={task} today={today} onEdit={(value) => setEditor({ task: value })}
+                                googleConnected={googleCalendar.available && googleCalendar.connected} />)}
                         </ul>
                     ) : <p className="mt-4 text-sm text-gray-600">No tasks for this day.</p>}
                 </section>

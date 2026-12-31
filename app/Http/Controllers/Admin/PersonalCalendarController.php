@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\PersonalCalendarTask;
+use App\Models\PersonalCalendarGoogleConnection;
+use App\Services\PersonalTaskGoogleCalendar;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -12,7 +14,7 @@ use Inertia\Response;
 
 class PersonalCalendarController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request, PersonalTaskGoogleCalendar $google): Response
     {
         $tasks = $this->ownedTasks($request);
         $today = CarbonImmutable::today(PersonalCalendarTask::TIMEZONE);
@@ -28,6 +30,10 @@ class PersonalCalendarController extends Controller
             'month' => $month,
             'today' => $today->toDateString(),
             'day' => $selected,
+            'googleCalendar' => [
+                'available' => $google->configured(),
+                'connected' => PersonalCalendarGoogleConnection::whereKey($request->user()->id)->exists(),
+            ],
             'tasks' => (clone $tasks)->whereBetween('due_on', [$start->toDateString(), $start->endOfMonth()->toDateString()])->get(['id', 'title', 'due_on', 'completed_at']),
             'agenda' => $tasks->whereNull('completed_at')->where('due_on', '<=', $today->toDateString())->get(['id', 'title', 'due_on', 'completed_at']),
         ]);

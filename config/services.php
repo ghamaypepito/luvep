@@ -156,6 +156,11 @@ return [
         'default_duration' => (int) env('GOOGLE_CALENDAR_DURATION_MIN', 30),
     ],
 
+    'personal_calendar_google' => [
+        'client_id' => env('PERSONAL_CALENDAR_GOOGLE_CLIENT_ID'),
+        'client_secret' => env('PERSONAL_CALENDAR_GOOGLE_CLIENT_SECRET'),
+    ],
+
     // Google Business Profile — pulls our own Google reviews into the site's
     // moderation queue via the My Business API v4. Dormant until credentials are
     // set (access is gated behind Google's approval; until then reviews are

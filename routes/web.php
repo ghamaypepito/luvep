@@ -1022,6 +1022,10 @@ Route::middleware(['auth'])->group(function () {
         Route::get('/admin/my-task-calendar', [App\Http\Controllers\Admin\PersonalCalendarController::class, 'index'])->name('admin.personal-calendar.index');
         Route::post('/admin/my-task-calendar', [App\Http\Controllers\Admin\PersonalCalendarController::class, 'store'])->name('admin.personal-calendar.store');
         Route::patch('/admin/my-task-calendar/{id}', [App\Http\Controllers\Admin\PersonalCalendarController::class, 'update'])->whereNumber('id')->name('admin.personal-calendar.update');
+        Route::get('/admin/my-task-calendar/google/connect', [App\Http\Controllers\Admin\PersonalCalendarGoogleController::class, 'connect'])->name('admin.personal-calendar.google.connect');
+        Route::get('/admin/my-task-calendar/google/callback', [App\Http\Controllers\Admin\PersonalCalendarGoogleController::class, 'callback'])->name('admin.personal-calendar.google.callback');
+        Route::delete('/admin/my-task-calendar/google', [App\Http\Controllers\Admin\PersonalCalendarGoogleController::class, 'disconnect'])->name('admin.personal-calendar.google.disconnect');
+        Route::post('/admin/my-task-calendar/{id}/google-reminder', [App\Http\Controllers\Admin\PersonalCalendarGoogleController::class, 'saveReminder'])->whereNumber('id')->name('admin.personal-calendar.google.reminder');
 
         // AI Ads — Cerebras local copy brainstorming + PLAI Partner API for
         // launching to FB/IG/Google/LinkedIn/TikTok/etc. PLAI launch is
