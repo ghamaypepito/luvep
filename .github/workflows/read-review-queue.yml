@@ -12,7 +12,7 @@ jobs:
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
-      - name: Locate the two reported student groups and compare identity flags
+      - name: Find independent work in the Open and In Review queues
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -27,27 +27,21 @@ jobs:
               rtrim(config('app.url'), '/') !== 'https://luvep.com') {
               exit(1);
           }
-          $matches = [
-              'A' => 'ea3812166e2e273daeefe25cbfa8288b2bfb076cd06a96143eebe120a8915eeb',
-              'B' => 'bbac4cb49938730ec8d7f24f68e4dfeb2ffed03d20c298f778217bd438f94210',
-          ];
-          $norm = static fn ($value) => mb_strtolower(trim((string) $value));
-          $compare = static fn ($a, $b) => $a === '' || $b === '' ? 'missing' : ($a === $b ? 'match' : 'differs');
-          foreach ($matches as $group => $digest) {
-              $rows = App\Models\Lead::withTrashed()
-                  ->whereRaw("SHA2(CONCAT(SUBSTRING_INDEX(LOWER(TRIM(first_name)), ' ', 1), '|', LOWER(TRIM(last_name))), 256) = ?", [$digest])
-                  ->orderBy('id')->get(['id', 'is_student', 'is_immigration_case', 'deleted_at', 'dob', 'passport_number', 'email', 'phone']);
-              echo 'Student group: '.$group.' count='.$rows->count().PHP_EOL;
-              foreach ($rows as $i => $record) {
-                  echo 'Student candidate: '.$group.' id='.$record->id.' scope='.($record->trashed() ? 'deleted' : ($record->is_student ? 'student' : 'other'))
-                      .' immigration='.($record->is_immigration_case ? 'yes' : 'no').PHP_EOL;
-                  foreach ($rows->slice($i + 1) as $other) {
-                      echo 'Student comparison: '.$group.' '.$record->id.'/'.$other->id
-                          .' dob='.$compare($record->dob?->toDateString() ?? '', $other->dob?->toDateString() ?? '')
-                          .' passport='.$compare($norm($record->passport_number), $norm($other->passport_number))
-                          .' email='.$compare($norm($record->email), $norm($other->email))
-                          .' phone='.$compare(preg_replace('/\D/', '', (string) $record->phone), preg_replace('/\D/', '', (string) $other->phone)).PHP_EOL;
-                  }
-              }
+          $tickets = App\Models\SystemTicket::query()->whereNull('archived_at')
+              ->where('created_at', '>=', '2026-10-22 00:00:00');
+          foreach (['in_review', 'open'] as $status) {
+              echo 'Queue count: '.$status.' '.(clone $tickets)->where('status', $status)->count().PHP_EOL;
+          }
+          $known = ['TKT-EJIW4S', 'TKT-5DV8CP', 'TKT-HZ2OYE'];
+          $rows = (clone $tickets)->where(fn ($q) => $q->whereIn('ticket_ref', $known)
+              ->orWhere('status', 'in_review')->orWhere(fn ($open) => $open->where('status', 'open')
+                  ->where(fn ($title) => $title->where('title', 'like', '%Task%')->orWhere('title', 'like', '%Calendar%')
+                      ->orWhere('title', 'like', '%Checklist%')->orWhere('title', 'like', '%Dashboard%')
+                      ->orWhere('title', 'like', '%Report%')->orWhere('title', 'like', '%Template%'))))
+              ->orderByDesc('created_at')->get(['ticket_ref', 'title', 'status', 'created_at', 'resolution_report']);
+          foreach ($rows->take(32) as $row) {
+              $title = preg_replace('/\S+@\S+|\d{5,}/u', '[redacted]', trim($row->title));
+              echo 'Candidate: '.$row->ticket_ref.' '.$row->status.' '.($row->resolution_report ? 'report_saved' : 'no_report')
+                  .' '.$row->created_at->toDateString().' '.mb_substr(preg_replace('/\s+/u', ' ', $title), 0, 160).PHP_EOL;
           }
           PHP
