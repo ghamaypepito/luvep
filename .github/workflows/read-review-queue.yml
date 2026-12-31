@@ -12,7 +12,7 @@ jobs:
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
-      - name: Read the invoice review ticket requirements
+      - name: Check saved review reports for the next actionable items
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -27,14 +27,15 @@ jobs:
               rtrim(config('app.url'), '/') !== 'https://luvep.com') {
               exit(1);
           }
-          $ticket = App\Models\SystemTicket::query()->where('ticket_ref', 'TKT-CYJI2N')
-              ->firstOrFail(['status', 'description', 'resolution_report']);
-          echo 'Invoice ticket status: '.$ticket->status.PHP_EOL;
-          echo 'Invoice ticket report: '.($ticket->resolution_report ? 'present' : 'absent').PHP_EOL;
-          $text = preg_replace('/https?:\/\/\S+|\S+@\S+|\d{4,}/iu', '[redacted]', strip_tags($ticket->description));
-          foreach (preg_split('/\R/u', $text) as $line) {
-              if (preg_match('/afirmo|invoic|align|number|payment|checkbox|paid|sync|mark|amount|edit/i', $line)) {
-                  echo 'Invoice requirement: '.mb_substr(trim($line), 0, 450).PHP_EOL;
+          $tickets = App\Models\SystemTicket::query()->whereIn('ticket_ref', ['TKT-CYJI2N', 'TKT-W3FKMH', 'TKT-MEXVXU', 'TKT-F3BXQ6'])
+              ->orderBy('created_at')->get(['ticket_ref', 'status', 'resolution_report']);
+          foreach ($tickets as $ticket) {
+              $report = $ticket->resolution_report ?: [];
+              echo 'Review record: '.$ticket->ticket_ref.' '.$ticket->status.' '.($report ? 'report saved' : 'no report').PHP_EOL;
+              foreach (['resolution', 'verification', 'follow_up', 'followUp'] as $key) {
+                  if (! is_string($report[$key] ?? null)) continue;
+                  $text = preg_replace('/https?:\/\/\S+|\S+@\S+|(?:\+?\d[\d -]{6,}\d)/iu', '[redacted]', strip_tags($report[$key]));
+                  echo 'Review note: '.$ticket->ticket_ref.' '.$key.' '.mb_substr(preg_replace('/\s+/u', ' ', trim($text)), 0, 700).PHP_EOL;
               }
           }
           PHP
