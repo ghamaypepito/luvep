@@ -12,7 +12,7 @@ jobs:
       - uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
-      - name: Check saved review reports for the next actionable items
+      - name: Locate the two reported student groups and compare identity flags
         env:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
@@ -27,15 +27,27 @@ jobs:
               rtrim(config('app.url'), '/') !== 'https://luvep.com') {
               exit(1);
           }
-          $tickets = App\Models\SystemTicket::query()->whereIn('ticket_ref', ['TKT-CYJI2N', 'TKT-W3FKMH', 'TKT-MEXVXU', 'TKT-F3BXQ6'])
-              ->orderBy('created_at')->get(['ticket_ref', 'status', 'resolution_report']);
-          foreach ($tickets as $ticket) {
-              $report = $ticket->resolution_report ?: [];
-              echo 'Review record: '.$ticket->ticket_ref.' '.$ticket->status.' '.($report ? 'report saved' : 'no report').PHP_EOL;
-              foreach (['resolution', 'verification', 'follow_up', 'followUp'] as $key) {
-                  if (! is_string($report[$key] ?? null)) continue;
-                  $text = preg_replace('/https?:\/\/\S+|\S+@\S+|(?:\+?\d[\d -]{6,}\d)/iu', '[redacted]', strip_tags($report[$key]));
-                  echo 'Review note: '.$ticket->ticket_ref.' '.$key.' '.mb_substr(preg_replace('/\s+/u', ' ', trim($text)), 0, 700).PHP_EOL;
+          $matches = [
+              'A' => 'ea3812166e2e273daeefe25cbfa8288b2bfb076cd06a96143eebe120a8915eeb',
+              'B' => 'bbac4cb49938730ec8d7f24f68e4dfeb2ffed03d20c298f778217bd438f94210',
+          ];
+          $norm = static fn ($value) => mb_strtolower(trim((string) $value));
+          $compare = static fn ($a, $b) => $a === '' || $b === '' ? 'missing' : ($a === $b ? 'match' : 'differs');
+          foreach ($matches as $group => $digest) {
+              $rows = App\Models\Lead::withTrashed()
+                  ->whereRaw("SHA2(CONCAT(SUBSTRING_INDEX(LOWER(TRIM(first_name)), ' ', 1), '|', LOWER(TRIM(last_name))), 256) = ?", [$digest])
+                  ->orderBy('id')->get(['id', 'is_student', 'is_immigration_case', 'deleted_at', 'dob', 'passport_number', 'email', 'phone']);
+              echo 'Student group: '.$group.' count='.$rows->count().PHP_EOL;
+              foreach ($rows as $i => $record) {
+                  echo 'Student candidate: '.$group.' id='.$record->id.' scope='.($record->trashed() ? 'deleted' : ($record->is_student ? 'student' : 'other'))
+                      .' immigration='.($record->is_immigration_case ? 'yes' : 'no').PHP_EOL;
+                  foreach ($rows->slice($i + 1) as $other) {
+                      echo 'Student comparison: '.$group.' '.$record->id.'/'.$other->id
+                          .' dob='.$compare($record->dob?->toDateString() ?? '', $other->dob?->toDateString() ?? '')
+                          .' passport='.$compare($norm($record->passport_number), $norm($other->passport_number))
+                          .' email='.$compare($norm($record->email), $norm($other->email))
+                          .' phone='.$compare(preg_replace('/\D/', '', (string) $record->phone), preg_replace('/\D/', '', (string) $other->phone)).PHP_EOL;
+                  }
               }
           }
           PHP
