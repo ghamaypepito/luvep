@@ -34,10 +34,7 @@ jobs:
           }
           $known = ['TKT-EJIW4S', 'TKT-5DV8CP', 'TKT-HZ2OYE'];
           $rows = (clone $tickets)->where(fn ($q) => $q->whereIn('ticket_ref', $known)
-              ->orWhere('status', 'in_review')->orWhere(fn ($open) => $open->where('status', 'open')
-                  ->where(fn ($title) => $title->where('title', 'like', '%Task%')->orWhere('title', 'like', '%Calendar%')
-                      ->orWhere('title', 'like', '%Checklist%')->orWhere('title', 'like', '%Dashboard%')
-                      ->orWhere('title', 'like', '%Report%')->orWhere('title', 'like', '%Template%'))))
+              ->orWhereIn('status', ['in_review', 'open']))
               ->orderByDesc('created_at')->get(['ticket_ref', 'title', 'status', 'created_at', 'resolution_report']);
           foreach ($rows->take(32) as $row) {
               $title = preg_replace('/\S+@\S+|\d{5,}/u', '[redacted]', trim($row->title));
