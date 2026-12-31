@@ -37,7 +37,7 @@ jobs:
           foreach ($rows->take(32) as $row) {
               $title = preg_replace('/\S+@\S+|\d{5,}/u', '[redacted]', trim($row->title));
               echo 'Candidate: '.$row->ticket_ref.' '.$row->status.' '.($row->resolution_report ? 'report_saved' : 'no_report')
-                  .' '.$row->created_at->toDateString().' '.($row->waiting_on ? 'wait_flag' : 'no_wait_flag')
+                  .' '.$row->created_at->toDateString().' '.($row->waiting_on ?? 'no_wait_flag')
                   .' '.mb_substr(preg_replace('/\s+/u', ' ', $title), 0, 160).PHP_EOL;
           }
           PHP
