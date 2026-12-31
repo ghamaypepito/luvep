@@ -25,13 +25,18 @@ class EmployerEngagementDocumentsMail extends Mailable
 
     public function subjectLine(): string
     {
+        return self::subjectFor($this->jobCheck, $this->agreement !== null, $this->invoice !== null, $this->number);
+    }
+
+    public static function subjectFor(bool $jobCheck, bool $hasAgreement, bool $hasInvoice, ?string $number): string
+    {
         $label = match (true) {
-            $this->agreement === null => 'invoice',
-            $this->invoice === null => 'engagement',
+            ! $hasAgreement => 'invoice',
+            ! $hasInvoice => 'engagement',
             default => 'engagement and invoice',
         };
 
-        return ($this->jobCheck ? 'Job Check ' : 'Employer ').$label.' - '.$this->number;
+        return ($jobCheck ? 'Job Check ' : 'Employer ').$label.($number ? ' - '.$number : '');
     }
 
     public function content(): Content

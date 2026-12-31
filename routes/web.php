@@ -2369,6 +2369,8 @@ Route::middleware(['auth'])->group(function () {
                 Route::put('/', [$employerCases, 'saveComposerDraft']);
                 Route::post('/preview', [$employerCases, 'previewComposerDocument']);
                 Route::get('/review', [$employerCases, 'reviewComposerEmail']);
+                Route::get('/review/documents/{document}', [$employerCases, 'previewComposerReviewDocument'])
+                    ->whereIn('document', ['agreement', 'invoice'])->name('employers.composer.review-document');
                 Route::post('/send', [$employerCases, 'sendComposerEmail'])->middleware('throttle:12,1');
             });
             Route::get('/employers/files/{document}', [$employerCases, 'downloadDocument'])->whereNumber('document')->name('employers.documents.download');

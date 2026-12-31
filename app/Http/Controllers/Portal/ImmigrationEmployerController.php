@@ -653,6 +653,66 @@ class ImmigrationEmployerController extends Controller
 
     public function reviewComposerEmail(Request $request, string $kind, string $targetKey)
     {
+        [$draft, $target, $pack, $recipient] = $this->reviewableComposerDraft($request, $kind, $targetKey);
+        $attachments = $this->composerAttachments($draft);
+        $jobCheck = $target instanceof ImmigrationJobCheck;
+        $number = $kind === 'invoice' ? $draft->invoiceNumber() : $pack?->invoiceNumber();
+        $hasAgreement = isset($attachments['agreement']);
+        $hasInvoice = isset($attachments['invoice']);
+
+        return response()->json([
+            'recipient' => $recipient->email,
+            'subject' => EmployerEngagementDocumentsMail::subjectFor($jobCheck, $hasAgreement, $hasInvoice, $number),
+            'number_pending' => $number === null,
+            'html' => view('emails.employer-engagement-documents', [
+                'company' => $draft->snapshot['employer_name'],
+                'number' => $number ?? '[assigned on send]',
+                'jobCheck' => $jobCheck,
+                'signed' => false,
+                'hasAgreement' => $hasAgreement,
+                'hasInvoice' => $hasInvoice,
+            ])->render(),
+            'attachments' => array_values($attachments),
+            'documents' => collect($attachments)->map(fn (string $label, string $document) => [
+                'label' => $label,
+                'url' => route('portal.immigration.employers.composer.review-document', [
+                    'kind' => $kind, 'targetKey' => $targetKey, 'document' => $document, 'revision' => $draft->revision,
+                ], false),
+            ])->values(),
+            'totals' => $draft->snapshot['totals'],
+            'token' => $this->composerReviewToken($draft, $recipient),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function previewComposerReviewDocument(
+        Request $request, string $kind, string $targetKey, string $document, EmployerEngagementDocuments $documents
+    ) {
+        [$draft, , $pack] = $this->reviewableComposerDraft($request, $kind, $targetKey);
+        abort_unless(isset($this->composerAttachments($draft)[$document]), 404);
+
+        $documentId = $kind === 'invoice' ? $draft->invoice_document_id
+            : ($document === 'agreement' ? $pack?->agreement_document_id : $pack?->invoice_document_id);
+        $number = $kind === 'invoice' ? $draft->invoiceNumber() : ($pack?->invoiceNumber() ?? 'Assigned on send');
+        $bytes = $documentId ? $documents->bytes($documentId) : $documents->render($document, $draft->snapshot, $number);
+
+        return response($bytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Cache-Control' => 'private, no-store',
+            'Content-Disposition' => ($request->boolean('download') ? 'attachment' : 'inline').'; filename="Employer-'.$document.'-review.pdf"',
+        ]);
+    }
+
+    private function composerAttachments(ImmigrationEmployerDocumentDraft $draft): array
+    {
+        if ($draft->kind === 'invoice') {
+            return ['invoice' => 'Invoice'];
+        }
+
+        return ['agreement' => 'Letter of Engagement'] + ($draft->settings['with_invoice'] ? ['invoice' => 'Invoice'] : []);
+    }
+
+    private function reviewableComposerDraft(Request $request, string $kind, string $targetKey): array
+    {
         [$targets, $targetId] = $this->composerTargetScope($this->staff($request), $targetKey);
         $target = $targets->findOrFail($targetId);
         $draft = $target->documentDrafts()->where('kind', $kind)->whereNull('sent_at')->firstOrFail();
@@ -661,20 +721,12 @@ class ImmigrationEmployerController extends Controller
         }
         $recipient = $this->composerRecipient($target);
         $pack = $kind === 'engagement' ? $target->engagements()->first() : null;
-        if ($pack && $pack->snapshot != $draft->snapshot) {
+        if ($pack && ($pack->snapshot != $draft->snapshot
+            || (bool) $pack->invoice_document_id !== (bool) $draft->settings['with_invoice'])) {
             throw ValidationException::withMessages(['draft' => 'An engagement was already issued for this selection.']);
         }
 
-        $subjectPrefix = $target instanceof ImmigrationJobCheck ? 'Job Check' : 'Employer';
-
-        return response()->json([
-            'recipient' => $recipient->email,
-            'subject' => $kind === 'invoice' ? ($subjectPrefix.' invoice - ').$draft->invoiceNumber()
-                : ($draft->settings['with_invoice'] ? $subjectPrefix.' engagement and invoice' : $subjectPrefix.' engagement'),
-            'attachments' => $kind === 'invoice' ? ['Invoice'] : array_merge(['Letter of Engagement'], $draft->settings['with_invoice'] ? ['Invoice'] : []),
-            'totals' => $draft->snapshot['totals'],
-            'token' => $this->composerReviewToken($draft, $recipient),
-        ]);
+        return [$draft, $target, $pack, $recipient];
     }
 
     public function sendComposerEmail(Request $request, string $kind, string $targetKey, EmployerEngagementDocuments $documents)
